@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Project Eclipse Prototype",
+  "version": "0.1.0",
+  "description": "Milestone 1: voluntary website blocking using local DNR redirects.",
+  "minimum_chrome_version": "101",
+  "permissions": ["declarativeNetRequestWithHostAccess"],
+  "host_permissions": [
+    "*://*.youtube.com/*",
+    "*://*.instagram.com/*",
+    "*://*.x.com/*",
+    "*://*.tiktok.com/*",
+    "*://*.facebook.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "web_accessible_resources": [
+    {
+      "resources": ["pages/blocked.html", "pages/blocked.css"],
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.instagram.com/*",
+        "*://*.x.com/*",
+        "*://*.tiktok.com/*",
+        "*://*.facebook.com/*"
+      ]
+    }
+  ]
+}
