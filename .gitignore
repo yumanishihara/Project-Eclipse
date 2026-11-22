@@ -1,0 +1,26 @@
+# OS and editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/settings.json
+
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+
+# Dependency, output and cache folders (if introduced later)
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+.tmp/
+
+# Runtime logs
+*.log
+npm-debug.log*
