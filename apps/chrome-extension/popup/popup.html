@@ -6,6 +6,7 @@
     <title>Project Eclipse</title>
     <link rel="stylesheet" href="popup.css">
     <script src="popup.js" defer></script>
+    <script src="extraction-control.js" defer></script>
   </head>
   <body>
     <main>
@@ -19,6 +20,19 @@
       <button id="retry" type="button" hidden>Retry</button>
       <p class="note">Blocks new navigations to YouTube, Instagram, X, TikTok, and Facebook, including subdomains. Already-open pages are not closed or refreshed.</p>
       <p class="note">Turning off does not return a blocked tab to its original site. Navigate there again.</p>
+      <section class="extraction-section" aria-labelledby="extraction-heading">
+        <h2 id="extraction-heading">Local page inspection</h2>
+        <p id="extraction-disclosure" class="note">Off by default. When enabled, reads visible page content and recognized submitted searches on all permitted HTTP(S) sites, including potentially sensitive sites such as email and banking. Chrome site-access settings and browser restrictions still apply.</p>
+        <p id="extraction-privacy" class="note">Keeps only temporary local snapshots, not browsing history. Content is not transmitted. Known filters exclude form values, passwords, editable fields and hidden text, but are imperfect: visible content can still contain personal data. Turning extraction OFF stops collection and clears snapshots.</p>
+        <p id="extraction-reload" class="note">After enabling, reload existing tabs to begin extraction. Eclipse does not automatically reload tabs or inject scripts into them.</p>
+        <label class="control" for="extraction">
+          <span>Page extraction</span>
+          <input id="extraction" type="checkbox" role="switch" aria-describedby="extraction-status extraction-disclosure extraction-privacy extraction-reload" disabled>
+        </label>
+        <p id="extraction-status" role="status" aria-live="polite">Loading...</p>
+        <p id="extraction-error" role="alert" hidden></p>
+        <button id="extraction-retry" type="button" hidden>Retry page extraction</button>
+      </section>
     </main>
   </body>
 </html>

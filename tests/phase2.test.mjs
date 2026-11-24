@@ -279,12 +279,20 @@ test("malformed messages and non-popup senders cannot change rules or storage", 
 
 test("worker registers synchronous listeners, dispatches async once, and ignores unrelated messages", async (t) => {
   const f = fixture(t, { blockingEnabled: true });
+  f.data.extractionEnabled = false;
+  chrome.storage.session = { async get() { return {}; }, async setAccessLevel() {} };
+  const navigationListeners = {};
+  chrome.webNavigation = Object.fromEntries([
+    "onBeforeNavigate", "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onErrorOccurred"
+  ].map((name) => [name, { addListener(callback) { navigationListeners[name] = callback; } }]));
+  chrome.tabs = { onRemoved: { addListener() {} }, onReplaced: { addListener() {} } };
   const listeners = {};
   for (const name of ["onInstalled", "onStartup", "onMessage"]) {
     chrome.runtime[name] = { addListener(callback) { listeners[name] = callback; } };
   }
   await import("../apps/chrome-extension/background.js?phase2=events");
   assert.deepEqual(Object.keys(listeners), ["onInstalled", "onStartup", "onMessage"]);
+  assert.equal(Object.keys(navigationListeners).length, 5);
   assert.equal(globalThis.eclipseBlocking, undefined);
   assert.equal(listeners.onMessage({ type: "OTHER" }, popup, () => assert.fail()), undefined);
   let count = 0;
@@ -294,6 +302,9 @@ test("worker registers synchronous listeners, dispatches async once, and ignores
   });
   assert.deepEqual(result, { ok: true, blockingEnabled: true });
   assert.equal(count, 1);
+  const extractionState = await new Promise((resolve) => listeners.onMessage({ type: "GET_EXTRACTION_STATE" }, popup, resolve));
+  assert.deepEqual(extractionState, { ok: true, extractionEnabled: false });
+  assert.equal(f.data.blockingEnabled, true);
   let closedPopupReplies = 0;
   await new Promise((resolve) => listeners.onMessage(get, popup, () => {
     closedPopupReplies += 1;
@@ -305,6 +316,7 @@ test("worker registers synchronous listeners, dispatches async once, and ignores
   listeners.onStartup();
   // A subsequent message waits behind lifecycle work in the same queue.
   await new Promise((resolve) => listeners.onMessage(get, popup, resolve));
+  await new Promise((resolve) => listeners.onMessage({ type: "GET_EXTRACTION_STATE" }, popup, resolve));
   assert.equal(f.state.updates, 1);
   assert.equal(f.data.blockingEnabled, true);
 });

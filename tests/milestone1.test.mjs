@@ -7,22 +7,27 @@ const root = new URL("../apps/chrome-extension/", import.meta.url);
 const domains = ["youtube.com", "instagram.com", "x.com", "tiktok.com", "facebook.com"];
 const ids = [1, 2, 3, 4, 5];
 
-test("manifest preserves Phase 1 scope with only the Phase 2 storage permission and popup", async () => {
+test("manifest preserves DNR host/resource scope with authorized Phase 3 access", async () => {
   const manifest = JSON.parse(await readFile(new URL("manifest.json", root), "utf8"));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.minimum_chrome_version, "101");
-  assert.deepEqual(manifest.permissions, ["declarativeNetRequestWithHostAccess", "storage"]);
+  assert.equal(manifest.minimum_chrome_version, "112");
+  assert.deepEqual(manifest.permissions, ["declarativeNetRequestWithHostAccess", "storage", "webNavigation"]);
   const matches = domains.map((domain) => `*://*.${domain}/*`);
   assert.deepEqual(manifest.host_permissions, matches);
   assert.deepEqual(manifest.background, { service_worker: "background.js", type: "module" });
-  assert.equal(manifest.content_scripts, undefined);
+  assert.deepEqual(manifest.content_scripts, [{
+    matches: ["http://*/*", "https://*/*"],
+    js: ["extraction/page-text.js", "extraction/search-query.js", "content.js"],
+    run_at: "document_idle", all_frames: false, world: "ISOLATED"
+  }]);
   assert.deepEqual(manifest.action, { default_title: "Project Eclipse", default_popup: "popup/popup.html" });
   assert.equal(manifest.side_panel, undefined);
   assert.deepEqual(manifest.web_accessible_resources, [{
     resources: ["pages/blocked.html", "pages/blocked.css"], matches
   }]);
   for (const path of [manifest.background.service_worker, manifest.action.default_popup,
-    "popup/popup.js", "popup/popup.css", ...manifest.web_accessible_resources[0].resources]) {
+    "popup/popup.js", "popup/extraction-control.js", "popup/popup.css",
+    ...manifest.content_scripts[0].js, ...manifest.web_accessible_resources[0].resources]) {
     assert.ok((await readFile(new URL(path, root))).length > 0);
   }
 });

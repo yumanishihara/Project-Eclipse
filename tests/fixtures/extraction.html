@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Synthetic Eclipse article</title>
+    <style>
+      body { font: 18px/1.6 system-ui, sans-serif; max-width: 800px; margin: 40px auto; padding: 16px; }
+      .not-rendered { display: none; }
+      .invisible { visibility: hidden; }
+    </style>
+  </head>
+  <body>
+    <nav>NAV_SENTINEL must be excluded</nav>
+    <main>
+      <h1>Synthetic robotics article</h1>
+      <h2>Learning safely</h2>
+      <h3>Small experiments</h3>
+      <p id="article">Robotics experiments teach careful observation and practical engineering.</p>
+      <h2 hidden>HIDDEN_HEADING_SENTINEL</h2>
+      <section aria-hidden="true"><h2>ARIA_HEADING_SENTINEL</h2><p>ARIA_TEXT_SENTINEL</p></section>
+      <section class="not-rendered"><h2>CSS_HEADING_SENTINEL</h2><p>CSS_TEXT_SENTINEL</p></section>
+      <p class="invisible">VISIBILITY_SENTINEL</p>
+      <form>
+        <h2>FORM_HEADING_SENTINEL</h2>
+        <label>FORM_LABEL_SENTINEL<input value="FORM_VALUE_SENTINEL"></label>
+        <input type="password" value="PASSWORD_SENTINEL">
+        <input type="hidden" value="HIDDEN_VALUE_SENTINEL">
+        <textarea>TEXTAREA_SENTINEL</textarea>
+        <select><option>SELECT_SENTINEL</option></select>
+      </form>
+      <section contenteditable="true"><h2>EDITABLE_HEADING_SENTINEL</h2>EDITABLE_TEXT_SENTINEL</section>
+      <iframe title="Synthetic excluded frame" srcdoc="<!doctype html><h1>IFRAME_HEADING_SENTINEL</h1><p>IFRAME_TEXT_SENTINEL</p>"></iframe>
+      <template>TEMPLATE_SENTINEL</template>
+    </main>
+    <footer>FOOTER_SENTINEL</footer>
+    <p><button id="long">Make long content and change route</button></p>
+    <p><button id="route">Change SPA route and article</button> <a href="/next">Full document navigation</a> <a href="/empty">Empty document</a></p>
+    <script>
+      // Synthetic fixture only: the extension never installs page-world scripts.
+      function makeLong() {
+        document.getElementById("article").textContent = Array.from({ length: 1500 }, (_, index) => `robot${index}`).join(" ");
+      }
+      if (location.pathname === "/long") makeLong();
+      document.getElementById("long").addEventListener("click", () => {
+        makeLong();
+        history.pushState(null, "", "/long?token=SYNTHETIC_TOKEN#SYNTHETIC_FRAGMENT");
+      });
+      let route = 0;
+      document.getElementById("route").addEventListener("click", () => {
+        route += 1;
+        document.getElementById("article").textContent = `Synthetic route ${route} contains updated robotics article text.`;
+        document.title = `Synthetic route ${route}`;
+        history.pushState(null, "", `/spa/${route}?token=SYNTHETIC_TOKEN#SYNTHETIC_FRAGMENT`);
+      });
+    </script>
+  </body>
+</html>
