@@ -1,10 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Project Eclipse Prototype",
-  "version": "0.1.0",
-  "description": "Milestone 1: voluntary website blocking using local DNR redirects.",
+  "version": "0.2.0",
+  "description": "Voluntary website blocking with a persistent toolbar control.",
   "minimum_chrome_version": "101",
-  "permissions": ["declarativeNetRequestWithHostAccess"],
+  "permissions": ["declarativeNetRequestWithHostAccess", "storage"],
+  "action": {
+    "default_title": "Project Eclipse",
+    "default_popup": "popup/popup.html"
+  },
   "host_permissions": [
     "*://*.youtube.com/*",
     "*://*.instagram.com/*",

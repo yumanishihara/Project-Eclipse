@@ -22,6 +22,30 @@ export function createBlockingRules() {
   }));
 }
 
+// Sort object keys and set-like condition arrays, not just the outer rules array.
+function normalize(value) {
+  if (Array.isArray(value)) return value.map(normalize).sort();
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, normalize(value[key])]));
+  }
+  return value;
+}
+
+export function classifyBlockingRules(rules) {
+  const expected = createBlockingRules();
+  const owned = rules.filter((rule) => BLOCKED_SITES.some(({ id }) => id === rule.id));
+  if (owned.length === 0) return "off";
+  const sameRule = (rule, canonical) => JSON.stringify(normalize({ ...rule, priority: rule.priority ?? 1 }))
+    === JSON.stringify(normalize(canonical));
+  return owned.length === expected.length
+    && expected.every((canonical) => owned.some((rule) => sameRule(rule, canonical)))
+    ? "on" : "inconsistent";
+}
+
+export async function getBlockingRuleState() {
+  return classifyBlockingRules(await chrome.declarativeNetRequest.getDynamicRules());
+}
+
 export async function setBlockingEnabled(enabled) {
   if (typeof enabled !== "boolean") {
     throw new TypeError("Blocking enabled must be a boolean.");

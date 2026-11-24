@@ -1,0 +1,26 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  color: #182d2a;
+  background: #f1f4ef;
+}
+
+body { width: 300px; margin: 0; }
+main { padding: 20px; border-top: 5px solid #366654; }
+h1 { margin: 0 0 24px; font-size: 1.35rem; }
+.control { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 650; }
+input { width: 2rem; height: 1.5rem; accent-color: #366654; cursor: pointer; }
+input:disabled { cursor: wait; }
+input:focus-visible, button:focus-visible { outline: 3px solid #5875c4; outline-offset: 3px; }
+p { line-height: 1.55; }
+#status { font-weight: 650; }
+#error { color: #9c2525; }
+button { font: inherit; padding: 6px 14px; cursor: pointer; }
+.note { font-size: 0.8rem; }
+
+@media (prefers-color-scheme: dark) {
+  :root { color: #e2ece4; background: #15221e; }
+  main { border-color: #90b9a0; }
+  input { accent-color: #90b9a0; }
+  #error { color: #ffb3b3; }
+}

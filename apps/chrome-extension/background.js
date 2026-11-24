@@ -1,15 +1,23 @@
-import { setBlockingEnabled } from "./blocking/rules.js";
+import { createBlockingController } from "./blocking/state.js";
 
-// Temporary developer-only console control for Milestone 1; no popup or messages yet.
-globalThis.eclipseBlocking = Object.freeze({ setEnabled: setBlockingEnabled });
+const blocking = createBlockingController();
 
-chrome.runtime.onInstalled.addListener(({ reason }) => {
-  if (reason === "install") {
-    setBlockingEnabled(false).catch((error) => {
-      console.error("Eclipse could not initialize blocking as disabled:", error);
-    });
-  }
+function initialize(freshInstall = false) {
+  blocking.initialize(freshInstall).then((result) => {
+    if (!result.ok) console.error("Eclipse blocking reconciliation failed:", result.error, result.actualState);
+  });
+}
+
+// Register synchronously: Chrome may wake a new worker to deliver any of these events.
+chrome.runtime.onInstalled.addListener(({ reason }) => initialize(reason === "install"));
+chrome.runtime.onStartup.addListener(() => initialize());
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || !["GET_BLOCKING_STATE", "SET_BLOCKING_ENABLED"].includes(message.type)) return;
+  const respond = (response) => {
+    try { sendResponse(response); } catch { /* The popup may have closed; do not send twice. */ }
+  };
+  blocking.handle(message, sender).then(respond, () => {
+    respond({ ok: false, error: "Unable to process website blocking request.", actualState: "unknown" });
+  });
+  return true;
 });
-
-// Dynamic rules survive worker suspension and browser restarts without a running worker.
-// Do not reset developer-enabled rules whenever this module is evaluated.
