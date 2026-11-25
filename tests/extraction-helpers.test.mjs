@@ -36,7 +36,7 @@ function document(body, title = " Synthetic   title\n") {
 
 test("helpers share only one namespace and load without DOM globals", () => {
   assert.deepEqual(Object.keys(context).sort(), ["EclipseExtraction", "URL"]);
-  assert.deepEqual(Object.keys(context.EclipseExtraction).sort(), ["extractPage", "parseSearchQuery", "sanitizeURL"]);
+  assert.deepEqual(Object.keys(context.EclipseExtraction).sort(), ["collectPage", "extractPage", "parseSearchQuery", "sampleExcerpt", "sanitizeURL"]);
 });
 
 for (const [url, provider, query] of [
@@ -105,7 +105,7 @@ test("extracts normalized visible text and distinct eligible headings", () => {
 });
 
 test("never enters hidden, editable, form, frame or UI chrome subtrees", () => {
-  const blocked = ["script", "style", "noscript", "template", "nav", "footer", "header", "aside", "form", "input", "textarea", "select", "button", "iframe", "object"];
+  const blocked = ["script", "style", "noscript", "template", "nav", "footer", "aside", "form", "input", "textarea", "select", "button", "iframe", "object"];
   const children = blocked.map((tag) => element(tag, {}, element("h1", {}, "SENTINEL")));
   for (const attrs of [{ hidden: "" }, { inert: "" }, { "aria-hidden": "true" }, { contenteditable: "" },
     { role: "navigation" }, { style: { display: "none" } }, { style: { visibility: "hidden" } },
@@ -187,5 +187,5 @@ test("empty pages and bounded deep/wide DOMs complete without unrestricted trave
     get nodeValue() { reads += 1; return " ".repeat(12000); }
   }));
   assert.equal(extractPage(document(element("body", {}, ...whitespace, "TOO_LATE"))).excerpt, "");
-  assert.equal(reads, 10);
+  assert.equal(reads, 21);
 });

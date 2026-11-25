@@ -5,7 +5,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 const source = await readFile(new URL("../apps/chrome-extension/content.js", import.meta.url), "utf8");
-function openContent({ frame = false, protocol = "https:", inspectDedupe = false } = {}) {
+function openContent({ frame = false, protocol = "https:", inspectDedupe = false, inspectSelection = false } = {}) {
   const requests = [];
   const timers = new Map();
   const events = new Map();
@@ -20,7 +20,8 @@ function openContent({ frame = false, protocol = "https:", inspectDedupe = false
     clearTimeout(id) { timers.delete(id); },
     EclipseExtraction: {
       sanitizeURL(raw) { inspections.push("url"); return raw.split("?")[0]; },
-      extractPage() { inspections.push("dom"); return { title: "Synthetic", headings: [], excerpt: "Example text", wordCount: 2 }; },
+      collectPage() { inspections.push("dom"); return { title: "Synthetic", headings: [], words: ["Example", "text"] }; },
+      sampleExcerpt(words) { return { excerpt: words.join(" "), wordCount: words.length }; },
       parseSearchQuery() { inspections.push("query"); return { searchQuery: null, searchProvider: null }; }
     },
     chrome: { runtime: {
@@ -30,8 +31,10 @@ function openContent({ frame = false, protocol = "https:", inspectDedupe = false
     } }
   };
   if (!frame) context.top = context.self;
-  const instrumented = inspectDedupe ? source.replace("let lastSnapshot = null;",
+  let instrumented = inspectDedupe ? source.replace("let lastSnapshot = null;",
     "let lastSnapshot = null; globalThis.readDedupeForTest = () => lastSnapshot;") : source;
+  if (inspectSelection) instrumented = instrumented.replace("let selection = null;",
+    "let selection = null; globalThis.readSelectionForTest = () => selection;");
   runInNewContext(instrumented, context, { filename: "content.js" });
   return {
     context, requests, timers, events, inspections, location,
@@ -90,7 +93,10 @@ test("navigation during handshake or capture suppresses stale data", async () =>
   assert.deepEqual(content.inspections, []);
   content.refresh();
   await content.tick();
-  content.context.EclipseExtraction.extractPage = () => { content.location.href += "/later"; return {}; };
+  content.context.EclipseExtraction.collectPage = () => {
+    content.location.href += "/later";
+    return { title: "Synthetic", headings: [], words: [] };
+  };
   await state(content);
   assert.equal(content.requests.filter(({ message }) => message.type === "PAGE_EXTRACTED").length, 0);
 });
@@ -138,8 +144,8 @@ test("retains only a bounded numeric dedupe signature, with no crypto dependency
   assert.match(signature, /^\d+:\d+:\d+$/);
   assert.ok(signature.length <= 40);
   assert.doesNotMatch(signature, /Synthetic|Example|example.org|generation/);
-  content.context.EclipseExtraction.extractPage = () => ({
-    title: "Changed", headings: [], excerpt: "Changed text", wordCount: 2
+  content.context.EclipseExtraction.collectPage = () => ({
+    title: "Changed", headings: [], words: ["Changed", "text"]
   });
   content.refresh(); await content.tick(); await state(content); await accept(content);
   assert.notEqual(content.context.readDedupeForTest(), signature);
@@ -266,4 +272,136 @@ test("STOP catches a closed response channel once while still invalidating pendi
   assert.deepEqual(content.inspections, []);
   assert.equal(content.requests.length, 1);
   assert.equal(content.timers.size, 0);
+});
+
+test("V2-12 duplicate refresh and a worker re-query do not resample an acknowledged pool", async () => {
+  const content = openContent();
+  let samples = 0;
+  content.context.EclipseExtraction.sampleExcerpt = () => ({ excerpt: `choice${++samples}`, wordCount: 1 });
+  await content.tick(); await state(content); await accept(content);
+  content.refresh(); await content.tick(); await state(content);
+  content.refresh(); await content.tick(); await state(content);
+  assert.equal(samples, 1);
+  assert.equal(content.requests.filter(({ message }) => message.type === "PAGE_EXTRACTED").length, 1);
+});
+
+test("V2-12 a failed or lost response retries the exact chosen payload without resampling", async () => {
+  const content = openContent();
+  let samples = 0;
+  content.context.EclipseExtraction.sampleExcerpt = () => ({ excerpt: `choice${++samples}`, wordCount: 1 });
+  await content.tick(); await state(content);
+  const first = structuredClone(content.requests[1].message.payload);
+  content.requests[1].reject(new Error("Lost response")); await setImmediate();
+  content.refresh(); await content.tick(); await state(content);
+  assert.deepEqual(content.requests.at(-1).message.payload, first);
+  content.requests.at(-1).resolve({ ok: false }); await setImmediate();
+  content.refresh(); await content.tick(); await state(content);
+  assert.deepEqual(content.requests.at(-1).message.payload, first);
+  assert.equal(samples, 1);
+  assert.equal(content.timers.size, 0);
+});
+
+test("V2-12 duplicate notification during a pending send neither resamples nor sends twice", async () => {
+  const content = openContent();
+  let samples = 0;
+  content.context.EclipseExtraction.sampleExcerpt = () => ({ excerpt: `choice${++samples}`, wordCount: 1 });
+  await content.tick(); await state(content);
+  content.refresh(); await content.tick(); await state(content);
+  assert.equal(content.requests.length, 3);
+  content.requests[1].resolve({ ok: true }); await setImmediate();
+  content.refresh(); await content.tick(); await state(content);
+  assert.equal(content.requests.length, 4);
+  assert.equal(samples, 1);
+});
+
+test("V2-12 generation rollover alone reuses the sample but supplies the authoritative generation", async () => {
+  const content = openContent();
+  let samples = 0;
+  content.context.EclipseExtraction.sampleExcerpt = () => ({ excerpt: `choice${++samples}`, wordCount: 1 });
+  await content.tick(); await state(content); await accept(content);
+  const first = structuredClone(content.requests[1].message.payload);
+  content.refresh(); await content.tick(); await state(content, true, "new-generation");
+  assert.equal(content.requests.at(-1).message.generation, "new-generation");
+  assert.deepEqual(content.requests.at(-1).message.payload, first);
+  assert.equal(samples, 1);
+});
+
+test("V2-13 a meaningful raw route change permits a fresh sample even at the same sanitized URL", async () => {
+  const content = openContent();
+  let samples = 0;
+  content.context.EclipseExtraction.sampleExcerpt = () => ({ excerpt: `choice${++samples}`, wordCount: 1 });
+  await content.tick(); await state(content); await accept(content);
+  content.location.href = "https://example.org/article?q=another-synthetic-route";
+  content.refresh(); await content.tick(); await state(content, true, "new-route");
+  assert.equal(samples, 2);
+  assert.equal(content.requests[1].message.payload.url, content.requests.at(-1).message.payload.url);
+  assert.equal(content.requests.at(-1).message.payload.excerpt, "choice2");
+});
+
+test("V2-12 full-pool identity detects changed content beyond the sampled excerpt", async () => {
+  const content = openContent();
+  let tail = "old";
+  let samples = 0;
+  content.context.EclipseExtraction.collectPage = () => ({ title: "Synthetic", headings: [],
+    words: [...Array(1500).fill("unchanged"), tail] });
+  content.context.EclipseExtraction.sampleExcerpt = () => {
+    samples += 1;
+    return { excerpt: "unchanged", wordCount: 1 };
+  };
+  await content.tick(); await state(content); await accept(content);
+  tail = "new";
+  content.refresh(); await content.tick(); await state(content);
+  assert.equal(samples, 2);
+  assert.equal(content.requests.at(-1).message.type, "PAGE_EXTRACTED");
+});
+
+test("V2-13 same-URL full reload creates a new selection instead of a URL-seeded window", async () => {
+  let samples = 0;
+  for (let reload = 0; reload < 2; reload += 1) {
+    const content = openContent();
+    content.context.EclipseExtraction.sampleExcerpt = () => ({ excerpt: `choice${++samples}`, wordCount: 1 });
+    await content.tick(); await state(content);
+  }
+  assert.equal(samples, 2);
+});
+
+test("V2-15 transient retry state retains only a bounded selected payload, never the pool/raw source", async () => {
+  const content = openContent({ inspectSelection: true });
+  const words = Array.from({ length: 5000 }, (_, index) => `w${index}`);
+  content.context.EclipseExtraction.collectPage = () => ({ title: "Synthetic", headings: [], words });
+  content.context.EclipseExtraction.sampleExcerpt = (pool) => ({ excerpt: pool.slice(0, 1000).join(" "), wordCount: 1000 });
+  await content.tick(); await state(content);
+  const selected = content.context.readSelectionForTest();
+  assert.deepEqual(Object.keys(selected).sort(), ["fingerprint", "payload", "pending"]);
+  assert.equal(selected.payload.wordCount, 1000);
+  assert.ok(selected.payload.excerpt.length < 12000);
+  assert.equal(selected.payload.words, undefined);
+  assert.equal(selected.payload.sourceUrl, undefined);
+  assert.doesNotMatch(JSON.stringify(selected), /w4999|q=private/);
+  content.stop();
+  assert.equal(content.context.readSelectionForTest(), null);
+});
+
+test("V2-12 obsolete OFF handshake cannot erase a newer ON selection or cause resampling", async () => {
+  const content = openContent();
+  let samples = 0;
+  content.context.EclipseExtraction.sampleExcerpt = () => ({ excerpt: `choice${++samples}`, wordCount: 1 });
+  await content.tick();
+  content.refresh(); await content.tick();
+  await state(content, true, "current-generation", 1);
+  assert.equal(content.requests[2].message.type, "PAGE_EXTRACTED");
+  await state(content, false, undefined, 0);
+  content.requests[2].resolve({ ok: true }); await setImmediate();
+  content.refresh(); await content.tick(); await state(content, true, "current-generation");
+  assert.equal(samples, 1);
+  assert.equal(content.requests.filter(({ message }) => message.type === "PAGE_EXTRACTED").length, 1);
+});
+
+test("V2-14 a current OFF handshake clears the transient chosen payload after a failed send", async () => {
+  const content = openContent({ inspectSelection: true });
+  await content.tick(); await state(content);
+  content.requests[1].resolve({ ok: false }); await setImmediate();
+  assert.ok(content.context.readSelectionForTest());
+  content.refresh(); await content.tick(); await state(content, false);
+  assert.equal(content.context.readSelectionForTest(), null);
 });

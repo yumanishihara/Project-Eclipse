@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Synthetic V2 substantive article</title>
+    <style>
+      body { font: 17px/1.6 system-ui, sans-serif; max-width: 900px; margin: 30px auto; padding: 16px; }
+      article { border-top: 3px solid #366654; }
+      .hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <header>GLOBAL_HEADER_SENTINEL</header>
+    <nav>NAV_SENTINEL <a href="/v2">Home</a></nav>
+    <article><p>TEASER_SENTINEL Small teaser that is not the primary article.</p></article>
+    <main>
+      <div class="advertisement"><h2>AD_HEADING_SENTINEL</h2>AD_SENTINEL</div>
+      <section class="recommendations"><h2>RECOMMENDATION_HEADING_SENTINEL</h2>RECOMMENDATION_SENTINEL</section>
+      <aside>SIDEBAR_SENTINEL</aside>
+      <article class="adventure-article">
+        <header><h1 id="heading">Synthetic substantive article</h1><p>Meaningful article introduction.</p></header>
+        <h2>Ordered numbered content</h2>
+        <div id="prose"></div>
+        <p hidden>HIDDEN_SENTINEL</p>
+        <section aria-hidden="true"><h3>ARIA_HEADING_SENTINEL</h3>ARIA_SENTINEL</section>
+        <section class="hidden">CSS_HIDDEN_SENTINEL</section>
+        <form><h3>FORM_HEADING_SENTINEL</h3><input value="INPUT_SENTINEL"><input type="password" value="PASSWORD_SENTINEL"><textarea>TEXTAREA_SENTINEL</textarea></form>
+        <div contenteditable="true"><h3>EDITABLE_HEADING_SENTINEL</h3>EDITABLE_SENTINEL</div>
+        <iframe title="Excluded synthetic frame" srcdoc="<p>IFRAME_SENTINEL</p>"></iframe>
+      </article>
+    </main>
+    <div class="cookie-banner">COOKIE_SENTINEL</div>
+    <footer>FOOTER_SENTINEL</footer>
+    <p><button id="route">Change topic using SPA navigation</button> <button id="duplicate">Notify unchanged route</button></p>
+    <p><a href="/v2/robotics">Robotics document</a> <a href="/v2/astronomy">Astronomy document</a> <a href="/v2/short">Short document</a> <a href="/v2">5,000 numbered words</a></p>
+    <script>
+      // Synthetic fixture only; no page data is transmitted or logged.
+      function render(topic, count = 5000) {
+        document.title = `Synthetic V2 ${topic} article`;
+        document.getElementById("heading").textContent = `Synthetic ${topic} article`;
+        const prose = document.getElementById("prose");
+        prose.replaceChildren();
+        for (let start = 1; start <= count; start += 100) {
+          const paragraph = document.createElement("p");
+          paragraph.textContent = Array.from({ length: Math.min(100, count - start + 1) },
+            (_, offset) => `${topic}${String(start + offset).padStart(4, "0")}`).join(" ");
+          prose.append(paragraph);
+        }
+      }
+      const initial = location.pathname.endsWith("astronomy") ? "star" : location.pathname.endsWith("robotics") ? "robot" : "w";
+      render(initial, location.pathname.endsWith("short") ? 40 : 5000);
+      let route = 0;
+      document.getElementById("route").addEventListener("click", () => {
+        route += 1;
+        const topic = route % 2 ? "robot" : "star";
+        render(topic);
+        history.pushState(null, "", `/v2/${topic}/${route}?token=SYNTHETIC_TOKEN#synthetic`);
+      });
+      document.getElementById("duplicate").addEventListener("click", () => {
+        history.replaceState(null, "", location.href);
+      });
+    </script>
+  </body>
+</html>
