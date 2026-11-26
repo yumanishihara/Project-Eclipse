@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Project Eclipse Prototype",
+  "version": "0.3.0",
+  "description": "Voluntary website blocking and opt-in, temporary local page extraction.",
+  "minimum_chrome_version": "112",
+  "permissions": ["declarativeNetRequestWithHostAccess", "storage", "webNavigation"],
+  "action": {
+    "default_title": "Project Eclipse",
+    "default_popup": "popup/popup.html"
+  },
+  "host_permissions": [
+    "*://*.youtube.com/*",
+    "*://*.instagram.com/*",
+    "*://*.x.com/*",
+    "*://*.tiktok.com/*",
+    "*://*.facebook.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["extraction/page-text.js", "extraction/search-query.js", "content.js"],
+      "run_at": "document_idle",
+      "all_frames": false,
+      "world": "ISOLATED"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["pages/blocked.html", "pages/blocked.css"],
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.instagram.com/*",
+        "*://*.x.com/*",
+        "*://*.tiktok.com/*",
+        "*://*.facebook.com/*"
+      ]
+    }
+  ]
+}
