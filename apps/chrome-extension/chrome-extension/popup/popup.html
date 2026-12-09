@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="popup.css">
     <script src="popup.js" defer></script>
     <script src="extraction-control.js" defer></script>
+    <script src="panel-open.js" defer></script>
   </head>
   <body>
     <main>
@@ -33,6 +34,10 @@
         <p id="extraction-error" role="alert" hidden></p>
         <button id="extraction-retry" type="button" hidden>Retry page extraction</button>
       </section>
+      <div class="panel-control">
+        <button id="open-side-panel" type="button" aria-describedby="panel-open-error" disabled>Open Side Panel</button>
+        <p id="panel-open-error" role="alert" hidden></p>
+      </div>
     </main>
   </body>
 </html>

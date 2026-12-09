@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="description" content="A synthetic guide to robotics and control systems.">
+    <meta property="og:description" content="Synthetic Open Graph fallback description.">
+    <title>Synthetic Robotics</title>
+    <style>body { font: 18px/1.6 system-ui, sans-serif; margin: 40px auto; padding: 16px; max-width: 800px; }</style>
+  </head>
+  <body>
+    <nav><h2>NAV_SENTINEL</h2></nav>
+    <main>
+      <h1 id="topic">Robotics</h1>
+      <h2 id="section">Control systems</h2>
+      <h3 id="detail">Actuators</h3>
+      <p>Only metadata is captured. This body paragraph must never become an excerpt.</p>
+      <p hidden>HIDDEN_SENTINEL</p>
+      <form><h2>FORM_SENTINEL</h2><input value="INPUT_SENTINEL"></form>
+      <aside><h2>SIDEBAR_SENTINEL</h2></aside>
+    </main>
+    <p><button id="route">Switch synthetic topic with SPA navigation</button></p>
+    <p><a href="/p4/robotics">Robotics document</a> <a href="/p4/astronomy">Astronomy document</a> <a href="/p4/missing">Missing metadata</a> <a href="/p4/hostile">Inert hostile-looking metadata</a></p>
+    <script>
+      // Synthetic manual fixture only. No external requests or browsing-data logs.
+      let astronomy = location.pathname.endsWith("astronomy");
+      function render() {
+        document.title = astronomy ? "Synthetic Astronomy" : "Synthetic Robotics";
+        document.querySelector('meta[name="description"]').content = astronomy
+          ? "A synthetic guide to stars and planetary systems." : "A synthetic guide to robotics and control systems.";
+        document.getElementById("topic").textContent = astronomy ? "Astronomy" : "Robotics";
+        document.getElementById("section").textContent = astronomy ? "Planetary systems" : "Control systems";
+        document.getElementById("detail").textContent = astronomy ? "Stars" : "Actuators";
+      }
+      render();
+      if (location.pathname.endsWith("missing")) {
+        document.title = "";
+        document.querySelectorAll("meta[name=description], meta[property='og:description'], h1, h2, h3").forEach((node) => node.remove());
+      } else if (location.pathname.endsWith("hostile")) {
+        document.title = "<b>Literal title, not markup</b>";
+        document.querySelector('meta[name="description"]').content = "<img src=x onerror=alert('synthetic')> stays inert";
+        document.getElementById("topic").textContent = "<script>synthetic instruction-like text<\/script>";
+      }
+      document.getElementById("route").addEventListener("click", () => {
+        astronomy = !astronomy;
+        render();
+        history.pushState(null, "", `/p4/route?topic=${astronomy ? "astronomy" : "robotics"}#synthetic`);
+      });
+    </script>
+  </body>
+</html>
