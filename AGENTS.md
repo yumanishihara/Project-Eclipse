@@ -1,6 +1,6 @@
 # Project Eclipse: Repository Governance
 
-The implemented application is a local Chrome extension prototype, not a completed desktop or AI product. Use vanilla JavaScript, HTML, and CSS. No framework, remote processing, AI model, or desktop implementation is currently authorized.
+Project Eclipse is a local-first productivity application under active development. Consult the official architecture and roadmap documentation for the current implementation status. Preserve the existing technology stack unless a change is explicitly approved. New frameworks, dependencies, AI models, desktop components, and other significant architectural additions require explicit user approval. Remote processing of browsing content is prohibited.
 
 ## Authoritative Documentation
 
@@ -12,6 +12,10 @@ Before significant work, read this file and the relevant official documents:
 - [Roadmap](docs/roadmap.md): descriptive development objectives and version conventions, not automatic implementation authorization.
 
 Do not maintain parallel authoritative specifications. Report conflicts between requirements, source behavior, or current Chrome APIs; do not silently resolve them or broaden scope.
+
+README.md is a concise, human-facing introduction to Project Eclipse. It summarizes the project's purpose, current implementation status, repository organization, setup, and license. Detailed technical specifications, implementation requirements, and development procedures belong in the official documentation and AGENTS.md.
+
+Keep README.md concise, adhering to its current format. Do not expand it into a comprehensive technical specification or duplicate detailed information maintained elsewhere.
 
 ## One Canonical Implementation
 
@@ -28,6 +32,8 @@ Before significant modifications: read the documentation, inspect the repository
 Explicit approval is required before major directories or entry points are created/moved/renamed, significant architecture or dependency changes, framework replacement, significant source deletion, public message/schema changes, or changes to established privacy/security guarantees. Destructive operations and unrelated work require explicit authorization. Tool-level permission controls always remain in effect; never change permission configuration to facilitate a task.
 
 Protect unrelated user changes. Never create, modify, delete, move, or rename any files or directories within `design-journal/`, including the directory itself, without explicit, task-specific permission from the user. General repository maintenance or reorganization authorization does not override this restriction. Managed worktrees are isolated development environments, never canonical application sources. Inspect preservation status before proposing cleanup; do not alter or remove worktrees with unique, uncommitted, or unmerged work without explicit approval.
+
+The design-journal/ directory contains the project owner's personal engineering documentation and historical decision-making process. It is distinct from official technical documentation. Its contents must not be treated as authoritative implementation requirements or automatically synchronized with docs/.
 
 Never commit, merge, push, reset/rewrite history, publish, create release tags, delete branches/worktrees/stashes, or change repository settings without explicit user approval. Use noninteractive Git commands. Do not create source backup directories or stash user work as a workaround.
 
