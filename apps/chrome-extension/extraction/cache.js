@@ -268,15 +268,26 @@ export function createExtractionController() {
     if (!message || typeof message !== "object" || Array.isArray(message)
       || Object.keys(message).length !== 2 || !Object.hasOwn(message, "type") || !Object.hasOwn(message, "windowId")
       || !Number.isInteger(message.windowId) || message.windowId < 0
-      || sender?.id !== chrome.runtime.id || sender.tab || sender.url !== panelURL
-      || typeof sender.documentId !== "string" || !sender.documentId
+      || sender?.id !== chrome.runtime.id || sender.tab
+      || (sender.documentId !== undefined && (typeof sender.documentId !== "string" || !sender.documentId || sender.documentId.length > 128))
       || (sender.documentLifecycle && sender.documentLifecycle !== "active")) {
       throw new Error("Unauthorized view.");
     }
     const windowId = message.windowId;
-    const contexts = await chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"], documentIds: [sender.documentId] });
-    if (!contexts.some((context) => context.contextType === "SIDE_PANEL" && context.documentId === sender.documentId
-      && context.documentUrl === panelURL && context.windowId === windowId)) throw new Error("Unverified panel window.");
+    const documentURL = new URL(sender.url);
+    const instance = documentURL.searchParams.get("panelInstance");
+    const expectedURL = new URL(panelURL);
+    expectedURL.searchParams.set("windowId", String(windowId));
+    expectedURL.searchParams.set("panelInstance", instance ?? "");
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(instance ?? "")
+      || documentURL.href !== expectedURL.href) throw new Error("Unbound panel document.");
+    const filter = { contextTypes: ["SIDE_PANEL"], documentUrls: [documentURL.href] };
+    if (sender.documentId !== undefined) filter.documentIds = [sender.documentId];
+    const contexts = (await chrome.runtime.getContexts(filter)).filter((context) => context.contextType === "SIDE_PANEL"
+      && context.documentUrl === documentURL.href && (sender.documentId === undefined || context.documentId === sender.documentId));
+    // Native non-tab views can omit sender.documentId and report context window -1.
+    // Their unique initial URL binds the trusted panel's getCurrent() result, not an arbitrary request window.
+    if (contexts.length !== 1 || ![windowId, -1].includes(contexts[0].windowId)) throw new Error("Unverified panel window.");
     const view = (status, tabId = null, data = null) => ({ ok: true, windowId, tabId, status, data });
     const consent = async () => {
       const stored = await chrome.storage.local.get("extractionEnabled");

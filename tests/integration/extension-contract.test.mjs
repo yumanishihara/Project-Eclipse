@@ -9,7 +9,7 @@ test("manifest declares only authorized permissions, packaged resources and scop
   const manifest = JSON.parse(await readFile(new URL("manifest.json", root), "utf8"));
   const matches = ["youtube.com", "instagram.com", "x.com", "tiktok.com", "facebook.com"].map((domain) => `*://*.${domain}/*`);
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "0.4.0");
+  assert.equal(manifest.version, "0.4.1");
   assert.equal(manifest.minimum_chrome_version, "116");
   assert.deepEqual(manifest.permissions, ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "sidePanel"]);
   assert.deepEqual(manifest.host_permissions, matches);
@@ -39,13 +39,14 @@ test("manifest declares only authorized permissions, packaged resources and scop
 });
 
 test("worker dispatches panel reads once, preserves popup controls, and registers lifecycle listeners synchronously", async (t) => {
+  const panelURL = "chrome-extension://eclipse/sidepanel/sidepanel.html?windowId=42&panelInstance=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const events = {};
   const event = (name) => ({ addListener(callback) { events[name] = callback; } });
   const local = { extractionEnabled: false, blockingEnabled: false };
   globalThis.chrome = {
     runtime: { id: "eclipse", getURL: (path) => `chrome-extension://eclipse/${path}`,
       onInstalled: event("installed"), onStartup: event("startup"), onMessage: event("message"),
-      async getContexts() { return [{ contextType: "SIDE_PANEL", documentId: "panel-doc", documentUrl: "chrome-extension://eclipse/sidepanel/sidepanel.html", windowId: 42 }]; } },
+      async getContexts() { return [{ contextType: "SIDE_PANEL", documentId: "panel-doc", documentUrl: panelURL, windowId: 42 }]; } },
     storage: { local: { async get() { return { ...local }; }, async set(values) { Object.assign(local, values); } },
       session: { async get() { return {}; }, async setAccessLevel() {}, async remove() {} } },
     declarativeNetRequest: { async getDynamicRules() { return []; } },
@@ -61,7 +62,7 @@ test("worker dispatches panel reads once, preserves popup controls, and register
     "onBeforeNavigate", "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onErrorOccurred"]) {
     assert.equal(typeof events[name], "function");
   }
-  const panel = { id: "eclipse", url: "chrome-extension://eclipse/sidepanel/sidepanel.html", documentId: "panel-doc" };
+  const panel = { id: "eclipse", url: panelURL, documentId: "panel-doc" };
   const popup = { id: "eclipse", url: "chrome-extension://eclipse/popup/popup.html" };
   async function send(message, sender) {
     let replies = 0;

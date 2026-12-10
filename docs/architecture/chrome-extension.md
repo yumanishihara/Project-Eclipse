@@ -1,6 +1,6 @@
 # Chrome Extension Architecture
 
-This document describes the implemented metadata-only extension in `apps/chrome-extension/`. Application package version is `0.4.0`, Chrome manifest schema is `3`, and minimum Chrome is `116`. Requirements and unresolved review items are in [requirements](../requirements.md), not inferred from historical implementation instructions.
+This document describes the implemented metadata-only extension in `apps/chrome-extension/`. Application package version is `0.4.1`, Chrome manifest schema is `3`, and minimum Chrome is `116`. Requirements and unresolved review items are in [requirements](../requirements.md), not inferred from historical implementation instructions.
 
 ## Manifest and Boundaries
 
@@ -108,7 +108,7 @@ Worker suspension retains session data. Browser restart/extension reload clears 
 | `GET_EXTRACTION_STATE` | Popup gets `{ok:true, extractionEnabled}`; eligible content adds transient `sourceUrl` and receives generation only if authorized/enabled |
 | `SET_EXTRACTION_ENABLED`, Boolean `enabled` | Exact own popup only; confirmed state or generic bounded error |
 | `PAGE_EXTRACTED` | Current authorized content only, with transient `sourceUrl`, issued `generation`, seven-field `payload`; `{ok:true}` only on current acceptance |
-| `GET_ACTIVE_TAB_EXTRACTION`, `windowId` | Exact packaged side panel and verified runtime SIDE_PANEL document/window context only; current view or `VIEW_UNAVAILABLE` |
+| `GET_ACTIVE_TAB_EXTRACTION`, `windowId` | Unique bound packaged panel document and verified runtime SIDE_PANEL context only; current own-window view or `VIEW_UNAVAILABLE` |
 | `REFRESH_EXTRACTION`, `STOP_EXTRACTION` | Worker-to-content control only; own runtime identity and absent sender URL or exact worker URL; refresh grants no capture authority, STOP acknowledges cancellation |
 
 No cached data is returned to content scripts, no arbitrary-tab getter or storage-dump endpoint exists, and no external message handler is registered. Errors/logs contain no page metadata, queries or raw URLs.
@@ -117,7 +117,11 @@ No cached data is returned to content scripts, no arbitrary-tab getter or storag
 
 The popup resolves its own window before enabling Open Side Panel, then invokes `chrome.sidePanel.open({windowId})` directly in the click's activation stack, before unrelated awaits. There is no toolbar override or auto-open on install/navigation. Native Chrome panel selection is also supported.
 
-Each panel binds to `windows.getCurrent()` in its own context, never last-focused window. Worker requests contain exactly `type` and a concrete nonnegative `windowId`. The worker verifies sender extension ID, exact panel URL, no sender tab, document identity and `runtime.getContexts()` SIDE_PANEL association with that window. Uncertain context fails closed.
+Each panel binds to `windows.getCurrent()` in its own context, never last-focused window. Before its first read, a base/unbound panel stops its old listeners and performs one full local `location.replace()` navigation to the packaged path with `?windowId=<own ID>&panelInstance=<UUID>`. The newly loaded document checks this canonical query against its actual own window before requesting metadata. Bootstrap requests no metadata. A query navigation, rather than `history.replaceState()` or a fragment, is necessary because Chrome messaging can retain the script context's initial URL across same-document history changes.
+
+Worker requests still contain exactly `type` and a concrete nonnegative `windowId`. The worker verifies its own extension ID, no sender tab, the canonical packaged scheme/host/path and exact two-field query binding, and exactly one `runtime.getContexts()` SIDE_PANEL context matching the Chrome-attached full sender URL. Arbitrary suffixes, unknown/duplicate fields, ambiguous contexts and other-window claims fail closed. A supplied sender document ID must match. A concrete context window ID must match; only Chrome's documented unassociated value `-1` may use the document's verified binding. Other negative/missing context-window values are not wildcards.
+
+Chrome can omit a non-tab sender's `documentId`, and a native panel context can report window `-1` even though the panel can obtain its containing window. In this compatibility case, own-window binding relies on trusted packaged panel code calling `windows.getCurrent()` and binding its initial document URL; it is not independent worker-side attestation of native window membership. The UUID distinguishes document instances, not a secret defending against compromised extension-origin code. The panel never derives this binding from webpage metadata or blindly trusts an incoming window claim. No new authentication storage, endpoint, port, permission or keep-alive is introduced. Reload and worker restart revalidate the current context; startup/UUID/navigation failures remain empty and bounded.
 
 Reads share the extraction queue but never call capture `prepare()`, initialize/migrate/purge storage, change settings, inject or capture. They select only `tabs.query({active:true, windowId})`, read only that tab's snapshot/navigation plus consent marker, and validate current top frame, document, exact raw-route fingerprint, generation, record size and schema. Consent, selection, frame/route/identity and current-origin `permissions.contains()` access are rechecked after awaits. This permission check includes content-script origins, adds no manifest permission and never requests a grant. Known Chrome Web Store routes and unsupported/restricted/redirected pages are unavailable. Hostname/blocking preference alone does not imply an already-open page was redirected.
 

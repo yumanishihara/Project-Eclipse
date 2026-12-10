@@ -259,11 +259,25 @@
       const bindingEpoch = epoch;
       const own = await chrome.windows.getCurrent();
       if (stopped) return;
-      if (!id(own?.id)) { clear("unavailable"); return; }
+      if (!id(own?.id)) { stop(); return; }
+      const loaded = new URL(location.href);
+      const instance = loaded.searchParams.get("panelInstance");
+      const bound = new URL(chrome.runtime.getURL("sidepanel/sidepanel.html"));
+      bound.searchParams.set("windowId", String(own.id));
+      bound.searchParams.set("panelInstance", instance ?? "");
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(instance ?? "") || loaded.href !== bound.href) {
+        bound.searchParams.set("panelInstance", crypto.randomUUID());
+        // A query navigation creates a new document: Chrome may retain the initial
+        // sender URL across same-document history changes. Bootstrap never reads metadata.
+        stop();
+        clear("loading");
+        try { location.replace(bound.href); } catch { clear("unavailable"); }
+        return;
+      }
       windowId = own.id;
       validateWindow = epoch !== bindingEpoch;
       initialized = true;
       invalidate();
-    } catch { if (!stopped) clear("unavailable"); }
+    } catch { if (!stopped) stop(); }
   })();
 })();

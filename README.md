@@ -4,7 +4,7 @@ Project Eclipse is an experimental focus-management project. Its implemented app
 
 ## Current Application
 
-The only active source is **`apps/chrome-extension/`**. The application and private development package are version **`0.4.0`**. This identifies the current development baseline, not a newly published release.
+The only active source is **`apps/chrome-extension/`**. The application and private development package are version **`0.4.1`**. This is the side-panel compatibility patch baseline; it does not imply publication or a release tag.
 
 - Redirect matching main-frame navigations for YouTube, Instagram, X, TikTok, and Facebook using DNR.
 - Keep independent, persistent blocking and extraction switches in the popup.
@@ -55,6 +55,8 @@ After later source edits, use Reload on the same extension card. Disable older t
 
 Each panel remains bound to its own window, never the last-focused window. Refresh reads existing verified metadata only; it does not enable extraction or force capture. Missing consent, snapshot, site access, or verifiable identity produces an honest empty/disabled/unavailable state. Navigation and opt-out immediately remove old fields and capture time. Metadata is inert text, not automatic links or HTML.
 
+On first opening, the panel makes one local query navigation to identify its own document instance before requesting metadata. Chrome can omit a non-tab sender's document ID and report its context window as `-1`; the worker therefore verifies the unique native panel URL binding instead of requiring those optional associations. See the [read boundary](docs/architecture/chrome-extension.md#native-panel-read-boundary) for the trusted-code boundary. After updating, reload the extension and close/reopen the panel so its script and document binding are refreshed.
+
 Popup errors distinguish confirmed from unknown state and provide bounded Retry behavior. The worker reconciles preferences and rules; browser APIs are not one atomic transaction, so recovery is best effort. See the architecture for migration, opt-out cancellation, restart verification and cleanup contracts.
 
 ## Testing
@@ -90,7 +92,7 @@ Every active automated suite targets canonical source. Unit, VM, mocked API, syn
 
 ## Version Management And History
 
-Use descriptive task names and SemVer `MAJOR.MINOR.PATCH`, beginning with zero before a stable release. Application `0.4.0`, Chrome's `manifest_version: 3`, minimum Chrome `116`, and historical component revisions are distinct concepts. Future versions, priorities, tags and releases need explicit approval; no release is inferred from an old development-stage number.
+Use descriptive task names and SemVer `MAJOR.MINOR.PATCH`, beginning with zero before a stable release. Application `0.4.1`, Chrome's `manifest_version: 3`, minimum Chrome `116`, and historical component revisions are distinct concepts. Future versions, priorities, tags and releases need explicit approval; no release is inferred from an old development-stage number.
 
 Historical source, tests and specifications remain recoverable in Git. Recovery commit `73f44f0621bf35b3e0fe0ed499b2e6f9f844652f` contains both pre-consolidation implementations. No duplicate source tree or parallel authoritative specification is retained. Managed worktrees remain isolated local development artifacts, not application source.
 

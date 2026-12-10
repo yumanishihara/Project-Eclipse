@@ -2,7 +2,7 @@
 
 ## Current Development Baseline
 
-**Development baseline: 0.4.0.** The approved package and extension manifest version remains `0.4.0`. This identifies the current maintained application, not a claim of publication, tagging or a newly completed release.
+**Development baseline: 0.4.1.** The approved package and extension manifest version is `0.4.1`. This patch corrects native side-panel identity compatibility; it is not a claim of publication or release tagging.
 
 The implemented scope is voluntary DNR blocking, independently opt-in seven-field metadata capture, and the native own-window read-only side panel. The supported extension root is `apps/chrome-extension/`; Chrome 116 or newer is required. No new runtime feature, permission or dependency is authorized by documentation consolidation.
 
@@ -18,6 +18,8 @@ Repository consolidation has established one source root, classified tests, four
 | Canonical repository and version-based governance | Structurally verified; approved private package baseline 0.4.0, no new release/tag |
 
 ## Remaining Application Acceptance And Review
+
+The `0.4.1` patch replaces unsupported assumptions about mandatory native-panel sender document/window IDs with a unique initial-document binding. It preserves the metadata schema, extraction rules, Chrome minimum, permissions, read-only behavior and freshness/consent/access checks. Connected synthetic tests reproduce authorization rejection despite valid stored metadata, and exercise the corrected retrieval/rendering flow. Actual native query navigation, messaging context properties and two-window behavior remain Chrome verification items; mock success is not a native acceptance claim.
 
 - Preserve the verified canonical structure and run applicable automated checks after future approved changes. Consolidation evidence is in [repository validation](../tests/manual/repository-validation.md): 323 current checks passed versus the 332 historical baseline, with explicit case migration accounting. Neither count proves native-browser acceptance.
 - Execute [blocking](../tests/manual/blocking.md), [metadata](../tests/manual/metadata.md) and [side panel](../tests/manual/sidepanel.md) application acceptance with synthetic data in Chrome. These native checks have not been run by the coding agent; completed repository checks do not imply native-browser acceptance.

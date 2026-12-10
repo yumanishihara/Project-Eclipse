@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Project Eclipse Prototype",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Voluntary website blocking and opt-in, temporary local page extraction.",
   "minimum_chrome_version": "116",
   "permissions": ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "sidePanel"],

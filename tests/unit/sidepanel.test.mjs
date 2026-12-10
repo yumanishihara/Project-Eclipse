@@ -23,6 +23,9 @@ const ready = (title, tabId = 1, windowId = 10, overrides = {}) => ({
   ok: true, windowId, tabId, status: "ready", data: data(title), ...overrides
 });
 const disabled = (windowId = 10) => ({ ok: true, windowId, tabId: null, status: "disabled", data: null });
+const panelBaseURL = "chrome-extension://eclipse/sidepanel/sidepanel.html";
+const instance = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const boundURL = (windowId = 10) => `${panelBaseURL}?windowId=${windowId}&panelInstance=${instance}`;
 
 class Event {
   listeners = new Set();
@@ -64,7 +67,7 @@ function harness(options = {}) {
   const event = () => { const item = new Event(); events.push(item); return item; };
   const h = {
     nodes, document, window, timers, requests, queries, events, active: 1, own: 10,
-    response: () => ready("Synthetic page"), query: null, getCurrent: null, currentCalls: 0
+    response: () => ready("Synthetic page"), query: null, getCurrent: null, currentCalls: 0, navigations: []
   };
   const boundWindow = options.own ?? 10;
   const chrome = {
@@ -80,7 +83,7 @@ function harness(options = {}) {
       query: async (filter) => {
         assert.deepEqual(JSON.parse(JSON.stringify(filter)), { active: true, windowId: boundWindow });
         queries.push(filter);
-        return h.query ? h.query() : h.active === null ? [] : [{ id: h.active, windowId: boundWindow }];
+        return h.query ? h.query() : h.active === null ? [] : [{ id: h.active, windowId: boundWindow, active: true }];
       },
       onActivated: event(), onUpdated: event(), onRemoved: event(), onReplaced: event(),
       onAttached: event(), onDetached: event()
@@ -89,7 +92,7 @@ function harness(options = {}) {
       "onReferenceFragmentUpdated", "onErrorOccurred"].map((name) => [name, event()])),
     storage: { onChanged: event() },
     permissions: { onAdded: event(), onRemoved: event() },
-    runtime: { sendMessage: async (request) => {
+    runtime: { getURL: (path) => `chrome-extension://eclipse/${path}`, sendMessage: async (request) => {
       assert.deepEqual(JSON.parse(JSON.stringify(request)), { type: "GET_ACTIVE_TAB_EXTRACTION", windowId: boundWindow });
       requests.push(request);
       return h.response();
@@ -97,8 +100,13 @@ function harness(options = {}) {
   };
   h.chrome = chrome;
   Object.assign(h, options);
+  h.location = { href: options.url ?? boundURL(boundWindow), replace(url) {
+    h.navigations.push(url);
+    if (options.navigate) options.navigate(url);
+  } };
   vm.runInNewContext(source, {
-    document, window, chrome, URL,
+    document, window, chrome, URL, location: h.location,
+    crypto: options.crypto ?? { randomUUID: () => instance },
     setTimeout(callback, delay) {
       assert.equal(delay, 75);
       assert.equal(timers.size, 0, "only one coalescing timer");
@@ -151,6 +159,61 @@ test("initial read renders seven fields as inert text with explicit UTC", async 
   assert.equal(h.requests.length, 1);
   assert.equal(h.currentCalls, 1, "bind once until focus/visibility/resume validation");
   assert.equal(h.timers.size, 0);
+});
+
+test("base panel bootstraps with a full query navigation and never reads metadata in the old document", async () => {
+  const h = harness({ url: panelBaseURL });
+  await h.tick();
+  assert.equal(h.navigations.length, 1);
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.queries.length, 0);
+  assert.equal(h.timers.size, 0);
+  h.assertEmpty();
+  const target = new URL(h.navigations[0]);
+  assert.equal(target.protocol, "chrome-extension:");
+  assert.equal(target.host, "eclipse");
+  assert.equal(target.pathname, "/sidepanel/sidepanel.html");
+  assert.equal(target.searchParams.get("windowId"), "10");
+  assert.equal(target.searchParams.get("panelInstance"), instance);
+  assert.equal(target.hash, "");
+  assert.equal(h.location.href, panelBaseURL, "old sender/document URL is not rewritten in place");
+  assert.ok(h.events.every((event) => event.listeners.size === 0));
+  h.window.emit("focus"); h.nodes.refresh.emit("click");
+  await h.tick();
+  assert.equal(h.navigations.length, 1);
+  assert.equal(h.requests.length, 0);
+  const loaded = harness({ url: target.href });
+  await loaded.tick();
+  assert.equal(loaded.navigations.length, 0);
+  assert.equal(loaded.nodes.status.textContent, "Ready");
+});
+
+test("bootstrap derives its window from Chrome rather than supplied URL claims", async () => {
+  for (const url of [boundURL(20), `${boundURL()}&unknown=1`, `${boundURL()}#extra`, `${panelBaseURL}?windowId=10&panelInstance=bad`]) {
+    const h = harness({ url });
+    await h.tick();
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.navigations.length, 1);
+    assert.equal(h.navigations[0], boundURL(10));
+  }
+});
+
+test("bootstrap UUID or local-navigation failures stop safely without retry loops or unhandled promises", async () => {
+  for (const options of [{ crypto: { randomUUID() { throw new Error("synthetic"); } } },
+    { navigate() { throw new Error("synthetic"); } }]) {
+    const h = harness({ url: panelBaseURL, ...options });
+    await h.tick();
+    h.assertEmpty();
+    assert.equal(h.nodes.status.textContent, "Metadata unavailable on this page.");
+    assert.equal(h.nodes.refresh.disabled, true);
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.timers.size, 0);
+    const attempts = h.navigations.length;
+    h.window.emit("focus"); h.nodes.refresh.emit("click");
+    await h.tick();
+    assert.equal(h.navigations.length, attempts);
+    assert.equal(h.requests.length, 0);
+  }
 });
 
 test("empty but valid metadata uses documented placeholders", async () => {

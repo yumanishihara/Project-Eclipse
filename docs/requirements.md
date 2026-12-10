@@ -1,6 +1,6 @@
 # Requirements
 
-Scope: the local Chrome MV3 extension in `apps/chrome-extension/`, version `0.4.0`, minimum Chrome `116`. This is a stable behavior register, not a chronological implementation plan. IDs remain stable when status/evidence changes; do not reuse retired IDs.
+Scope: the local Chrome MV3 extension in `apps/chrome-extension/`, version `0.4.1`, minimum Chrome `116`. This is a stable behavior register, not a chronological implementation plan. IDs remain stable when status/evidence changes; do not reuse retired IDs.
 
 Status vocabulary: **implemented** means present in inspected source, not proven native-browser acceptance; **planned** means future direction requiring separate authorization, not scheduled work; **unverified** means an acceptance claim or conflict still needs evidence/decision. Architecture details live in [chrome-extension.md](architecture/chrome-extension.md). Native procedures live under [tests/manual](../tests/manual/sidepanel.md).
 
@@ -8,7 +8,7 @@ Status vocabulary: **implemented** means present in inspected source, not proven
 
 | ID | Status | Requirement and acceptance expectation |
 | --- | --- | --- |
-| ECL-001 | implemented | One supported extension root, `apps/chrome-extension/`; vanilla local JS/HTML/CSS, no framework, dependency or build step. Manifest/package version remains 0.4.0; Chrome minimum 116. |
+| ECL-001 | implemented | One supported extension root, `apps/chrome-extension/`; vanilla local JS/HTML/CSS, no framework, dependency or build step. Manifest/package version is 0.4.1; Chrome minimum 116. |
 | ECL-002 | implemented | Permission set is exactly DNR-with-host-access, storage, webNavigation and sidePanel; DNR hosts are the five selected domains/subdomains. Only blocking HTML/CSS are web-accessible. No extra privileges or exposed panel. |
 | ECL-003 | implemented | Blocking and extraction are independent accessible popup controls. Fresh blocking and absent/invalid extraction setting default OFF; existing valid Boolean choices survive updates. Panel opening/refresh never implies consent. |
 | ECL-004 | implemented | Dynamic IDs 1-5 redirect new eligible main-frame requests for YouTube, Instagram, X, TikTok and Facebook plus subdomains to the local block page. Unrelated rules/sites remain untouched. |
@@ -31,7 +31,7 @@ Status vocabulary: **implemented** means present in inspected source, not proven
 | ECL-021 | implemented | Durable owned data is only blockingEnabled/extractionEnabled; no page content in local/sync, logs, errors, prompts, telemetry or external transmission. No cookies/passwords/form values/editables/hidden body text/page storage/keystrokes/network responses/iframe collection. |
 | ECL-022 | implemented | Latest-per-tab snapshots/navigation stay in trusted-context session storage: max 100 retained navigation identities and 48 KiB serialized UTF-8 record. Evict least-recent updated identity and snapshot together; quota failure gives recoverable no-data/error, no history or increased quota. |
 | ECL-023 | implemented | Worker suspension preserves valid session records with identity revalidation; extension reload/browser restart clears ephemeral data, not settings. Reject obsolete body-bearing schema; discard obsolete extraction content without overwriting valid settings/unrelated records. |
-| ECL-024 | implemented | Privileged control calls require exact own popup sender. Panel read requires exact packaged panel, trusted SIDE_PANEL document context and matching explicit window ID. No external handler, arbitrary-tab getter or storage dump API. |
+| ECL-024 | implemented | Privileged control calls require exact own popup sender. Panel read requires a unique exact packaged initial-URL binding to its own Chrome window, verified SIDE_PANEL context, and matching requested window. Supplied sender document IDs/concrete context window IDs are cross-checked. When Chrome omits document ID or reports context window -1, the verified document binding relies on trusted packaged initialization, not independent worker window attestation. No external handler, arbitrary-tab getter or storage dump API. |
 | ECL-025 | implemented | Popup pre-resolves its containing window; direct user-gesture sidePanel.open opens global native panel there. Keep action popup; no auto-open/navigation/install override or last-focused fallback. |
 | ECL-026 | implemented | Panel reads only its own window's active tab, current frame/document/raw route/generation and seven-field schema. Check consent, pending opt-out, current-origin site access and identity after awaits; known Web Store/restricted/redirect pages return no data. No raw tab-title/URL fallback. |
 | ECL-027 | implemented | Panel read is read-only even on first worker operation: no capture prepare, cache migration/purge/write, consent write, injection, permission request or force capture. Access checks use existing permissions.contains without new permission/grant. |

@@ -3,7 +3,8 @@ import test from "node:test";
 import { createHash, webcrypto } from "node:crypto";
 import { createExtractionController } from "../../apps/chrome-extension/extraction/cache.js";
 
-const panelURL = "chrome-extension://eclipse/sidepanel/sidepanel.html";
+const panelBaseURL = "chrome-extension://eclipse/sidepanel/sidepanel.html";
+const panelURL = `${panelBaseURL}?windowId=42&panelInstance=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
 const panel = { id: "eclipse", url: panelURL, documentId: "panel-doc", documentLifecycle: "active" };
 const popup = { id: "eclipse", url: "chrome-extension://eclipse/popup/popup.html" };
 const request = { type: "GET_ACTIVE_TAB_EXTRACTION", windowId: 42 };
@@ -44,7 +45,9 @@ function fixture(t) {
       id: "eclipse", getURL: (path) => `chrome-extension://eclipse/${path}`,
       async getContexts(filter) {
         state.calls.push({ api: "getContexts", filter });
-        assert.deepEqual(filter, { contextTypes: ["SIDE_PANEL"], documentIds: [panel.documentId] });
+        assert.deepEqual(filter.contextTypes, ["SIDE_PANEL"]);
+        assert.equal(filter.documentUrls.length, 1);
+        if (filter.documentIds) assert.equal(filter.documentIds.length, 1);
         await state.hooks.contexts?.();
         return structuredClone(state.contexts);
       }
@@ -148,6 +151,76 @@ test("valid session snapshot survives controller suspension and reopening withou
   assert.deepEqual(await restarted.handle(request, panel), await f.read());
   readOnly(f.state);
 });
+
+for (const contextWindow of [42, -1]) {
+  test(`native bound panel works without optional sender document ID with context window ${contextWindow}`, async (t) => {
+    const f = fixture(t);
+    f.state.contexts[0].windowId = contextWindow;
+    const sender = { ...panel };
+    delete sender.documentId;
+    const result = await f.read(request, sender);
+    assert.equal(result.status, "ready");
+    assert.deepEqual(result.data, data());
+    const filter = f.state.calls.find(({ api }) => api === "getContexts").filter;
+    assert.deepEqual(filter, { contextTypes: ["SIDE_PANEL"], documentUrls: [panelURL] });
+    readOnly(f.state);
+  });
+}
+
+test("two native panels with unassociated contexts stay bound to their own initial URL and window", async (t) => {
+  const f = fixture(t);
+  const secondURL = `${panelBaseURL}?windowId=43&panelInstance=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`;
+  f.state.contexts = [{ ...f.state.contexts[0], windowId: -1 }, {
+    contextType: "SIDE_PANEL", documentId: "other-panel", documentUrl: secondURL, windowId: -1
+  }];
+  f.state.tabs.push({ id: 2, windowId: 43, active: true });
+  f.seed(2, "https://example.test/other-window", { title: "Other window metadata" });
+  chrome.tabs.query = async (query) => {
+    assert.equal(query.active, true);
+    assert.deepEqual(Object.keys(query).sort(), ["active", "windowId"]);
+    assert.ok([42, 43].includes(query.windowId));
+    f.state.calls.push({ api: "tabs.query", query });
+    return structuredClone(f.state.tabs.filter((tab) => tab.active && tab.windowId === query.windowId));
+  };
+  const firstSender = { ...panel, documentId: undefined };
+  const secondSender = { ...firstSender, url: secondURL };
+  assert.equal((await f.read(request, firstSender)).data.title, "Synthetic title");
+  const second = await f.read({ ...request, windowId: 43 }, secondSender);
+  assert.equal(second.data.title, "Other window metadata");
+  assert.equal(second.windowId, 43);
+  const queries = f.state.calls.filter(({ api }) => api === "tabs.query").length;
+  error(await f.read({ ...request, windowId: 43 }, firstSender));
+  error(await f.read(request, secondSender));
+  assert.equal(f.state.calls.filter(({ api }) => api === "tabs.query").length, queries, "cross-window claims must fail before tab lookup");
+});
+
+test("duplicate matching native contexts are rejected instead of selecting the first panel", async (t) => {
+  const f = fixture(t);
+  f.state.contexts.push({ ...f.state.contexts[0], documentId: "duplicate-panel" });
+  error(await f.read(request, { ...panel, documentId: undefined }));
+  assert.equal(f.state.calls.some(({ api }) => api === "session.get"), false);
+});
+
+for (const windowId of [-2, undefined, null]) {
+  test(`native context window ${windowId} is not treated as an unknown-window wildcard`, async (t) => {
+    const f = fixture(t);
+    f.state.contexts[0].windowId = windowId;
+    error(await f.read());
+  });
+}
+
+for (const suffix of ["", "?windowId=42", "?windowId=42&panelInstance=not-a-uuid",
+  "?windowId=042&panelInstance=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  "?windowId=42&panelInstance=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&windowId=42",
+  "?windowId=42&panelInstance=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa#unexpected"]) {
+  test(`unbound or malformed native panel document is rejected: ${suffix || "base path"}`, async (t) => {
+    const f = fixture(t);
+    const url = panelBaseURL + suffix;
+    f.state.contexts[0].documentUrl = url;
+    error(await f.read(request, { ...panel, url }));
+    assert.equal(f.state.calls.some(({ api }) => api === "session.get"), false);
+  });
+}
 
 test("a valid still-open document cannot disclose cached metadata after website access is withheld", async (t) => {
   const f = fixture(t);
@@ -388,7 +461,8 @@ for (const [name, sender] of [
   ["unexpected extension path", { ...panel, url: "chrome-extension://eclipse/popup/popup.html" }],
   ["panel URL suffix", { ...panel, url: `${panelURL}?unexpected=1` }],
   ["content script", { ...panel, tab: { id: 1 }, frameId: 0 }],
-  ["missing document", { id: "eclipse", url: panelURL }],
+  ["missing bound document URL", { id: "eclipse", url: panelBaseURL }],
+  ["invalid supplied document identity", { ...panel, documentId: "" }],
   ["inactive document", { ...panel, documentLifecycle: "cached" }]
 ]) {
   test(`panel reader refuses ${name}`, async (t) => {
