@@ -3,35 +3,27 @@
   let timer;
   let revision = 0;
   let lastSnapshot = null;
-  let selection = null;
+  let currentCapture = null;
 
-  function fingerprint(value) {
-    const serialized = JSON.stringify(value);
-    let first = 2166136261;
-    let second = 5381;
-    for (let index = 0; index < serialized.length; index += 1) {
-      const code = serialized.charCodeAt(index);
-      first = Math.imul(first ^ code, 16777619);
-      second = Math.imul(second, 33) ^ code;
-    }
-    return `${serialized.length}:${first >>> 0}:${second >>> 0}`;
-  }
-
-  function chooseCapture(sourceUrl, url) {
+  function prepareCapture(sourceUrl, url, generation) {
     const helpers = globalThis.EclipseExtraction;
-    const page = helpers.collectPage(document);
+    const page = helpers.extractPage(document);
     const search = helpers.parseSearchQuery(sourceUrl);
-    const identity = fingerprint([sourceUrl, page.title, page.headings, search, page.words]);
-    if (selection?.fingerprint !== identity) {
-      selection = {
-        fingerprint: identity,
-        payload: { url, title: page.title, headings: page.headings,
-          ...helpers.sampleExcerpt(page.words), ...search, capturedAt: new Date().toISOString() },
-        pending: null
+    const metadata = { url, title: page.title, metaDescription: page.metaDescription,
+      headings: page.headings, searchQuery: search.searchQuery, searchProvider: search.searchProvider };
+    const comparison = JSON.stringify(metadata);
+    if (currentCapture?.generation !== generation
+        || currentCapture?.comparison !== comparison) {
+      currentCapture = {
+        generation, comparison,
+        payload: { ...metadata, capturedAt: new Date().toISOString() },
+        pending: false
       };
+      lastSnapshot = null;
     }
-    // Only the bounded chosen payload survives this synchronous call, never the pool/raw URL.
-    return selection;
+    // The authorized generation identifies the current document/route without retaining its raw URL.
+    // Compare exact bounded metadata, excluding time; retries retain the original payload and time.
+    return currentCapture;
   }
 
   async function capture(requestRevision) {
@@ -41,26 +33,25 @@
       if (requestRevision !== revision || location.href !== sourceUrl) return;
       if (state?.ok === true && state.extractionEnabled === false) {
         lastSnapshot = null;
-        selection = null;
+        currentCapture = null;
       }
       if (state?.ok !== true
           || state.extractionEnabled !== true || typeof state.generation !== "string" || !state.generation) return;
       const helpers = globalThis.EclipseExtraction;
       const url = helpers.sanitizeURL(sourceUrl);
       if (!url) return;
-      const selected = chooseCapture(sourceUrl, url);
+      const selected = prepareCapture(sourceUrl, url, state.generation);
       if (requestRevision !== revision || location.href !== sourceUrl) return;
-      const acknowledgement = fingerprint([state.generation, selected.fingerprint]);
-      if (acknowledgement === lastSnapshot || selected.pending === state.generation) return;
-      selected.pending = state.generation;
+      if (selected === lastSnapshot || selected.pending) return;
+      selected.pending = true;
       try {
         const response = await chrome.runtime.sendMessage({
           type: "PAGE_EXTRACTED", sourceUrl, generation: state.generation, payload: selected.payload
         });
-        if (response?.ok === true && selection === selected && selected.pending === state.generation
-          && location.href === sourceUrl) lastSnapshot = acknowledgement;
+        if (response?.ok === true && currentCapture === selected && selected.pending
+          && location.href === sourceUrl) lastSnapshot = selected;
       } finally {
-        if (selected.pending === state.generation) selected.pending = null;
+        selected.pending = false;
       }
     } catch { /* Unavailable worker or document: wait for the next explicit trigger. */ }
   }
@@ -80,7 +71,7 @@
       clearTimeout(timer);
       timer = undefined;
       lastSnapshot = null;
-      selection = null;
+      currentCapture = null;
       try { sendResponse({ ok: true }); } catch { /* The worker's response channel may have closed. */ }
       return;
     }

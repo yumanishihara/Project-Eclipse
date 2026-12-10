@@ -1,28 +1,62 @@
-# Project Eclipse — Instructions for Coding Agents
+# Project Eclipse: Repository Governance
 
-This repository is currently for the **first Chrome Manifest V3 extension prototype**, not the complete Eclipse product.
+The implemented application is a local Chrome extension prototype, not a completed desktop or AI product. Use vanilla JavaScript, HTML, and CSS. No framework, remote processing, AI model, or desktop implementation is currently authorized.
 
-## Source of truth
+## Authoritative Documentation
 
-- Before proposing or editing code, read `docs/architecture/chrome-extension-prototype.md`.
-- Follow its scope, component responsibilities, permission limits, message contracts, milestones, and acceptance tests.
-- If a requirement conflicts with current Chrome documentation, explain the conflict and propose the smallest correction; do not silently broaden the scope.
+Before significant work, read this file and the relevant official documents:
 
-## Workflow
+- [Architecture overview](docs/architecture/overview.md): system boundaries and implemented versus planned components.
+- [Chrome extension architecture](docs/architecture/chrome-extension.md): actual components, messages, state, permissions, and limitations.
+- [Requirements](docs/requirements.md): approved functional, privacy, security, and performance obligations.
+- [Roadmap](docs/roadmap.md): descriptive development objectives and version conventions, not automatic implementation authorization.
 
-- Work on **one milestone at a time**. Do not start the next milestone until the developer approves.
-- Before making changes, summarize the files to be added/modified and the expected permissions.
-- Keep changes localized to the relevant files; do not overwrite existing files without explanation.
-- Use vanilla JavaScript, HTML, and CSS for this prototype. No frameworks, remote services, AI models, or desktop code.
-- After each milestone, report what changed, what was tested, how to test it manually in Chrome, and known limitations.
-- Do not claim tests passed unless they were actually run.
-- Never commit, push to GitHub, publish, or change repository settings without the developer's explicit approval.
+Do not maintain parallel authoritative specifications. Report conflicts between requirements, source behavior, or current Chrome APIs; do not silently resolve them or broaden scope.
 
-## Security and privacy
+## One Canonical Implementation
 
-- The developer explicitly approves extraction on **all accessible HTTP(S) websites** using `content_scripts.matches: ["http://*/*", "https://*/*"]`. Do not narrow this to a test-site allowlist. This is broad access, so disclose its privacy implications and avoid additional unnecessary permissions.
-- Never exfiltrate or persist browsing content as a durable browsing history.
-- Never read passwords, form values, editable fields, cookies, or authentication tokens. Ordinary sensitive HTTP(S) sites are not domain-excluded, but input/form fields and hidden text are excluded.
-- Treat extracted page text as untrusted; render using `textContent`, not `innerHTML`.
-- Persist only the blocking on/off state durably; keep the latest per-tab extracted content ephemeral or in session storage. Make service-worker restarts safe.
-- Explain what Chrome's APIs can and cannot enforce. Do not claim unbypassable blocking.
+- The only active Chrome extension implementation is `apps/chrome-extension/`.
+- Extend or refactor existing components. Do not create nested copies, backup applications, phase directories, or version-specific source trees.
+- Preserve previous implementations through Git history, not filesystem copies.
+- Keep blocking, extraction, extension pages, popup, side panel, worker, and content script responsibilities separated.
+- Do not create speculative directories for applications that are not implemented.
+
+## Approval And Workflow
+
+Before significant modifications: read the documentation, inspect the repository and relevant implementation, check Git status, identify affected files/tests, present a plan, and obtain explicit user approval. Do not silently deviate from the approved plan.
+
+Explicit approval is required before major directories or entry points are created/moved/renamed, significant architecture or dependency changes, framework replacement, significant source deletion, public message/schema changes, or changes to established privacy/security guarantees. Destructive operations and unrelated work require explicit authorization. Tool-level permission controls always remain in effect; never change permission configuration to facilitate a task.
+
+Protect unrelated user changes. Do not access or modify personal design journals unless the user explicitly authorizes the particular file. Managed worktrees are isolated development environments, never canonical application sources. Inspect preservation status before proposing cleanup; do not alter or remove worktrees with unique, uncommitted, or unmerged work without explicit approval.
+
+Never commit, merge, push, reset/rewrite history, publish, create release tags, delete branches/worktrees/stashes, or change repository settings without explicit user approval. Use noninteractive Git commands. Do not create source backup directories or stash user work as a workaround.
+
+## Testing
+
+- Every active automated test must target the canonical implementation.
+- Put isolated tests in `tests/unit/`, component/API workflows in `tests/integration/`, manual procedures in `tests/manual/`, and synthetic resources in `tests/fixtures/`.
+- Preserve active regression coverage. Never weaken, bypass, or delete requirements to obtain passing results; report implementation defects instead.
+- Run applicable architecture and functional checks after significant changes. Use the dependency-free root npm scripts.
+- Distinguish executed unit/mock/syntax checks from real Chrome acceptance. Report actual counts, failures, unexecuted checks, limitations, and required manual verification.
+- Use synthetic data for fixtures and diagnostics. Never put real extracted browsing content into logs, tests, issue reports, or AI prompts.
+
+## Privacy And Security
+
+- Extraction remains explicitly opt-in and independent of blocking. Broad HTTP(S) script matches are approved on all accessible sites, including ordinary sensitive sites; do not replace them with a domain allowlist. Disclose this access and avoid unnecessary permissions.
+- The current contract is metadata only: sanitized URL, title, publisher description, visible eligible headings, recognized submitted query/provider, and capture time. Do not restore body paragraphs, excerpts, word counts, or random sampling without separate approval.
+- Never read passwords, form values, editables, hidden body text, cookies, authentication tokens, keystrokes, page storage, or network responses. The narrow approved exception is description attributes in designated head meta tags; it is not permission to inspect arbitrary hidden content.
+- No browsing content may be transmitted externally or persisted as permanent history. Durable application data is limited to `blockingEnabled` and `extractionEnabled`; snapshots and navigation/recovery bookkeeping remain private session data.
+- Require consent before DOM inspection/query parsing. Preserve worker-derived tab/document/frame identity, route/generation verification, opt-out cancellation, cleanup, recovery, and restart safety.
+- Treat metadata as untrusted. Render with `textContent` and safe DOM creation, never HTML interpretation, remote assets, or automatic links.
+- Preserve own-window/active-tab viewer isolation, permission checks, read-only refresh, and immediate stale-data removal. Do not force extraction by opening the panel.
+- Chrome blocking is voluntary and bypassable. Explain API limitations; never claim unbypassable or system-level enforcement.
+
+## Versions And Documentation Maintenance
+
+Use descriptive task names and `MAJOR.MINOR.PATCH` application versions beginning with zero during initial development. Manifest schema `manifest_version`, Chrome minimum version, historical component revisions, and application versions are different concepts. Do not infer releases from historical phase names. Version changes, release tags, publication, and future target versions need approval.
+
+Maintain accurate official architecture, approved requirements, and the implemented/planned distinction. Update affected documentation and links with source changes. Preserve useful historical rationale through Git and the consolidated architecture, not duplicate active specifications. Shared agent configuration must remain trackable; generated worktrees and local session state must not be committed.
+
+## Definition Of Done
+
+A task is complete only when approved requirements and architecture constraints are satisfied, no unauthorized duplicate implementation exists, applicable structural/functional tests have been executed, official documentation is accurate, unrelated work is preserved, known limitations and unresolved issues are disclosed, and a final change/validation summary is provided. Approval for one task never becomes standing permission for future work.

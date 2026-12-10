@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="popup.css">
     <script src="popup.js" defer></script>
     <script src="extraction-control.js" defer></script>
+    <script src="panel-open.js" defer></script>
   </head>
   <body>
     <main>
@@ -22,8 +23,8 @@
       <p class="note">Turning off does not return a blocked tab to its original site. Navigate there again.</p>
       <section class="extraction-section" aria-labelledby="extraction-heading">
         <h2 id="extraction-heading">Local page inspection</h2>
-        <p id="extraction-disclosure" class="note">Off by default. When enabled, reads visible page content and recognized submitted searches on all permitted HTTP(S) sites, including potentially sensitive sites such as email and banking. Chrome site-access settings and browser restrictions still apply.</p>
-        <p id="extraction-privacy" class="note">Keeps only temporary local snapshots, not browsing history. Content is not transmitted. Known filters exclude form values, passwords, editable fields and hidden text, but are imperfect: visible content can still contain personal data. Turning extraction OFF stops collection and clears snapshots.</p>
+        <p id="extraction-disclosure" class="note">Off by default. When enabled, reads page titles, head meta descriptions, visible H1-H3 headings, sanitized URLs and recognized submitted searches on all permitted HTTP(S) sites, including potentially sensitive sites such as email and banking. Chrome site-access settings and browser restrictions still apply.</p>
+        <p id="extraction-privacy" class="note">Keeps only temporary local snapshots for the current session, not browsing history. Metadata is not transmitted. No body excerpts, form values, passwords, editable fields or hidden body text are collected. Metadata can still contain personal data; filters are not exhaustive. Turning extraction OFF stops collection and clears snapshots.</p>
         <p id="extraction-reload" class="note">After enabling, reload existing tabs to begin extraction. Eclipse does not automatically reload tabs or inject scripts into them.</p>
         <label class="control" for="extraction">
           <span>Page extraction</span>
@@ -33,6 +34,10 @@
         <p id="extraction-error" role="alert" hidden></p>
         <button id="extraction-retry" type="button" hidden>Retry page extraction</button>
       </section>
+      <div class="panel-control">
+        <button id="open-side-panel" type="button" aria-describedby="panel-open-error" disabled>Open Side Panel</button>
+        <p id="panel-open-error" role="alert" hidden></p>
+      </div>
     </main>
   </body>
 </html>

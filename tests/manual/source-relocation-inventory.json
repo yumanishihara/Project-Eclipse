@@ -1,0 +1,98 @@
+{
+  "recovery": "73f44f0621bf35b3e0fe0ed499b2e6f9f844652f",
+  "applicationVersion": "0.4.0",
+  "minimumChromeVersion": "116",
+  "note": "Pre-relocation SHA-256 inventory. Historical evidence, not an immutable lock on future approved changes.",
+  "files": [
+    {
+      "path": "background.js",
+      "bytes": 2593,
+      "sha256": "d7003e62bf371a3ee8ec33bbe6103fbd6af7dba4dd129f64562ed54102ab9293"
+    },
+    {
+      "path": "blocking/rules.js",
+      "bytes": 2152,
+      "sha256": "f47b953932c321abe45a2b745888d6be2b3602678b5c747fe4c9de64f04606f5"
+    },
+    {
+      "path": "blocking/state.js",
+      "bytes": 4209,
+      "sha256": "9e7a2e6e381f437fd36f8fe88533dab1c1ebaf6dbcddaad7aacbe254015874cb"
+    },
+    {
+      "path": "content.js",
+      "bytes": 3693,
+      "sha256": "151e94dd47f9b654f9ef436a627ac64c64670623a9e4d314244581cd86aac173"
+    },
+    {
+      "path": "extraction/cache.js",
+      "bytes": 21381,
+      "sha256": "0eff9e8dc3b8ef870743493b4d074219b958e6fc1c98170ae26b3ed602e5bca5"
+    },
+    {
+      "path": "extraction/page-text.js",
+      "bytes": 7054,
+      "sha256": "7d3ed986671908022357297b0dfa73a36dc57fa99923fa0d42e02a5e78b8db80"
+    },
+    {
+      "path": "extraction/search-query.js",
+      "bytes": 2409,
+      "sha256": "85489fa222fb57217d6bb4dc01cc2864a688f2720229ab94e7a89a4014ab8561"
+    },
+    {
+      "path": "manifest.json",
+      "bytes": 1310,
+      "sha256": "e96f18a183493322455924f772821e5ceb7915c19b16af3f6fc3a1ad0e9b9e01"
+    },
+    {
+      "path": "pages/blocked.css",
+      "bytes": 791,
+      "sha256": "52bb33fb68eaed995a7744744f11c145beab4489d270a8adc599bcd5bcd23c2b"
+    },
+    {
+      "path": "pages/blocked.html",
+      "bytes": 867,
+      "sha256": "4b1dbee2344659e122d0f8360fc75f52818c896a2edbf386d518187a96e97f68"
+    },
+    {
+      "path": "popup/extraction-control.js",
+      "bytes": 2318,
+      "sha256": "dd5b73f0ce44108d6c325cf8a302db93f125f6ebd2b1f0d292a9f725824302c2"
+    },
+    {
+      "path": "popup/panel-open.js",
+      "bytes": 1113,
+      "sha256": "3cac408097fd35dbed1b7ed8ec907834c2e7cc3ee2684cde209c06a25d0d77cb"
+    },
+    {
+      "path": "popup/popup.css",
+      "bytes": 1332,
+      "sha256": "c4324396a2fbe2c85bcf35d32215beda3745c5f6aa9b4ba4ffdb98636239c0df"
+    },
+    {
+      "path": "popup/popup.html",
+      "bytes": 2966,
+      "sha256": "67aa15433320880fa868b8b2cd19b41cc96f61f6e8e6b65f4e422b1cb3e7828f"
+    },
+    {
+      "path": "popup/popup.js",
+      "bytes": 2232,
+      "sha256": "16f08ba94052393107797f74b4468dc79c44e33fbbc328d52a213314206d8621"
+    },
+    {
+      "path": "sidepanel/sidepanel.css",
+      "bytes": 1914,
+      "sha256": "5da9655c621021a2e5e7a2d256acca899396b10ce5de4c047db7ca01c707d97a"
+    },
+    {
+      "path": "sidepanel/sidepanel.html",
+      "bytes": 800,
+      "sha256": "55b172b78ae0d55020cc9636be4bb0e447c751951fa2f60c570d82d31abff779"
+    },
+    {
+      "path": "sidepanel/sidepanel.js",
+      "bytes": 11135,
+      "sha256": "8ea5f71e876aa7eff0087b6b4f34876c02b439256d89d42e51f40b8a6c705bb5"
+    }
+  ]
+}

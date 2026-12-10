@@ -18,7 +18,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => initialize(reason === "in
 chrome.runtime.onStartup.addListener(() => initialize());
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const blockingRequest = ["GET_BLOCKING_STATE", "SET_BLOCKING_ENABLED"].includes(message?.type);
-  const extractionRequest = ["GET_EXTRACTION_STATE", "SET_EXTRACTION_ENABLED", "PAGE_EXTRACTED"].includes(message?.type);
+  const extractionRequest = ["GET_EXTRACTION_STATE", "SET_EXTRACTION_ENABLED", "PAGE_EXTRACTED", "GET_ACTIVE_TAB_EXTRACTION"].includes(message?.type);
   if (!blockingRequest && !extractionRequest) return;
   const respond = (response) => {
     try { sendResponse(response); } catch { /* The popup may have closed; do not send twice. */ }
@@ -42,3 +42,8 @@ chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   extraction.removeTab(removedTabId);
   extraction.removeTab(addedTabId);
 });
+chrome.tabs.onActivated.addListener(({ windowId }) => { extraction.invalidateWindow(windowId); });
+chrome.tabs.onAttached.addListener((tabId) => { extraction.invalidateTabView(tabId); });
+chrome.tabs.onDetached.addListener((tabId) => { extraction.invalidateTabView(tabId); });
+chrome.permissions.onAdded.addListener(() => { extraction.invalidateAccess(); });
+chrome.permissions.onRemoved.addListener(() => { extraction.invalidateAccess(); });

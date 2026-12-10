@@ -16,17 +16,16 @@ async function routeKey(url) {
 
 export function validateSnapshot(payload, sourceUrl) {
   const { sanitizeURL, parseSearchQuery } = globalThis.EclipseExtraction;
-  const fields = ["url", "title", "headings", "excerpt", "wordCount", "searchQuery", "searchProvider", "capturedAt"];
+  const fields = ["url", "title", "metaDescription", "headings", "searchQuery", "searchProvider", "capturedAt"];
   if (!payload || typeof payload !== "object" || Array.isArray(payload)
     || Object.keys(payload).length !== fields.length || !fields.every((key) => Object.hasOwn(payload, key))
     || bytes(payload) > MAX_BYTES || !sanitizeURL(sourceUrl) || payload.url !== sanitizeURL(sourceUrl)
-    || !text(payload.title) || payload.title.length > 512
-    || !Array.isArray(payload.headings) || payload.headings.length > 30
-    || payload.headings.some((heading) => !text(heading) || !heading || heading.length > 250)
+    || typeof payload.url !== "string" || payload.url.length > 2048
+    || !text(payload.title) || payload.title.length > 200
+    || (payload.metaDescription !== null && (!text(payload.metaDescription) || !payload.metaDescription || payload.metaDescription.length > 500))
+    || !Array.isArray(payload.headings) || payload.headings.length > 15
+    || payload.headings.some((heading) => !text(heading) || !heading || heading.length > 200)
     || new Set(payload.headings).size !== payload.headings.length
-    || !text(payload.excerpt) || payload.excerpt.length > 12000
-    || !Number.isInteger(payload.wordCount) || payload.wordCount < 0 || payload.wordCount > 1000
-    || payload.wordCount !== (payload.excerpt ? payload.excerpt.split(" ").length : 0)
     || typeof payload.capturedAt !== "string" || payload.capturedAt.length !== 24
     || !Number.isFinite(Date.parse(payload.capturedAt))
     || new Date(payload.capturedAt).toISOString() !== payload.capturedAt) {
@@ -45,6 +44,10 @@ export function createExtractionController() {
   let failClosed = false;
   // Synchronous barriers close the gap while queued API writes are in progress.
   const barriers = new Map();
+  const windowBarriers = new Map();
+  const movementBarriers = new Map();
+  let consentRevision = 0;
+  let accessRevision = 0;
 
   function enqueue(operation) {
     const result = queue.then(operation).catch(() => ({
@@ -128,7 +131,14 @@ export function createExtractionController() {
           && meta && !meta.pending && meta.documentId === frame.documentId
           && meta.generation === record.generation && meta.routeKey === await routeKey(frame.url)
           && bytes(record) <= MAX_BYTES;
-        if (valid) validateSnapshot(record.data, frame.url);
+        if (valid) {
+          try { validateSnapshot(record.data, frame.url); }
+          catch {
+            // Schema upgrades discard content only, retaining verified navigation identity.
+            await chrome.storage.session.remove(key);
+            continue;
+          }
+        }
       } catch { valid = false; }
       if (!valid) await chrome.storage.session.remove([key, NAVIGATION + tabId]);
     }
@@ -253,10 +263,100 @@ export function createExtractionController() {
     return { ok: true, extractionEnabled: await prepare() };
   }
 
+  async function readActiveTab(message, sender, guard) {
+    const panelURL = chrome.runtime.getURL("sidepanel/sidepanel.html");
+    if (!message || typeof message !== "object" || Array.isArray(message)
+      || Object.keys(message).length !== 2 || !Object.hasOwn(message, "type") || !Object.hasOwn(message, "windowId")
+      || !Number.isInteger(message.windowId) || message.windowId < 0
+      || sender?.id !== chrome.runtime.id || sender.tab || sender.url !== panelURL
+      || typeof sender.documentId !== "string" || !sender.documentId
+      || (sender.documentLifecycle && sender.documentLifecycle !== "active")) {
+      throw new Error("Unauthorized view.");
+    }
+    const windowId = message.windowId;
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ["SIDE_PANEL"], documentIds: [sender.documentId] });
+    if (!contexts.some((context) => context.contextType === "SIDE_PANEL" && context.documentId === sender.documentId
+      && context.documentUrl === panelURL && context.windowId === windowId)) throw new Error("Unverified panel window.");
+    const view = (status, tabId = null, data = null) => ({ ok: true, windowId, tabId, status, data });
+    const consent = async () => {
+      const stored = await chrome.storage.local.get("extractionEnabled");
+      const pending = await chrome.storage.session.get(OPT_OUT_PENDING);
+      return stored.extractionEnabled === true && pending[OPT_OUT_PENDING] !== true && !failClosed
+        && guard.consent === consentRevision;
+    };
+    const activeTab = async () => {
+      const tabs = await chrome.tabs.query({ active: true, windowId });
+      return tabs.length === 1 && Number.isInteger(tabs[0].id) && tabs[0].id >= 0
+        && tabs[0].windowId === windowId && tabs[0].active === true ? tabs[0] : null;
+    };
+    if (!await consent()) return view("disabled");
+    const tab = await activeTab();
+    if (!tab) return view("no_active_tab");
+    const tabId = tab.id;
+    const barrier = guard.tabs.get(tabId);
+    const unchanged = () => barriers.get(tabId) === barrier
+      && windowBarriers.get(windowId) === guard.window && guard.consent === consentRevision
+      && movementBarriers.get(tabId) === guard.moves.get(tabId)
+      && guard.access === accessRevision;
+    if (!unchanged() || barrier?.pending) return view("loading", tabId);
+    let frame;
+    try { frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 }); }
+    catch { return view("unavailable", tabId); }
+    if (!frame || frame.documentLifecycle !== "active" || !eligible(frame.url)
+      || typeof frame.documentId !== "string" || !frame.documentId) return view("unavailable", tabId);
+    const url = new URL(frame.url);
+    if (url.hostname === "chromewebstore.google.com"
+      || (url.hostname === "chrome.google.com" && /^\/webstore(?:\/|$)/.test(url.pathname))) return view("unavailable", tabId);
+    // contains() includes content-script origins, requires no additional permission,
+    // and does not request a grant. Host match patterns deliberately omit ports.
+    const access = { origins: [`${url.protocol}//${url.hostname}/*`] };
+    if (!await chrome.permissions.contains(access)) return view("unavailable", tabId);
+    const fingerprint = await routeKey(frame.url);
+    const keys = [NAVIGATION + tabId, SNAPSHOT + tabId, OPT_OUT_PENDING];
+    const read = (stored) => {
+      const meta = stored[NAVIGATION + tabId];
+      const record = stored[SNAPSHOT + tabId];
+      if (meta?.pending === true) return { status: "loading" };
+      if (!meta || !record) return { status: "no_snapshot" };
+      if (stored[OPT_OUT_PENDING] === true || meta.pending !== false
+        || meta.documentId !== frame.documentId || meta.routeKey !== fingerprint
+        || typeof meta.generation !== "string" || !meta.generation || meta.generation.length > 128
+        || record.tabId !== tabId || record.frameId !== 0 || record.documentId !== frame.documentId
+        || record.generation !== meta.generation || bytes(record) > MAX_BYTES) return { status: "no_snapshot" };
+      try { return { status: "ready", generation: meta.generation, data: validateSnapshot(record.data, frame.url) }; }
+      catch { return { status: "no_snapshot" }; }
+    };
+    const first = read(await chrome.storage.session.get(keys));
+    if (!unchanged()) return view("loading", tabId);
+    if (first.status !== "ready") return view(first.status, tabId);
+
+    // Read only this active tab's keys. Never invoke prepare(): reads must not migrate,
+    // purge, mutate settings, or cause extraction merely because a panel was opened.
+    const selected = await activeTab();
+    const current = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+    const latest = read(await chrome.storage.session.get(keys));
+    if (!await consent()) return view("disabled", tabId);
+    if (!await chrome.permissions.contains(access)) return view("unavailable", tabId);
+    if (!unchanged() || selected?.id !== tabId || current?.documentLifecycle !== "active"
+      || current.documentId !== frame.documentId || current.url !== frame.url) return view("loading", tabId);
+    if (latest.status !== "ready" || latest.generation !== first.generation) return view("no_snapshot", tabId);
+    return view("ready", tabId, { ...latest.data, headings: [...latest.data.headings] });
+  }
+
   return {
     initialize: () => enqueue(async () => ({ ok: true, extractionEnabled: await prepare() })),
     handle(message, sender) {
       const barrier = barriers.get(sender?.tab?.id);
+      if (message?.type === "GET_ACTIVE_TAB_EXTRACTION") {
+        const guard = { tabs: new Map(barriers), moves: new Map(movementBarriers), window: windowBarriers.get(message.windowId),
+          consent: consentRevision, access: accessRevision };
+        return enqueue(() => readActiveTab(message, sender, guard)).then((result) => result.ok
+          ? result : { ok: false, error: "VIEW_UNAVAILABLE" });
+      }
+      if (message?.type === "SET_EXTRACTION_ENABLED" && message.enabled === false && isPopup(sender)) {
+        // Invalidate an in-flight read before the queued opt-out starts awaiting APIs.
+        consentRevision += 1;
+      }
       return enqueue(async () => {
         if (!message || typeof message !== "object" || Array.isArray(message)) throw new Error("Invalid message.");
         if (message.type === "PAGE_EXTRACTED") return accept(message, sender, barrier);
@@ -264,6 +364,13 @@ export function createExtractionController() {
         if (["GET_EXTRACTION_STATE", "SET_EXTRACTION_ENABLED"].includes(message.type)) return control(message, sender);
         throw new Error("Unsupported extraction request.");
       });
+    },
+    invalidateWindow(windowId) {
+      if (Number.isInteger(windowId) && windowId >= 0) windowBarriers.set(windowId, {});
+    },
+    invalidateAccess() { accessRevision += 1; },
+    invalidateTabView(tabId) {
+      if (Number.isInteger(tabId) && tabId >= 0) movementBarriers.set(tabId, {});
     },
     navigate(kind, details) {
       if (details.frameId !== 0 || !Number.isInteger(details.tabId) || details.tabId < 0) return Promise.resolve();

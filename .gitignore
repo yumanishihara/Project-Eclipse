@@ -1,6 +1,7 @@
 # OS and editor artifacts
 .DS_Store
 Thumbs.db
+Desktop.ini
 *.swp
 *.swo
 .vscode/settings.json
@@ -24,3 +25,17 @@ coverage/
 # Runtime logs
 *.log
 npm-debug.log*
+
+# Generated agent checkouts and local UI/session state, not shared agent configuration
+/.kilo/worktrees/
+/.kilo/agent-manager.json
+
+# Temporary/test-generated artifacts
+test-results/
+*.tmp
+*.temp
+
+# Machine-local compressed repository exports (not fixture resources)
+/Project-Eclipse*.zip
+/Project-Eclipse*.7z
+/Project-Eclipse*.tar.gz

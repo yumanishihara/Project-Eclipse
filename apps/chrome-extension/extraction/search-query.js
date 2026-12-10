@@ -32,7 +32,8 @@
       }
     }
     const sanitized = url.origin + parts.join("/");
-    return sanitized.length <= 2048 ? sanitized : null;
+    const origin = `${url.origin}/`;
+    return sanitized.length <= 2048 ? sanitized : origin.length <= 2048 ? origin : null;
   };
 
   helpers.parseSearchQuery = (raw) => {
