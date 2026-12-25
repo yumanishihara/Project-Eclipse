@@ -1,0 +1,1 @@
+Read and follow all project instructions in AGENTS.md before making any changes to this repository.
