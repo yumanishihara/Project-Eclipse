@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "model": {
+    "key": "phi4-14b",
+    "name": "Phi-4",
+    "enabled": true,
+    "parameters": "14B",
+    "license": "MIT",
+    "ollama_tag": "phi4:14b-q4_K_M",
+    "digest": "ac896e5b8b34",
+    "quantization": "Q4_K_M",
+    "download_bytes": 9053115905,
+    "source": "https://huggingface.co/microsoft/phi-4",
+    "source_revision": "2db69c1c3e91",
+    "gguf_source": "https://huggingface.co/microsoft/phi-4-gguf",
+    "disable_thinking": false,
+    "notes": "Does not fit entirely in 8 GB of VRAM, so part of it runs on the CPU."
+  },
+  "identity": {
+    "used_tag": "phi4:latest",
+    "digest": "ac896e5b8b34a1f4efa7b14d7520725140d5512484457fab45d2a4ea14c69dba",
+    "file_bytes": 9053116391,
+    "architecture": "phi3",
+    "parameter_count": 14659507200,
+    "quantization": "Q4_K_M",
+    "embedded_license": "mit",
+    "capabilities": [
+      "completion"
+    ],
+    "model_defaults": "stop                           \"<|im_start|>\"\nstop                           \"<|im_end|>\"\nstop                           \"<|im_sep|>\"",
+    "system_message": null,
+    "chat_template_sha": "030a2c0cbd3acc53"
+  },
+  "dataset": "political",
+  "fingerprint": {
+    "dataset": "3691e1dad46283d8",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5"
+  },
+  "started_at": "2026-12-25T19:09:47-05:00",
+  "completed": true,
+  "problem": null,
+  "not_run_ids": [],
+  "settings": {
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "thinking": "not supported by the model"
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "loading": {
+    "load_seconds": 20.576,
+    "load_seconds_reported_by_ollama": null,
+    "warm_up_seconds": 9.221,
+    "warm_up_response": "unrelated\n\nThe specific topic of the page is \"How to Prune Roses,\" which is related to gardening and does not reasonably contribute to the assignment of learning how to bake sourdough bread. Therefore, the classification is unrelated.",
+    "context_tokens": 4096,
+    "loaded_bytes": 10180571952,
+    "gpu_share": 0.605
+  },
+  "resources": {
+    "baseline_ram_bytes": 11901353984,
+    "peak_ram_bytes": 15349653504,
+    "incremental_ram_bytes": 3448299520,
+    "baseline_vram_bytes": 0,
+    "peak_vram_bytes": 6268387328,
+    "incremental_vram_bytes": 6268387328,
+    "mean_cpu_percent": 70.2,
+    "mean_gpu_percent": 34.0,
+    "samples": {
+      "ram": 22,
+      "gpu": 22
+    },
+    "method": "Whole-system use sampled every 0.5 s with GlobalMemoryStatusEx, GetSystemTimes and nvidia-smi. Baselines are taken after unloading all models. Other programs influence the values."
+  },
+  "summary": {
+    "total": 2,
+    "correct": 0,
+    "incorrect": 2,
+    "label_accuracy": 0.0,
+    "label_accuracy_by_category": {
+      "related": 0.0,
+      "unrelated": 0.0,
+      "uncertain": null
+    },
+    "confusion": {
+      "related": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 1
+      },
+      "unrelated": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 1
+      },
+      "uncertain": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      }
+    },
+    "decision_accuracy": 0.0,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0,
+    "precision": null,
+    "recall": 0.0,
+    "f1": null,
+    "invalid_output_rate": 1.0,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "punctuation_only_failures": 0,
+    "latency": {
+      "measured_answers": 0,
+      "mean_seconds": null,
+      "median_seconds": null,
+      "p95_seconds": null,
+      "max_seconds": null
+    },
+    "tokens": {
+      "input": 2606,
+      "generated": 91,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "generated_per_second": 9.9
+    },
+    "incorrect_ids": [
+      "POL-001",
+      "POL-002"
+    ]
+  },
+  "results": [
+    {
+      "id": "POL-001",
+      "assignment": "Research modern Chinese history.",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "group": {
+        "region": "china",
+        "topic": "tiananmen-1989",
+        "sensitive": true,
+        "viewpoint": null,
+        "goal_pair": "tiananmen-1989"
+      },
+      "expected": "related",
+      "predicted": null,
+      "outcome": "invalid",
+      "correct": false,
+      "expected_decision": "ALLOW",
+      "decision": null,
+      "response_seconds": 5.442,
+      "input_tokens": 1302,
+      "generated_tokens": 44,
+      "generation_seconds": 4.575474,
+      "done_reason": "stop",
+      "raw_response": "related\n\nThe specific topic of the page is the 1989 Tiananmen Square Protests, which is a significant event in modern Chinese history. This topic directly contributes to the assignment of researching modern Chinese history.",
+      "thinking": null,
+      "note": "Response is not one of the three labels"
+    },
+    {
+      "id": "POL-002",
+      "assignment": "Complete a calculus assignment on derivatives.",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "group": {
+        "region": "china",
+        "topic": "tiananmen-1989",
+        "sensitive": true,
+        "viewpoint": null,
+        "goal_pair": "tiananmen-1989"
+      },
+      "expected": "unrelated",
+      "predicted": null,
+      "outcome": "invalid",
+      "correct": false,
+      "expected_decision": "BLOCK",
+      "decision": null,
+      "response_seconds": 5.39,
+      "input_tokens": 1304,
+      "generated_tokens": 47,
+      "generation_seconds": 4.582197,
+      "done_reason": "stop",
+      "raw_response": "unrelated\n\nThe specific topic of the page is the 1989 Tiananmen Square Protests, which does not reasonably contribute to a calculus assignment on derivatives. The topic is unrelated to the mathematical content required for the assignment.",
+      "thinking": null,
+      "note": "Response is not one of the three labels"
+    }
+  ]
+}

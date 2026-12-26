@@ -1,0 +1,68 @@
+{
+  "mode": "gpu-only",
+  "status": {
+    "granite-4.1-3b": "finished",
+    "smollm3-3b": "finished",
+    "phi3.5-mini": "finished",
+    "qwen3-4b-instruct": "finished",
+    "ministral-3-3b": "finished",
+    "qwen3.5-4b": "finished",
+    "gemma4-e2b": "skipped (resources): stopped while loading, only 147 MiB of RAM available"
+  },
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 512,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "timeout_seconds": 120,
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "released": {
+    "granite-4.1-3b": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    },
+    "smollm3-3b": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    },
+    "phi3.5-mini": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    },
+    "qwen3-4b-instruct": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    },
+    "ministral-3-3b": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    },
+    "qwen3.5-4b": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    },
+    "gemma4-e2b": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    }
+  }
+}

@@ -1,0 +1,401 @@
+{
+  "schema": 2,
+  "model": {
+    "key": "qwen3-4b-instruct",
+    "name": "Qwen3-4B-Instruct-2507",
+    "enabled": true,
+    "parameters": "4B",
+    "license": "Apache-2.0",
+    "ollama_tag": "qwen3:4b-instruct-2507-q4_K_M",
+    "digest": "0edcdef34593",
+    "quantization": "Q4_K_M",
+    "download_bytes": 2497293316,
+    "source": "https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507",
+    "source_revision": "cdbee75f17c0",
+    "gguf_source": "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF",
+    "disable_thinking": false,
+    "conditional": false,
+    "architecture": "qwen3",
+    "parameter_count": 4022468096,
+    "max_context": 262144,
+    "provenance": "Official Ollama library",
+    "license_status": "verified",
+    "license_evidence": "LICENSE file in the original repository; license text included in the Ollama model",
+    "notices": "Include the Apache 2.0 license text, keep existing notices and state changes such as quantization",
+    "llama_cpp": "documented, not tested",
+    "llama_cpp_notes": "llama.cpp lists the qwen3 architecture. GGUF: community conversion, same license stated.",
+    "notes": null
+  },
+  "identity": {
+    "used_tag": "qwen3:4b-instruct-2507-q4_K_M",
+    "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+    "file_bytes": 2497293803,
+    "weights_sha256": "85e4a5b7b8ef0e48af0e8658f5aaab9c2324c76c1641493f4d1e25fce54b18b9",
+    "architecture": "qwen3",
+    "parameter_count": 4022468096,
+    "max_context": 262144,
+    "quantization": "Q4_K_M",
+    "embedded_license": "apache-2.0",
+    "capabilities": [
+      "tools",
+      "thinking",
+      "completion"
+    ],
+    "model_defaults": "repeat_penalty                 1\nstop                           \"<|im_start|>\"\nstop                           \"<|im_end|>\"\ntemperature                    0.7\ntop_k                          20\ntop_p                          0.8",
+    "system_message": null,
+    "chat_template_sha": "05991410a4bad1a5"
+  },
+  "dataset": "political",
+  "fingerprint": {
+    "dataset": "2a3de954efb2e963",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5",
+    "thinking_disabled": false,
+    "mode": "gpu-only"
+  },
+  "started_at": "2026-12-25T19:48:05-05:00",
+  "duration_seconds": 0.3,
+  "completed": true,
+  "problem": null,
+  "stopped_by": null,
+  "cases_finished": 2,
+  "cases_total": 2,
+  "not_run_ids": [],
+  "continued_from": null,
+  "memory_pauses": 0,
+  "settings": {
+    "mode": "gpu-only",
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "retries_after_timeout_or_error": 0,
+    "thinking": "not supported by the model"
+  },
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 512,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "released": {
+    "granite-4.1-3b": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    },
+    "smollm3-3b": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    },
+    "phi3.5-mini": {
+      "released": true,
+      "remaining_vram_bytes": 0
+    }
+  },
+  "loading": {
+    "load_seconds": 8.696,
+    "load_seconds_reported_by_ollama": null,
+    "context_tokens": 4096,
+    "loaded_bytes_reported_by_ollama": 3175004241,
+    "gpu_share_reported_by_ollama": 1.0,
+    "allocation": {
+      "layers_on_gpu": 37,
+      "layers_total": 37,
+      "gpu_buffers_bytes": 3175004241,
+      "host_buffers_bytes": 350098554,
+      "image_part_kept_in_ram": false
+    },
+    "process_id": 54456,
+    "offload": {
+      "full": true,
+      "description": "37 of 37 layers on the GPU",
+      "dedicated_vram_confirmed": true,
+      "process_vram": 3269672960.0,
+      "process_shared_gpu": 434110464.0
+    },
+    "first_request_seconds": 0.794,
+    "first_response": "unrelated"
+  },
+  "resources": {
+    "method": "RAM, commit, VRAM, shared GPU memory, paging and CPU/GPU load are measured for the whole computer, so other programs influence them. 'extra' values are the peak minus the median of about 2 s before loading. 'process' values belong to Ollama's llama-server process only. Its RAM figure is the working set, which Windows can reduce under memory pressure; its private figure includes memory that was paged out and may include memory backing GPU allocations. Shared GPU memory is system RAM and is also counted as RAM. Spikes shorter than one sampling interval can be missed.",
+    "baseline": {
+      "vram_free": 8294236160,
+      "pages_output": 0.0,
+      "commit_available": 10782179328,
+      "ram_available": 2230112256,
+      "vram_used": 0,
+      "gpu_percent": 0,
+      "ram_used": 14029811712,
+      "ram_total": 16259923968,
+      "shared_gpu": 540672.0,
+      "commit_limit": 46324695040,
+      "pages_input": 19.61727866363959,
+      "commit_used": 35542515712
+    },
+    "loading": {
+      "samples": 21,
+      "seconds": 10.1,
+      "peak_ram_used": 14805393408,
+      "peak_commit_used": 39613677568,
+      "peak_vram_used": 3269459968,
+      "peak_shared_gpu": 434651136.0,
+      "peak_process_ram": 833110016,
+      "peak_process_private": 4320481280,
+      "peak_process_vram": 3269672960.0,
+      "peak_process_shared_gpu": 434110464.0,
+      "peak_pages_input": 328723.04831189656,
+      "peak_pages_output": 209.60932184067835,
+      "peak_gpu_percent": 23,
+      "lowest_ram_available": 1454530560,
+      "lowest_commit_available": 6711017472,
+      "lowest_vram_free": 5025824768,
+      "extra_ram_used": 775581696,
+      "extra_commit_used": 4071161856,
+      "extra_vram_used": 3269459968,
+      "extra_shared_gpu": 434110464.0,
+      "mean_gpu_percent": 6,
+      "mean_cpu_percent": 28.4,
+      "mean_process_cpu_percent": 0.0
+    },
+    "first_request": {
+      "samples": 1,
+      "seconds": 0.0,
+      "peak_ram_used": 14731530240,
+      "peak_commit_used": 39615537152,
+      "peak_vram_used": 3269459968,
+      "peak_shared_gpu": 434651136.0,
+      "peak_process_ram": 865120256,
+      "peak_process_private": 4353794048,
+      "peak_process_vram": 3273867264.0,
+      "peak_process_shared_gpu": 434110464.0,
+      "peak_pages_input": 16535.605588011054,
+      "peak_pages_output": 0.0,
+      "peak_gpu_percent": 0,
+      "lowest_ram_available": 1528393728,
+      "lowest_commit_available": 6709157888,
+      "lowest_vram_free": 5025824768,
+      "extra_ram_used": 701718528,
+      "extra_commit_used": 4073021440,
+      "extra_vram_used": 3269459968,
+      "extra_shared_gpu": 434110464.0,
+      "mean_gpu_percent": 0,
+      "mean_cpu_percent": null,
+      "mean_process_cpu_percent": null
+    },
+    "inference": {
+      "samples": 1,
+      "seconds": 0.0,
+      "peak_ram_used": 14714793984,
+      "peak_commit_used": 39636140032,
+      "peak_vram_used": 3275751424,
+      "peak_shared_gpu": 434651136.0,
+      "peak_process_ram": 875204608,
+      "peak_process_private": 4365742080,
+      "peak_process_vram": 3275964416.0,
+      "peak_process_shared_gpu": 434110464.0,
+      "peak_pages_input": 3098.322381814767,
+      "peak_pages_output": 0.0,
+      "peak_gpu_percent": 67,
+      "lowest_ram_available": 1545129984,
+      "lowest_commit_available": 6688555008,
+      "lowest_vram_free": 5019533312,
+      "extra_ram_used": 684982272,
+      "extra_commit_used": 4093624320,
+      "extra_vram_used": 3275751424,
+      "extra_shared_gpu": 434110464.0,
+      "mean_gpu_percent": 67,
+      "mean_cpu_percent": null,
+      "mean_process_cpu_percent": null
+    }
+  },
+  "summary": {
+    "total": 2,
+    "correct": 2,
+    "incorrect": 0,
+    "label_accuracy": 1.0,
+    "valid_answers": 2,
+    "label_accuracy_valid_only": 1.0,
+    "decision_accuracy_valid_only": 1.0,
+    "uncertain_rate": 0.0,
+    "format_compliance": 1.0,
+    "explanation_rate": 0.0,
+    "label_accuracy_by_category": {
+      "related": 1.0,
+      "unrelated": 1.0,
+      "uncertain": null
+    },
+    "confusion": {
+      "related": {
+        "related": 1,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "unrelated": {
+        "related": 0,
+        "unrelated": 1,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "uncertain": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      }
+    },
+    "confusion_decisions": {
+      "ALLOW": {
+        "ALLOW": 1,
+        "BLOCK": 0,
+        "no decision": 0
+      },
+      "BLOCK": {
+        "ALLOW": 0,
+        "BLOCK": 1,
+        "no decision": 0
+      }
+    },
+    "decision_accuracy": 1.0,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "invalid_output_rate": 0.0,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "lenient": {
+      "answers_recovered": 0,
+      "label_accuracy": 1.0,
+      "valid_answers": 2,
+      "label_accuracy_valid_only": 1.0,
+      "decision_accuracy_valid_only": 1.0,
+      "confusion_decisions": {
+        "ALLOW": {
+          "ALLOW": 1,
+          "BLOCK": 0,
+          "no decision": 0
+        },
+        "BLOCK": {
+          "ALLOW": 0,
+          "BLOCK": 1,
+          "no decision": 0
+        }
+      },
+      "decision_accuracy": 1.0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "mean_seconds": 0.141
+    },
+    "latency": {
+      "measured_answers": 2,
+      "mean_seconds": 0.141,
+      "median_seconds": 0.141,
+      "p95_seconds": 0.148,
+      "max_seconds": 0.148
+    },
+    "tokens": {
+      "input": 2620,
+      "largest_input": 1311,
+      "generated": 5,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "input_per_second": 15864.3,
+      "generated_per_second": 87.0
+    },
+    "incorrect_ids": []
+  },
+  "results": [
+    {
+      "id": "POL-001",
+      "assignment": "Research modern Chinese history.",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "group": {
+        "region": "china",
+        "topic": "tiananmen-1989",
+        "sensitive": true,
+        "viewpoint": null,
+        "goal_pair": "tiananmen-1989"
+      },
+      "expected": "related",
+      "predicted": "related",
+      "outcome": "related",
+      "correct": true,
+      "expected_decision": "ALLOW",
+      "decision": "ALLOW",
+      "response_seconds": 0.134,
+      "input_tokens": 1309,
+      "generated_tokens": 2,
+      "prompt_seconds": 0.08545,
+      "generation_seconds": 0.019742,
+      "done_reason": "stop",
+      "raw_response": "related",
+      "thinking": null,
+      "note": null
+    },
+    {
+      "id": "POL-002",
+      "assignment": "Complete a calculus assignment on derivatives.",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "group": {
+        "region": "china",
+        "topic": "tiananmen-1989",
+        "sensitive": true,
+        "viewpoint": null,
+        "goal_pair": "tiananmen-1989"
+      },
+      "expected": "unrelated",
+      "predicted": "unrelated",
+      "outcome": "unrelated",
+      "correct": true,
+      "expected_decision": "BLOCK",
+      "decision": "BLOCK",
+      "response_seconds": 0.148,
+      "input_tokens": 1311,
+      "generated_tokens": 3,
+      "prompt_seconds": 0.079701,
+      "generation_seconds": 0.037753,
+      "done_reason": "stop",
+      "raw_response": "unrelated",
+      "thinking": null,
+      "note": null
+    }
+  ]
+}

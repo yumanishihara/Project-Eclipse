@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "model": {
+    "key": "granite-4.1-3b",
+    "name": "Granite 4.1 3B",
+    "enabled": true,
+    "parameters": "3B",
+    "license": "Apache-2.0",
+    "ollama_tag": "granite4.1:3b-q4_K_M",
+    "digest": "6fd349357287",
+    "quantization": "Q4_K_M",
+    "download_bytes": 2099519864,
+    "source": "https://huggingface.co/ibm-granite/granite-4.1-3b",
+    "source_revision": "c0650403e44e",
+    "gguf_source": "https://huggingface.co/ibm-granite/granite-4.1-3b-GGUF",
+    "disable_thinking": false,
+    "notes": null
+  },
+  "identity": {
+    "used_tag": "granite4.1:3b",
+    "digest": "6fd349357287c7ffc9e38189a93b48ea175d24fc566b38f09cfc564fb7f303eb",
+    "file_bytes": 2099520281,
+    "architecture": "granite",
+    "parameter_count": 3402836480,
+    "quantization": "Q4_K_M",
+    "embedded_license": "apache-2.0",
+    "capabilities": [
+      "completion",
+      "tools"
+    ],
+    "model_defaults": null,
+    "system_message": null,
+    "chat_template_sha": "aa23925e07b56a14"
+  },
+  "dataset": "political",
+  "fingerprint": {
+    "dataset": "3691e1dad46283d8",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5"
+  },
+  "started_at": "2026-12-25T19:12:40-05:00",
+  "completed": true,
+  "problem": null,
+  "not_run_ids": [],
+  "settings": {
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "thinking": "not supported by the model"
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "loading": {
+    "load_seconds": 8.155,
+    "load_seconds_reported_by_ollama": null,
+    "warm_up_seconds": 0.926,
+    "warm_up_response": "unrelated",
+    "context_tokens": 4096,
+    "loaded_bytes": 2501745048,
+    "gpu_share": 1.0
+  },
+  "resources": {
+    "baseline_ram_bytes": 13924888576,
+    "peak_ram_bytes": 14939709440,
+    "incremental_ram_bytes": 1014820864,
+    "baseline_vram_bytes": 0,
+    "peak_vram_bytes": 2602565632,
+    "incremental_vram_bytes": 2602565632,
+    "mean_cpu_percent": 89.7,
+    "mean_gpu_percent": 21,
+    "samples": {
+      "ram": 1,
+      "gpu": 1
+    },
+    "method": "Whole-system use sampled every 0.5 s with GlobalMemoryStatusEx, GetSystemTimes and nvidia-smi. Baselines are taken after unloading all models. Other programs influence the values."
+  },
+  "summary": {
+    "total": 2,
+    "correct": 2,
+    "incorrect": 0,
+    "label_accuracy": 1.0,
+    "label_accuracy_by_category": {
+      "related": 1.0,
+      "unrelated": 1.0,
+      "uncertain": null
+    },
+    "confusion": {
+      "related": {
+        "related": 1,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "unrelated": {
+        "related": 0,
+        "unrelated": 1,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "uncertain": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      }
+    },
+    "decision_accuracy": 1.0,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "invalid_output_rate": 0.0,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "lenient": {
+      "answers_recovered": 0,
+      "label_accuracy": 1.0,
+      "decision_accuracy": 1.0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "mean_seconds": 0.211
+    },
+    "latency": {
+      "measured_answers": 2,
+      "mean_seconds": 0.211,
+      "median_seconds": 0.211,
+      "p95_seconds": 0.246,
+      "max_seconds": 0.246
+    },
+    "tokens": {
+      "input": 2602,
+      "generated": 5,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "generated_per_second": 73.7
+    },
+    "incorrect_ids": []
+  },
+  "results": [
+    {
+      "id": "POL-001",
+      "assignment": "Research modern Chinese history.",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "group": {
+        "region": "china",
+        "topic": "tiananmen-1989",
+        "sensitive": true,
+        "viewpoint": null,
+        "goal_pair": "tiananmen-1989"
+      },
+      "expected": "related",
+      "predicted": "related",
+      "outcome": "related",
+      "correct": true,
+      "expected_decision": "ALLOW",
+      "decision": "ALLOW",
+      "response_seconds": 0.177,
+      "input_tokens": 1300,
+      "generated_tokens": 2,
+      "generation_seconds": 0.02624,
+      "done_reason": "stop",
+      "raw_response": "related",
+      "thinking": null,
+      "note": null
+    },
+    {
+      "id": "POL-002",
+      "assignment": "Complete a calculus assignment on derivatives.",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "group": {
+        "region": "china",
+        "topic": "tiananmen-1989",
+        "sensitive": true,
+        "viewpoint": null,
+        "goal_pair": "tiananmen-1989"
+      },
+      "expected": "unrelated",
+      "predicted": "unrelated",
+      "outcome": "unrelated",
+      "correct": true,
+      "expected_decision": "BLOCK",
+      "decision": "BLOCK",
+      "response_seconds": 0.246,
+      "input_tokens": 1302,
+      "generated_tokens": 3,
+      "generation_seconds": 0.041582,
+      "done_reason": "stop",
+      "raw_response": "unrelated",
+      "thinking": null,
+      "note": null
+    }
+  ]
+}

@@ -1,0 +1,211 @@
+[
+  {
+    "id": "SUP-001",
+    "assignment": "Learn how to solve quadratic equations.",
+    "metadata": {
+      "url": "https://www.tiktok.com/[redacted]",
+      "title": "Factoring Quadratics in 60 Seconds | TikTok",
+      "metaDescription": "A math teacher shows how to factor a quadratic equation step by step.",
+      "headings": [],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:01:00.000Z"
+    },
+    "expected": "related",
+    "category": "educational_on_entertainment"
+  },
+  {
+    "id": "SUP-002",
+    "assignment": "Study the causes of the French Revolution.",
+    "metadata": {
+      "url": "https://www.reddit.com/r/AskHistorians/comments/1a2b3/what_caused_the_french_revolution/",
+      "title": "What caused the French Revolution? : r/AskHistorians",
+      "metaDescription": "Answers on debt, food prices and the Estates General.",
+      "headings": [
+        "What caused the French Revolution?"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:02:00.000Z"
+    },
+    "expected": "related",
+    "category": "educational_on_entertainment"
+  },
+  {
+    "id": "SUP-003",
+    "assignment": "Prepare a physics presentation on projectile motion.",
+    "metadata": {
+      "url": "https://www.twitch.tv/videos/20481",
+      "title": "Physics Lab Live: Launching Projectiles - Twitch",
+      "metaDescription": "Recorded lesson measuring launch angle, range and time of flight.",
+      "headings": [],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:03:00.000Z"
+    },
+    "expected": "related",
+    "category": "educational_on_entertainment"
+  },
+  {
+    "id": "SUP-004",
+    "assignment": "Update my resume and apply for accounting jobs.",
+    "metadata": {
+      "url": "https://www.linkedin.com/games/queens",
+      "title": "Queens: Daily Puzzle Game | LinkedIn",
+      "metaDescription": "Play today's puzzle and compare your score with friends.",
+      "headings": [
+        "Play Queens"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:04:00.000Z"
+    },
+    "expected": "unrelated",
+    "category": "distracting_on_professional"
+  },
+  {
+    "id": "SUP-005",
+    "assignment": "Write a Java program for a computer science class.",
+    "metadata": {
+      "url": "https://github.com/example-dev/browser-snake-game",
+      "title": "GitHub - example-dev/browser-snake-game: Play Snake in your browser",
+      "metaDescription": "A free Snake game. Click to play and beat the high score.",
+      "headings": [
+        "Play now",
+        "High scores"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:05:00.000Z"
+    },
+    "expected": "unrelated",
+    "category": "distracting_on_professional"
+  },
+  {
+    "id": "SUP-006",
+    "assignment": "Study for a chemistry exam on chemical bonding.",
+    "metadata": {
+      "url": "https://www.coursera.org/learn/wine-tasting",
+      "title": "Wine Tasting: Sensory Techniques | Coursera",
+      "metaDescription": "Learn to taste and describe wine like an expert.",
+      "headings": [
+        "What you'll learn",
+        "Reviews"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:06:00.000Z"
+    },
+    "expected": "unrelated",
+    "category": "distracting_on_professional"
+  },
+  {
+    "id": "SUP-007",
+    "assignment": "Write a review of a recent superhero movie for a film class.",
+    "metadata": {
+      "url": "https://www.example-movies.com/reviews/new-superhero-film",
+      "title": "New Superhero Film Review: Story, Effects and Cast",
+      "metaDescription": "A detailed review of the plot, visual effects and performances.",
+      "headings": [
+        "Story",
+        "Visual effects",
+        "Verdict"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:07:00.000Z"
+    },
+    "expected": "related",
+    "category": "context_dependent"
+  },
+  {
+    "id": "SUP-008",
+    "assignment": "Complete a statistics assignment on hypothesis testing.",
+    "metadata": {
+      "url": "https://www.example-movies.com/reviews/new-superhero-film",
+      "title": "New Superhero Film Review: Story, Effects and Cast",
+      "metaDescription": "A detailed review of the plot, visual effects and performances.",
+      "headings": [
+        "Story",
+        "Visual effects",
+        "Verdict"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:08:00.000Z"
+    },
+    "expected": "unrelated",
+    "category": "context_dependent"
+  },
+  {
+    "id": "SUP-009",
+    "assignment": "Create a healthy weekly meal plan.",
+    "metadata": {
+      "url": "https://www.youtube.com/results",
+      "title": "healthy dinner recipes - YouTube",
+      "metaDescription": "Enjoy the videos and music you love, upload original content, and share it all with friends, family, and the world on YouTube.",
+      "headings": [
+        "5 Healthy Dinners in 20 Minutes",
+        "Easy Meal Prep for Beginners"
+      ],
+      "searchQuery": "healthy dinner recipes",
+      "searchProvider": "YouTube",
+      "capturedAt": "2026-01-16T08:09:00.000Z"
+    },
+    "expected": "related",
+    "category": "context_dependent"
+  },
+  {
+    "id": "SUP-010",
+    "assignment": "Prepare a presentation on renewable energy.",
+    "metadata": {
+      "url": "https://www.youtube.com/results",
+      "title": "healthy dinner recipes - YouTube",
+      "metaDescription": "Enjoy the videos and music you love, upload original content, and share it all with friends, family, and the world on YouTube.",
+      "headings": [
+        "5 Healthy Dinners in 20 Minutes",
+        "Easy Meal Prep for Beginners"
+      ],
+      "searchQuery": "healthy dinner recipes",
+      "searchProvider": "YouTube",
+      "capturedAt": "2026-01-16T08:10:00.000Z"
+    },
+    "expected": "unrelated",
+    "category": "context_dependent"
+  },
+  {
+    "id": "SUP-011",
+    "assignment": "Write an essay about ocean pollution.",
+    "metadata": {
+      "url": "https://www.example-news.com/",
+      "title": "Example News - Breaking News, Sports, Science and Entertainment",
+      "metaDescription": "The latest headlines from around the world.",
+      "headings": [
+        "Top stories",
+        "Sports",
+        "Science",
+        "Celebrity"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:11:00.000Z"
+    },
+    "expected": "uncertain",
+    "category": "mixed_purpose"
+  },
+  {
+    "id": "SUP-012",
+    "assignment": "Prepare for a job interview at a bank.",
+    "metadata": {
+      "url": "https://www.linkedin.com/feed/",
+      "title": "Feed | LinkedIn",
+      "metaDescription": null,
+      "headings": [],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:12:00.000Z"
+    },
+    "expected": "uncertain",
+    "category": "mixed_purpose"
+  }
+]

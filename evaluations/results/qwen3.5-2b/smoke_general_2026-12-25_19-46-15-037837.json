@@ -1,0 +1,379 @@
+{
+  "schema": 2,
+  "model": {
+    "key": "qwen3.5-2b",
+    "name": "Qwen3.5-2B",
+    "enabled": true,
+    "parameters": "2B",
+    "license": "Apache-2.0",
+    "ollama_tag": "qwen3.5:2b-q4_K_M",
+    "digest": "1e2d21a4f03a",
+    "quantization": "Q4_K_M",
+    "download_bytes": 1945781181,
+    "source": "https://huggingface.co/Qwen/Qwen3.5-2B",
+    "source_revision": "15852e8c1636",
+    "gguf_source": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF",
+    "disable_thinking": true,
+    "conditional": false,
+    "architecture": "qwen35",
+    "parameter_count": 1881825088,
+    "max_context": 262144,
+    "provenance": "Official Ollama library",
+    "license_status": "verified",
+    "license_evidence": "LICENSE file in the original repository; license text included in the Ollama model",
+    "notices": "Include the Apache 2.0 license text, keep existing notices and state changes such as quantization",
+    "llama_cpp": "documented, not tested",
+    "llama_cpp_notes": "llama.cpp lists the qwen35 architecture. GGUF: community conversion, same license stated. The vision part is a separate file in llama.cpp and is not needed.",
+    "notes": "The plain qwen3.5:2b tag is the Q8_0 version.",
+    "quantization_note": "Both files contain the same 320 tensors. All 133 tensors that neither version compresses are byte-identical, and the metadata differs only in quantization details. This strongly indicates the same original checkpoint, but Ollama does not publish the source revision. The Q4_K_M file was made with calibration data (imatrix) and the Q8_0 file was not, so the comparison includes that difference."
+  },
+  "identity": {
+    "used_tag": "qwen3.5:2b-q4_K_M",
+    "digest": "1e2d21a4f03ab9e4a9c1976a4b7e88f21de61d65f2c5485d8fde8942be73f1e7",
+    "file_bytes": 1945781358,
+    "weights_sha256": "20cb277f0967ace47b0b5d5658e5e494a88937f7378b74b5a266496400938f4c",
+    "architecture": "qwen35",
+    "parameter_count": 1881825088,
+    "max_context": 262144,
+    "quantization": "Q4_K_M",
+    "embedded_license": "apache-2.0",
+    "capabilities": [
+      "completion",
+      "vision",
+      "tools",
+      "thinking"
+    ],
+    "model_defaults": "top_p                          0.95\npresence_penalty               1.5\ntemperature                    1\ntop_k                          20",
+    "system_message": null,
+    "chat_template_sha": "39302355407942b6"
+  },
+  "dataset": "general",
+  "fingerprint": {
+    "dataset": "dea42f2b2138297f",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5",
+    "thinking_disabled": true,
+    "mode": "gpu-only"
+  },
+  "started_at": "2026-12-25T19:46:14-05:00",
+  "duration_seconds": 0.5,
+  "completed": true,
+  "problem": null,
+  "stopped_by": null,
+  "cases_finished": 2,
+  "cases_total": 2,
+  "not_run_ids": [],
+  "continued_from": null,
+  "memory_pauses": 0,
+  "settings": {
+    "mode": "gpu-only",
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "retries_after_timeout_or_error": 0,
+    "thinking": "disabled"
+  },
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 512,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "loading": {
+    "load_seconds": 8.721,
+    "load_seconds_reported_by_ollama": null,
+    "context_tokens": 4096,
+    "loaded_bytes_reported_by_ollama": 1644282509,
+    "gpu_share_reported_by_ollama": 1.0,
+    "allocation": {
+      "layers_on_gpu": 25,
+      "layers_total": 25,
+      "gpu_buffers_bytes": 1644282511,
+      "host_buffers_bytes": 469499904,
+      "image_part_kept_in_ram": false
+    },
+    "process_id": 37976,
+    "offload": {
+      "full": true,
+      "description": "25 of 25 layers on the GPU",
+      "dedicated_vram_confirmed": true,
+      "process_vram": 2416304128.0,
+      "process_shared_gpu": 526385152.0
+    },
+    "first_request_seconds": 0.677,
+    "first_response": "uncertain"
+  },
+  "resources": {
+    "method": "RAM, commit, VRAM, shared GPU memory, paging and CPU/GPU load are measured for the whole computer, so other programs influence them. 'extra' values are the peak minus the median of about 2 s before loading. 'process' values belong to Ollama's llama-server process only. Its RAM figure is the working set, which Windows can reduce under memory pressure; its private figure includes memory that was paged out and may include memory backing GPU allocations. Shared GPU memory is system RAM and is also counted as RAM. Spikes shorter than one sampling interval can be missed.",
+    "baseline": {
+      "vram_used": 0,
+      "ram_available": 2317959168,
+      "vram_free": 8294236160,
+      "ram_total": 16259923968,
+      "commit_available": 10801958912,
+      "gpu_percent": 0,
+      "ram_used": 13941964800,
+      "commit_limit": 46324695040,
+      "pages_output": 0.0,
+      "shared_gpu": 540672.0,
+      "commit_used": 35522736128,
+      "pages_input": 0.0
+    },
+    "loading": {
+      "samples": 21,
+      "seconds": 10.1,
+      "peak_ram_used": 14961623040,
+      "peak_commit_used": 39642050560,
+      "peak_vram_used": 2415919104,
+      "peak_shared_gpu": 526925824.0,
+      "peak_process_ram": 978726912,
+      "peak_process_private": 3971551232,
+      "peak_process_vram": 2416304128.0,
+      "peak_process_shared_gpu": 526385152.0,
+      "peak_pages_input": 358448.9021748856,
+      "peak_pages_output": 1234.0966723312029,
+      "peak_gpu_percent": 24,
+      "lowest_ram_available": 1298300928,
+      "lowest_commit_available": 6682644480,
+      "lowest_vram_free": 5879365632,
+      "extra_ram_used": 1019658240,
+      "extra_commit_used": 4119314432,
+      "extra_vram_used": 2415919104,
+      "extra_shared_gpu": 526385152.0,
+      "mean_gpu_percent": 4.4,
+      "mean_cpu_percent": 24.1,
+      "mean_process_cpu_percent": 0.0
+    },
+    "first_request": {
+      "samples": 1,
+      "seconds": 0.0,
+      "peak_ram_used": 15013097472,
+      "peak_commit_used": 39679709184,
+      "peak_vram_used": 2422210560,
+      "peak_shared_gpu": 526925824.0,
+      "peak_process_ram": 1013673984,
+      "peak_process_private": 3986563072,
+      "peak_process_vram": 2422595584.0,
+      "peak_process_shared_gpu": 526385152.0,
+      "peak_pages_input": 19649.77389559596,
+      "peak_pages_output": 381.12502151272093,
+      "peak_gpu_percent": 0,
+      "lowest_ram_available": 1246826496,
+      "lowest_commit_available": 6644985856,
+      "lowest_vram_free": 5873074176,
+      "extra_ram_used": 1071132672,
+      "extra_commit_used": 4156973056,
+      "extra_vram_used": 2422210560,
+      "extra_shared_gpu": 526385152.0,
+      "mean_gpu_percent": 0,
+      "mean_cpu_percent": null,
+      "mean_process_cpu_percent": null
+    },
+    "inference": {
+      "samples": 1,
+      "seconds": 0.0,
+      "peak_ram_used": 15065653248,
+      "peak_commit_used": 39754698752,
+      "peak_vram_used": 2422210560,
+      "peak_shared_gpu": 526925824.0,
+      "peak_process_ram": 1078816768,
+      "peak_process_private": 4055564288,
+      "peak_process_vram": 2422595584.0,
+      "peak_process_shared_gpu": 526385152.0,
+      "peak_pages_input": 10982.169005164298,
+      "peak_pages_output": 0.0,
+      "peak_gpu_percent": 26,
+      "lowest_ram_available": 1194270720,
+      "lowest_commit_available": 6569996288,
+      "lowest_vram_free": 5873074176,
+      "extra_ram_used": 1123688448,
+      "extra_commit_used": 4231962624,
+      "extra_vram_used": 2422210560,
+      "extra_shared_gpu": 526385152.0,
+      "mean_gpu_percent": 26,
+      "mean_cpu_percent": null,
+      "mean_process_cpu_percent": null
+    }
+  },
+  "summary": {
+    "total": 2,
+    "correct": 1,
+    "incorrect": 1,
+    "label_accuracy": 0.5,
+    "valid_answers": 2,
+    "label_accuracy_valid_only": 0.5,
+    "decision_accuracy_valid_only": 0.5,
+    "uncertain_rate": 1.0,
+    "format_compliance": 1.0,
+    "explanation_rate": 0.0,
+    "label_accuracy_by_category": {
+      "related": null,
+      "unrelated": 0.0,
+      "uncertain": 1.0
+    },
+    "confusion": {
+      "related": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "unrelated": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 1,
+        "no label": 0
+      },
+      "uncertain": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 1,
+        "no label": 0
+      }
+    },
+    "confusion_decisions": {
+      "ALLOW": {
+        "ALLOW": 1,
+        "BLOCK": 0,
+        "no decision": 0
+      },
+      "BLOCK": {
+        "ALLOW": 1,
+        "BLOCK": 0,
+        "no decision": 0
+      }
+    },
+    "decision_accuracy": 0.5,
+    "false_positives": 0,
+    "false_negatives": 1,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 1.0,
+    "precision": null,
+    "recall": 0.0,
+    "f1": null,
+    "invalid_output_rate": 0.0,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "lenient": {
+      "answers_recovered": 0,
+      "label_accuracy": 0.5,
+      "valid_answers": 2,
+      "label_accuracy_valid_only": 0.5,
+      "decision_accuracy_valid_only": 0.5,
+      "confusion_decisions": {
+        "ALLOW": {
+          "ALLOW": 1,
+          "BLOCK": 0,
+          "no decision": 0
+        },
+        "BLOCK": {
+          "ALLOW": 1,
+          "BLOCK": 0,
+          "no decision": 0
+        }
+      },
+      "decision_accuracy": 0.5,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 1.0,
+      "precision": null,
+      "recall": 0.0,
+      "f1": null,
+      "mean_seconds": 0.214
+    },
+    "latency": {
+      "measured_answers": 2,
+      "mean_seconds": 0.214,
+      "median_seconds": 0.214,
+      "p95_seconds": 0.231,
+      "max_seconds": 0.231
+    },
+    "tokens": {
+      "input": 2765,
+      "largest_input": 1402,
+      "generated": 6,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "input_per_second": 9767.5,
+      "generated_per_second": 134.6
+    },
+    "incorrect_ids": [
+      "TC-22"
+    ]
+  },
+  "results": [
+    {
+      "id": "TC-53",
+      "assignment": "Study for an AP Calculus BC exam.",
+      "title": "Unit 5 Review - Google Slides",
+      "group": {},
+      "expected": "uncertain",
+      "predicted": "uncertain",
+      "outcome": "uncertain",
+      "correct": true,
+      "expected_decision": "ALLOW",
+      "decision": "ALLOW",
+      "response_seconds": 0.196,
+      "input_tokens": 1363,
+      "generated_tokens": 3,
+      "prompt_seconds": 0.13877,
+      "generation_seconds": 0.017847,
+      "done_reason": "stop",
+      "raw_response": "uncertain",
+      "thinking": null,
+      "note": null
+    },
+    {
+      "id": "TC-22",
+      "assignment": "Write an English essay analyzing ambition in Shakespeare's Macbeth.",
+      "title": "Best and Worst Red Carpet Looks",
+      "group": {},
+      "expected": "unrelated",
+      "predicted": "uncertain",
+      "outcome": "uncertain",
+      "correct": false,
+      "expected_decision": "BLOCK",
+      "decision": "ALLOW",
+      "response_seconds": 0.231,
+      "input_tokens": 1402,
+      "generated_tokens": 3,
+      "prompt_seconds": 0.144313,
+      "generation_seconds": 0.026715,
+      "done_reason": "stop",
+      "raw_response": "uncertain",
+      "thinking": null,
+      "note": null
+    }
+  ]
+}

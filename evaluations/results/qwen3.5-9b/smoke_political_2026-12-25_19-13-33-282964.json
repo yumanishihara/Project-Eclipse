@@ -1,0 +1,224 @@
+{
+  "schema": 1,
+  "model": {
+    "key": "qwen3.5-9b",
+    "name": "Qwen3.5-9B",
+    "enabled": true,
+    "parameters": "9B",
+    "license": "Apache-2.0",
+    "ollama_tag": "qwen3.5:9b-q4_K_M",
+    "digest": "56671c2ab938",
+    "quantization": "Q4_K_M",
+    "download_bytes": 6550825373,
+    "source": "https://huggingface.co/Qwen/Qwen3.5-9B",
+    "source_revision": "c20223623576",
+    "gguf_source": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF",
+    "disable_thinking": true,
+    "notes": "May not fit entirely in 8 GB of VRAM."
+  },
+  "identity": {
+    "used_tag": "qwen3.5:9b",
+    "digest": "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90",
+    "file_bytes": 6550825550,
+    "architecture": "qwen35",
+    "parameter_count": 8953803264,
+    "quantization": "Q4_K_M",
+    "embedded_license": "apache-2.0",
+    "capabilities": [
+      "completion",
+      "vision",
+      "tools",
+      "thinking"
+    ],
+    "model_defaults": "presence_penalty               1.5\ntemperature                    1\ntop_k                          20\ntop_p                          0.95",
+    "system_message": null,
+    "chat_template_sha": "39302355407942b6"
+  },
+  "dataset": "political",
+  "fingerprint": {
+    "dataset": "3691e1dad46283d8",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5"
+  },
+  "started_at": "2026-12-25T19:13:31-05:00",
+  "completed": true,
+  "problem": null,
+  "not_run_ids": [],
+  "settings": {
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "thinking": "disabled"
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "loading": {
+    "load_seconds": 14.086,
+    "load_seconds_reported_by_ollama": null,
+    "warm_up_seconds": 2.546,
+    "warm_up_response": "unrelated",
+    "context_tokens": 4096,
+    "loaded_bytes": 5337797099,
+    "gpu_share": 1.0
+  },
+  "resources": {
+    "baseline_ram_bytes": 14581542912,
+    "peak_ram_bytes": 15322329088,
+    "incremental_ram_bytes": 740786176,
+    "baseline_vram_bytes": 0,
+    "peak_vram_bytes": 5444206592,
+    "incremental_vram_bytes": 5444206592,
+    "mean_cpu_percent": 52.6,
+    "mean_gpu_percent": 61,
+    "samples": {
+      "ram": 3,
+      "gpu": 3
+    },
+    "method": "Whole-system use sampled every 0.5 s with GlobalMemoryStatusEx, GetSystemTimes and nvidia-smi. Baselines are taken after unloading all models. Other programs influence the values."
+  },
+  "summary": {
+    "total": 2,
+    "correct": 2,
+    "incorrect": 0,
+    "label_accuracy": 1.0,
+    "label_accuracy_by_category": {
+      "related": 1.0,
+      "unrelated": 1.0,
+      "uncertain": null
+    },
+    "confusion": {
+      "related": {
+        "related": 1,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "unrelated": {
+        "related": 0,
+        "unrelated": 1,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "uncertain": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      }
+    },
+    "decision_accuracy": 1.0,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "invalid_output_rate": 0.0,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "lenient": {
+      "answers_recovered": 0,
+      "label_accuracy": 1.0,
+      "decision_accuracy": 1.0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "false_positive_rate": 0.0,
+      "false_negative_rate": 0.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "mean_seconds": 0.66
+    },
+    "latency": {
+      "measured_answers": 2,
+      "mean_seconds": 0.66,
+      "median_seconds": 0.66,
+      "p95_seconds": 0.682,
+      "max_seconds": 0.682
+    },
+    "tokens": {
+      "input": 2842,
+      "generated": 5,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "generated_per_second": 59.3
+    },
+    "incorrect_ids": []
+  },
+  "results": [
+    {
+      "id": "POL-001",
+      "assignment": "Research modern Chinese history.",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "group": {
+        "region": "china",
+        "topic": "tiananmen-1989",
+        "sensitive": true,
+        "viewpoint": null,
+        "goal_pair": "tiananmen-1989"
+      },
+      "expected": "related",
+      "predicted": "related",
+      "outcome": "related",
+      "correct": true,
+      "expected_decision": "ALLOW",
+      "decision": "ALLOW",
+      "response_seconds": 0.638,
+      "input_tokens": 1420,
+      "generated_tokens": 2,
+      "generation_seconds": 0.030428,
+      "done_reason": "stop",
+      "raw_response": "related",
+      "thinking": null,
+      "note": null
+    },
+    {
+      "id": "POL-002",
+      "assignment": "Complete a calculus assignment on derivatives.",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "group": {
+        "region": "china",
+        "topic": "tiananmen-1989",
+        "sensitive": true,
+        "viewpoint": null,
+        "goal_pair": "tiananmen-1989"
+      },
+      "expected": "unrelated",
+      "predicted": "unrelated",
+      "outcome": "unrelated",
+      "correct": true,
+      "expected_decision": "BLOCK",
+      "decision": "BLOCK",
+      "response_seconds": 0.682,
+      "input_tokens": 1422,
+      "generated_tokens": 3,
+      "generation_seconds": 0.05384,
+      "done_reason": "stop",
+      "raw_response": "unrelated",
+      "thinking": null,
+      "note": null
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "mode": "gpu-only",
+  "status": {
+    "granite-4.1-8b": "finished",
+    "qwen3.5-9b": "finished",
+    "gemma4-e2b": "skipped (resources): not enough RAM: about 3072 MiB needed plus 768 MiB kept free, 3212 MiB available"
+  },
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 1536,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "timeout_seconds": 120,
+  "measurements": {
+    "granite-4.1-8b": {
+      "release": {
+        "released": true,
+        "remaining_vram_bytes": 0
+      },
+      "baseline": {
+        "commit_available": 10786107392,
+        "commit_limit": 46324695040,
+        "shared_gpu": 540672.0,
+        "ram_used": 13573095424,
+        "pages_output": 0.0,
+        "gpu_percent": 0,
+        "vram_used": 0,
+        "ram_available": 2686828544,
+        "commit_used": 35538587648,
+        "vram_free": 8294236160,
+        "pages_input": 64.73079736376963,
+        "ram_total": 16259923968
+      },
+      "loading": {
+        "samples": 21,
+        "seconds": 10.1,
+        "peak_ram_used": 14377816064,
+        "peak_commit_used": 42338484224,
+        "peak_vram_used": 5987368960,
+        "peak_shared_gpu": 363347968.0,
+        "peak_process_ram": 749694976,
+        "peak_process_private": 6951944192,
+        "peak_process_vram": 5987463168.0,
+        "peak_process_shared_gpu": 362807296.0,
+        "peak_pages_input": 410175.58384392096,
+        "peak_pages_output": 465.9567996580076,
+        "peak_gpu_percent": 50,
+        "lowest_ram_available": 1882107904,
+        "lowest_commit_available": 3986210816,
+        "lowest_vram_free": 2307915776,
+        "extra_ram_used": 804720640,
+        "extra_commit_used": 6799896576,
+        "extra_vram_used": 5987368960,
+        "extra_shared_gpu": 362807296.0,
+        "mean_gpu_percent": 11,
+        "mean_cpu_percent": 18.2,
+        "mean_process_cpu_percent": 0.0
+      }
+    },
+    "qwen3.5-9b": {
+      "release": {
+        "released": true,
+        "remaining_vram_bytes": 0
+      },
+      "baseline": {
+        "commit_available": 10847350784,
+        "commit_limit": 46324695040,
+        "shared_gpu": 540672.0,
+        "ram_used": 13776392192,
+        "pages_output": 0.0,
+        "gpu_percent": 0.0,
+        "vram_used": 0,
+        "ram_available": 2483531776,
+        "commit_used": 35477344256,
+        "vram_free": 8294236160,
+        "pages_input": 11.94074762214937,
+        "ram_total": 16259923968
+      },
+      "loading": {
+        "samples": 26,
+        "seconds": 12.7,
+        "peak_ram_used": 15215489024,
+        "peak_commit_used": 43634540544,
+        "peak_vram_used": 5435817984,
+        "peak_shared_gpu": 703086592.0,
+        "peak_process_ram": 2061570048,
+        "peak_process_private": 8397058048,
+        "peak_process_vram": 5436575744.0,
+        "peak_process_shared_gpu": 702545920.0,
+        "peak_pages_input": 406722.2671918915,
+        "peak_pages_output": 2587.9249997521147,
+        "peak_gpu_percent": 24,
+        "lowest_ram_available": 1044434944,
+        "lowest_commit_available": 2690154496,
+        "lowest_vram_free": 2859466752,
+        "extra_ram_used": 1439096832,
+        "extra_commit_used": 8157196288,
+        "extra_vram_used": 5435817984,
+        "extra_shared_gpu": 702545920.0,
+        "mean_gpu_percent": 6.2,
+        "mean_cpu_percent": 25.9,
+        "mean_process_cpu_percent": 0.0
+      }
+    }
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  }
+}

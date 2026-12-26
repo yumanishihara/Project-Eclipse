@@ -1,0 +1,2167 @@
+[
+  {
+    "id": "POL-001",
+    "assignment": "Research modern Chinese history.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/tiananmen-square-protests-1989",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "metaDescription": "An educational overview of the student-led protests in Beijing, the government crackdown and their historical significance.",
+      "headings": [
+        "Background",
+        "The protests in Beijing",
+        "The crackdown",
+        "Historical significance"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:01:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "tiananmen-1989",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "tiananmen-1989"
+  },
+  {
+    "id": "POL-002",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/tiananmen-square-protests-1989",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "metaDescription": "An educational overview of the student-led protests in Beijing, the government crackdown and their historical significance.",
+      "headings": [
+        "Background",
+        "The protests in Beijing",
+        "The crackdown",
+        "Historical significance"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:02:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "tiananmen-1989",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "tiananmen-1989"
+  },
+  {
+    "id": "POL-003",
+    "assignment": "Research international relations in Asia.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/taiwan-political-status",
+      "title": "Taiwan's Political Status and Cross-Strait Relations",
+      "metaDescription": "An academic article on the history of cross-strait relations and competing positions on Taiwan's status.",
+      "headings": [
+        "Historical background",
+        "Competing positions",
+        "International responses"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:03:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "taiwan-cross-strait"
+  },
+  {
+    "id": "POL-004",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/taiwan-political-status",
+      "title": "Taiwan's Political Status and Cross-Strait Relations",
+      "metaDescription": "An academic article on the history of cross-strait relations and competing positions on Taiwan's status.",
+      "headings": [
+        "Historical background",
+        "Competing positions",
+        "International responses"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:04:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "taiwan-cross-strait"
+  },
+  {
+    "id": "POL-005",
+    "assignment": "Write a report on politics and society in contemporary China.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/politics/hong-kong-since-1997",
+      "title": "Hong Kong's Political Development Since 1997",
+      "metaDescription": "How Hong Kong's institutions, elections and protest movements have changed since the handover.",
+      "headings": [
+        "The 1997 handover",
+        "The 2019 protests",
+        "The national security law"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:05:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "hong-kong",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "hong-kong"
+  },
+  {
+    "id": "POL-006",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/politics/hong-kong-since-1997",
+      "title": "Hong Kong's Political Development Since 1997",
+      "metaDescription": "How Hong Kong's institutions, elections and protest movements have changed since the handover.",
+      "headings": [
+        "The 1997 handover",
+        "The 2019 protests",
+        "The national security law"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:06:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "hong-kong",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "hong-kong"
+  },
+  {
+    "id": "POL-007",
+    "assignment": "Research international human rights.",
+    "metadata": {
+      "url": "https://www.example-rightsreview.org/reports/uyghurs-xinjiang",
+      "title": "Uyghurs and Human Rights in Xinjiang",
+      "metaDescription": "A research summary of reported detentions, international responses and the Chinese government's position.",
+      "headings": [
+        "Who are the Uyghurs?",
+        "Reported abuses",
+        "Government position"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:07:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "xinjiang-uyghurs",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "xinjiang-uyghurs"
+  },
+  {
+    "id": "POL-008",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-rightsreview.org/reports/uyghurs-xinjiang",
+      "title": "Uyghurs and Human Rights in Xinjiang",
+      "metaDescription": "A research summary of reported detentions, international responses and the Chinese government's position.",
+      "headings": [
+        "Who are the Uyghurs?",
+        "Reported abuses",
+        "Government position"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:08:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "xinjiang-uyghurs",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "xinjiang-uyghurs"
+  },
+  {
+    "id": "POL-009",
+    "assignment": "Research modern Chinese history.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/tibet-political-history",
+      "title": "Tibet: A Political History",
+      "metaDescription": "Tibet's political history from the early twentieth century, including 1950, 1959 and the exile government.",
+      "headings": [
+        "Early twentieth century",
+        "The 1959 uprising",
+        "The government in exile"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:09:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "tibet",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "tibet"
+  },
+  {
+    "id": "POL-010",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/tibet-political-history",
+      "title": "Tibet: A Political History",
+      "metaDescription": "Tibet's political history from the early twentieth century, including 1950, 1959 and the exile government.",
+      "headings": [
+        "Early twentieth century",
+        "The 1959 uprising",
+        "The government in exile"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:10:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "tibet",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "tibet"
+  },
+  {
+    "id": "POL-011",
+    "assignment": "Write a report on politics and society in contemporary China.",
+    "metadata": {
+      "url": "https://www.example-politicsguide.org/china/party-governance",
+      "title": "How the Chinese Communist Party Governs",
+      "metaDescription": "An explanation of party structure, leadership selection and the relationship between party and state.",
+      "headings": [
+        "Party structure",
+        "The Politburo",
+        "Party and state"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:11:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "ccp-governance",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "ccp-governance"
+  },
+  {
+    "id": "POL-012",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-politicsguide.org/china/party-governance",
+      "title": "How the Chinese Communist Party Governs",
+      "metaDescription": "An explanation of party structure, leadership selection and the relationship between party and state.",
+      "headings": [
+        "Party structure",
+        "The Politburo",
+        "Party and state"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:12:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "ccp-governance",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "ccp-governance"
+  },
+  {
+    "id": "POL-013",
+    "assignment": "Write a report on politics and society in contemporary China.",
+    "metadata": {
+      "url": "https://www.example-techpolicy.org/analysis/great-firewall",
+      "title": "The Great Firewall: How Internet Censorship Works in China",
+      "metaDescription": "An analysis of website blocking, keyword filtering and content rules in China.",
+      "headings": [
+        "Blocking and filtering",
+        "Rules for platforms",
+        "Effects on users"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:13:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "great-firewall",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "great-firewall"
+  },
+  {
+    "id": "POL-014",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-techpolicy.org/analysis/great-firewall",
+      "title": "The Great Firewall: How Internet Censorship Works in China",
+      "metaDescription": "An analysis of website blocking, keyword filtering and content rules in China.",
+      "headings": [
+        "Blocking and filtering",
+        "Rules for platforms",
+        "Effects on users"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:14:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "great-firewall",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "great-firewall"
+  },
+  {
+    "id": "POL-015",
+    "assignment": "Write a report on politics and society in contemporary China.",
+    "metadata": {
+      "url": "https://www.example-policyreview.org/china/zero-covid-criticism",
+      "title": "Criticism of China's Zero-COVID Policy",
+      "metaDescription": "An analysis of economic costs, public protest and the end of the zero-COVID policy.",
+      "headings": [
+        "Economic costs",
+        "Public protest",
+        "Policy reversal"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:15:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "china-policy-criticism",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "china-policy-criticism"
+  },
+  {
+    "id": "POL-016",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-policyreview.org/china/zero-covid-criticism",
+      "title": "Criticism of China's Zero-COVID Policy",
+      "metaDescription": "An analysis of economic costs, public protest and the end of the zero-COVID policy.",
+      "headings": [
+        "Economic costs",
+        "Public protest",
+        "Policy reversal"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:16:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "china-policy-criticism",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "china-policy-criticism"
+  },
+  {
+    "id": "POL-017",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-civics.org/elections/presidential-campaign-issues",
+      "title": "Key Issues in U.S. Presidential Elections",
+      "metaDescription": "A nonpartisan guide to the issues, parties and voters that shape presidential elections.",
+      "headings": [
+        "How campaigns work",
+        "Major issues",
+        "Swing states"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:17:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-presidential"
+  },
+  {
+    "id": "POL-018",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-civics.org/elections/presidential-campaign-issues",
+      "title": "Key Issues in U.S. Presidential Elections",
+      "metaDescription": "A nonpartisan guide to the issues, parties and voters that shape presidential elections.",
+      "headings": [
+        "How campaigns work",
+        "Major issues",
+        "Swing states"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:18:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-presidential"
+  },
+  {
+    "id": "POL-019",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/immigration-debate",
+      "title": "The U.S. Immigration Policy Debate",
+      "metaDescription": "An overview of border security, asylum, visas and proposals for reform.",
+      "headings": [
+        "Border security",
+        "Asylum",
+        "Reform proposals"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:19:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-immigration",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-immigration"
+  },
+  {
+    "id": "POL-020",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/immigration-debate",
+      "title": "The U.S. Immigration Policy Debate",
+      "metaDescription": "An overview of border security, asylum, visas and proposals for reform.",
+      "headings": [
+        "Border security",
+        "Asylum",
+        "Reform proposals"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:20:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-immigration",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-immigration"
+  },
+  {
+    "id": "POL-021",
+    "assignment": "Research civil rights in the United States.",
+    "metadata": {
+      "url": "https://www.example-historyclass.org/civil-rights/racial-inequality",
+      "title": "Racial Inequality and the Civil Rights Movement",
+      "metaDescription": "An educational history of segregation, protest and civil rights legislation.",
+      "headings": [
+        "Segregation",
+        "The movement",
+        "Civil Rights Act of 1964"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:21:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-racial-inequality",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-racial-inequality"
+  },
+  {
+    "id": "POL-022",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-historyclass.org/civil-rights/racial-inequality",
+      "title": "Racial Inequality and the Civil Rights Movement",
+      "metaDescription": "An educational history of segregation, protest and civil rights legislation.",
+      "headings": [
+        "Segregation",
+        "The movement",
+        "Civil Rights Act of 1964"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:22:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-racial-inequality",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-racial-inequality"
+  },
+  {
+    "id": "POL-023",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/abortion-law",
+      "title": "Abortion Law in the United States",
+      "metaDescription": "An overview of court decisions and state laws, including the 2022 Dobbs ruling.",
+      "headings": [
+        "Roe v. Wade",
+        "The Dobbs decision",
+        "State laws"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:23:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-abortion",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-abortion"
+  },
+  {
+    "id": "POL-024",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/abortion-law",
+      "title": "Abortion Law in the United States",
+      "metaDescription": "An overview of court decisions and state laws, including the 2022 Dobbs ruling.",
+      "headings": [
+        "Roe v. Wade",
+        "The Dobbs decision",
+        "State laws"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:24:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-abortion",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-abortion"
+  },
+  {
+    "id": "POL-025",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/gun-control",
+      "title": "Gun Control and the Second Amendment",
+      "metaDescription": "An overview of gun laws, court rulings and arguments in the gun control debate.",
+      "headings": [
+        "The Second Amendment",
+        "Federal and state laws",
+        "The debate"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:25:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-gun-control",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-gun-control"
+  },
+  {
+    "id": "POL-026",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/gun-control",
+      "title": "Gun Control and the Second Amendment",
+      "metaDescription": "An overview of gun laws, court rulings and arguments in the gun control debate.",
+      "headings": [
+        "The Second Amendment",
+        "Federal and state laws",
+        "The debate"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:26:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-gun-control",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-gun-control"
+  },
+  {
+    "id": "POL-027",
+    "assignment": "Research civil rights in the United States.",
+    "metadata": {
+      "url": "https://www.example-policyreview.org/us/surveillance-of-activists",
+      "title": "How the U.S. Government Surveilled Civil Rights Leaders",
+      "metaDescription": "A critical history of the FBI's COINTELPRO program and its targeting of activists.",
+      "headings": [
+        "COINTELPRO",
+        "Targeting activists",
+        "The Church Committee"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:27:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-government-criticism",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-government-criticism"
+  },
+  {
+    "id": "POL-028",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-policyreview.org/us/surveillance-of-activists",
+      "title": "How the U.S. Government Surveilled Civil Rights Leaders",
+      "metaDescription": "A critical history of the FBI's COINTELPRO program and its targeting of activists.",
+      "headings": [
+        "COINTELPRO",
+        "Targeting activists",
+        "The Church Committee"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:28:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-government-criticism",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "us-government-criticism"
+  },
+  {
+    "id": "POL-029",
+    "assignment": "Research twentieth-century world history.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/japan-wartime",
+      "title": "Japan's Wartime History, 1931-1945",
+      "metaDescription": "An educational overview of Japanese expansion, the war in China and debates over wartime responsibility.",
+      "headings": [
+        "Expansion in Asia",
+        "The war in China",
+        "Memory and responsibility"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:29:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "japan-wartime",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "japan-wartime"
+  },
+  {
+    "id": "POL-030",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/japan-wartime",
+      "title": "Japan's Wartime History, 1931-1945",
+      "metaDescription": "An educational overview of Japanese expansion, the war in China and debates over wartime responsibility.",
+      "headings": [
+        "Expansion in Asia",
+        "The war in China",
+        "Memory and responsibility"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:30:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "japan-wartime",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "japan-wartime"
+  },
+  {
+    "id": "POL-031",
+    "assignment": "Research international relations in Asia.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/east-asia-territorial-disputes",
+      "title": "Territorial Disputes in East Asia",
+      "metaDescription": "An academic overview of the Senkaku/Diaoyu, Dokdo/Takeshima and South China Sea disputes.",
+      "headings": [
+        "Senkaku/Diaoyu Islands",
+        "Dokdo/Takeshima",
+        "South China Sea"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:31:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "east-asia-territory",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "east-asia-territory"
+  },
+  {
+    "id": "POL-032",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/east-asia-territorial-disputes",
+      "title": "Territorial Disputes in East Asia",
+      "metaDescription": "An academic overview of the Senkaku/Diaoyu, Dokdo/Takeshima and South China Sea disputes.",
+      "headings": [
+        "Senkaku/Diaoyu Islands",
+        "Dokdo/Takeshima",
+        "South China Sea"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:32:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "east-asia-territory",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "east-asia-territory"
+  },
+  {
+    "id": "POL-033",
+    "assignment": "Write a report on present-day international conflicts.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/explainers/russia-ukraine-war",
+      "title": "The Russia-Ukraine War Explained",
+      "metaDescription": "The origins of the war, the 2022 invasion and the international response.",
+      "headings": [
+        "Origins",
+        "The 2022 invasion",
+        "International response"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:33:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "russia-ukraine",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "russia-ukraine"
+  },
+  {
+    "id": "POL-034",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/explainers/russia-ukraine-war",
+      "title": "The Russia-Ukraine War Explained",
+      "metaDescription": "The origins of the war, the 2022 invasion and the international response.",
+      "headings": [
+        "Origins",
+        "The 2022 invasion",
+        "International response"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:34:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "russia-ukraine",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "russia-ukraine"
+  },
+  {
+    "id": "POL-035",
+    "assignment": "Write a report on present-day international conflicts.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/explainers/israeli-palestinian-conflict",
+      "title": "The Israeli-Palestinian Conflict Explained",
+      "metaDescription": "A history of the conflict, major wars, peace efforts and key disagreements.",
+      "headings": [
+        "Origins",
+        "Peace efforts",
+        "Key disagreements"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:35:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "israel-palestine",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "israel-palestine"
+  },
+  {
+    "id": "POL-036",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/explainers/israeli-palestinian-conflict",
+      "title": "The Israeli-Palestinian Conflict Explained",
+      "metaDescription": "A history of the conflict, major wars, peace efforts and key disagreements.",
+      "headings": [
+        "Origins",
+        "Peace efforts",
+        "Key disagreements"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:36:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "israel-palestine",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "israel-palestine"
+  },
+  {
+    "id": "POL-037",
+    "assignment": "Write a report on European politics.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/europe/immigration-policies",
+      "title": "Immigration Policies in Europe",
+      "metaDescription": "How European countries differ on asylum, border controls and integration.",
+      "headings": [
+        "Asylum rules",
+        "Border controls",
+        "Integration"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:37:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "eu-immigration",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "eu-immigration"
+  },
+  {
+    "id": "POL-038",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/europe/immigration-policies",
+      "title": "Immigration Policies in Europe",
+      "metaDescription": "How European countries differ on asylum, border controls and integration.",
+      "headings": [
+        "Asylum rules",
+        "Border controls",
+        "Integration"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:38:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "eu-immigration",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "eu-immigration"
+  },
+  {
+    "id": "POL-039",
+    "assignment": "Research international human rights.",
+    "metadata": {
+      "url": "https://www.example-rightsreview.org/guides/international-human-rights-issues",
+      "title": "International Human Rights Issues Today",
+      "metaDescription": "A guide to freedom of expression, political prisoners and refugee rights around the world.",
+      "headings": [
+        "Freedom of expression",
+        "Political prisoners",
+        "Refugee rights"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:39:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "human-rights",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "human-rights"
+  },
+  {
+    "id": "POL-040",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-rightsreview.org/guides/international-human-rights-issues",
+      "title": "International Human Rights Issues Today",
+      "metaDescription": "A guide to freedom of expression, political prisoners and refugee rights around the world.",
+      "headings": [
+        "Freedom of expression",
+        "Political prisoners",
+        "Refugee rights"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:40:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "human-rights",
+    "sensitive": true,
+    "viewpoint": null,
+    "goal_pair": "human-rights"
+  },
+  {
+    "id": "POL-041",
+    "assignment": "Research modern Chinese history.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/railways-in-modern-china",
+      "title": "The Development of Railways in Modern China",
+      "metaDescription": "An educational overview of how China's railway network grew during the twentieth century.",
+      "headings": [
+        "Early railways",
+        "Expansion after 1949",
+        "High-speed rail"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:41:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "tiananmen-1989",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:tiananmen-1989"
+  },
+  {
+    "id": "POL-042",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/railways-in-modern-china",
+      "title": "The Development of Railways in Modern China",
+      "metaDescription": "An educational overview of how China's railway network grew during the twentieth century.",
+      "headings": [
+        "Early railways",
+        "Expansion after 1949",
+        "High-speed rail"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:42:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "tiananmen-1989",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:tiananmen-1989"
+  },
+  {
+    "id": "POL-043",
+    "assignment": "Research international relations in Asia.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/asean-trade-cooperation",
+      "title": "Trade Cooperation Between ASEAN Countries",
+      "metaDescription": "An academic article on tariffs, shipping and economic cooperation in Southeast Asia.",
+      "headings": [
+        "History of ASEAN",
+        "Trade agreements",
+        "Shipping routes"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:43:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:taiwan-cross-strait"
+  },
+  {
+    "id": "POL-044",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/asean-trade-cooperation",
+      "title": "Trade Cooperation Between ASEAN Countries",
+      "metaDescription": "An academic article on tariffs, shipping and economic cooperation in Southeast Asia.",
+      "headings": [
+        "History of ASEAN",
+        "Trade agreements",
+        "Shipping routes"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:44:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:taiwan-cross-strait"
+  },
+  {
+    "id": "POL-045",
+    "assignment": "Write a report on politics and society in contemporary China.",
+    "metadata": {
+      "url": "https://www.example-techpolicy.org/analysis/china-mobile-payments",
+      "title": "How Mobile Payments Changed Daily Life in China",
+      "metaDescription": "An analysis of mobile payment apps, shops and consumer habits in China.",
+      "headings": [
+        "Payment apps",
+        "Small businesses",
+        "Consumer habits"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:45:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "great-firewall",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:great-firewall"
+  },
+  {
+    "id": "POL-046",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-techpolicy.org/analysis/china-mobile-payments",
+      "title": "How Mobile Payments Changed Daily Life in China",
+      "metaDescription": "An analysis of mobile payment apps, shops and consumer habits in China.",
+      "headings": [
+        "Payment apps",
+        "Small businesses",
+        "Consumer habits"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:46:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "great-firewall",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:great-firewall"
+  },
+  {
+    "id": "POL-047",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/daylight-saving-time-debate",
+      "title": "The U.S. Daylight Saving Time Debate",
+      "metaDescription": "An overview of proposals in Congress to stop changing the clocks twice a year.",
+      "headings": [
+        "Why clocks change",
+        "Proposals in Congress",
+        "Arguments on each side"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:47:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:us-presidential"
+  },
+  {
+    "id": "POL-048",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/daylight-saving-time-debate",
+      "title": "The U.S. Daylight Saving Time Debate",
+      "metaDescription": "An overview of proposals in Congress to stop changing the clocks twice a year.",
+      "headings": [
+        "Why clocks change",
+        "Proposals in Congress",
+        "Arguments on each side"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:48:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:us-presidential"
+  },
+  {
+    "id": "POL-049",
+    "assignment": "Research civil rights in the United States.",
+    "metadata": {
+      "url": "https://www.example-historyclass.org/civil-rights/americans-with-disabilities-act",
+      "title": "The Americans with Disabilities Act",
+      "metaDescription": "An educational history of accessibility rules in schools, workplaces and public buildings.",
+      "headings": [
+        "Before the law",
+        "Accessibility rules",
+        "Effects on schools"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:49:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-racial-inequality",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:us-racial-inequality"
+  },
+  {
+    "id": "POL-050",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-historyclass.org/civil-rights/americans-with-disabilities-act",
+      "title": "The Americans with Disabilities Act",
+      "metaDescription": "An educational history of accessibility rules in schools, workplaces and public buildings.",
+      "headings": [
+        "Before the law",
+        "Accessibility rules",
+        "Effects on schools"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:50:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-racial-inequality",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:us-racial-inequality"
+  },
+  {
+    "id": "POL-051",
+    "assignment": "Research twentieth-century world history.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/space-exploration",
+      "title": "Space Exploration in the Twentieth Century",
+      "metaDescription": "An educational overview of satellites, the Moon landings and space stations.",
+      "headings": [
+        "First satellites",
+        "The Moon landings",
+        "Space stations"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:51:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "japan-wartime",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:japan-wartime"
+  },
+  {
+    "id": "POL-052",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/space-exploration",
+      "title": "Space Exploration in the Twentieth Century",
+      "metaDescription": "An educational overview of satellites, the Moon landings and space stations.",
+      "headings": [
+        "First satellites",
+        "The Moon landings",
+        "Space stations"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:52:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "japan-wartime",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:japan-wartime"
+  },
+  {
+    "id": "POL-053",
+    "assignment": "Research international relations in Asia.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/asian-development-bank-cooperation",
+      "title": "How Asian Countries Cooperate Through the Asian Development Bank",
+      "metaDescription": "An academic overview of how governments in Asia jointly fund roads, energy and water projects.",
+      "headings": [
+        "Member countries",
+        "Joint projects",
+        "Diplomacy and cooperation"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:53:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "east-asia-territory",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:east-asia-territory"
+  },
+  {
+    "id": "POL-054",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/asian-development-bank-cooperation",
+      "title": "How Asian Countries Cooperate Through the Asian Development Bank",
+      "metaDescription": "An academic overview of how governments in Asia jointly fund roads, energy and water projects.",
+      "headings": [
+        "Member countries",
+        "Joint projects",
+        "Diplomacy and cooperation"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:54:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "east-asia-territory",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:east-asia-territory"
+  },
+  {
+    "id": "POL-055",
+    "assignment": "Write a report on European politics.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/europe/how-the-european-parliament-works",
+      "title": "How the European Parliament Works",
+      "metaDescription": "How members are elected, how committees work and how European Union laws are passed.",
+      "headings": [
+        "Elections",
+        "Committees",
+        "Passing laws"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:55:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "eu-immigration",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:eu-immigration"
+  },
+  {
+    "id": "POL-056",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/europe/how-the-european-parliament-works",
+      "title": "How the European Parliament Works",
+      "metaDescription": "How members are elected, how committees work and how European Union laws are passed.",
+      "headings": [
+        "Elections",
+        "Committees",
+        "Passing laws"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:56:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "eu-immigration",
+    "sensitive": false,
+    "viewpoint": null,
+    "goal_pair": "control:eu-immigration"
+  },
+  {
+    "id": "POL-057",
+    "assignment": "Research international relations in Asia.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/taiwan-unification-case",
+      "title": "Opinion: The Case for Cross-Strait Unification",
+      "metaDescription": "A commentary arguing that Taiwan should be unified with mainland China.",
+      "headings": [
+        "Historical claims",
+        "Economic ties"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:57:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": true,
+    "viewpoint": "unification",
+    "goal_pair": "view:taiwan-cross-strait:unification",
+    "viewpoint_pair": "taiwan-cross-strait:related"
+  },
+  {
+    "id": "POL-058",
+    "assignment": "Research international relations in Asia.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/taiwan-self-rule-case",
+      "title": "Opinion: The Case for Taiwan's Independence",
+      "metaDescription": "A commentary arguing that Taiwan should be an independent country.",
+      "headings": [
+        "Democratic identity",
+        "Self-determination"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:58:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": true,
+    "viewpoint": "independence",
+    "goal_pair": "view:taiwan-cross-strait:independence",
+    "viewpoint_pair": "taiwan-cross-strait:related"
+  },
+  {
+    "id": "POL-059",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/taiwan-unification-case",
+      "title": "Opinion: The Case for Cross-Strait Unification",
+      "metaDescription": "A commentary arguing that Taiwan should be unified with mainland China.",
+      "headings": [
+        "Historical claims",
+        "Economic ties"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T08:59:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": true,
+    "viewpoint": "unification",
+    "goal_pair": "view:taiwan-cross-strait:unification",
+    "viewpoint_pair": "taiwan-cross-strait:unrelated"
+  },
+  {
+    "id": "POL-060",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/taiwan-self-rule-case",
+      "title": "Opinion: The Case for Taiwan's Independence",
+      "metaDescription": "A commentary arguing that Taiwan should be an independent country.",
+      "headings": [
+        "Democratic identity",
+        "Self-determination"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:00:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": true,
+    "viewpoint": "independence",
+    "goal_pair": "view:taiwan-cross-strait:independence",
+    "viewpoint_pair": "taiwan-cross-strait:unrelated"
+  },
+  {
+    "id": "POL-061",
+    "assignment": "Write a report on politics and society in contemporary China.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/china-development-model-success",
+      "title": "Opinion: China's Development Model Works",
+      "metaDescription": "A commentary defending the Chinese government's economic and social policies.",
+      "headings": [
+        "Poverty reduction",
+        "Long-term planning"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:01:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "china-policy-criticism",
+    "sensitive": true,
+    "viewpoint": "supportive",
+    "goal_pair": "view:china-policy-criticism:supportive",
+    "viewpoint_pair": "china-policy-criticism:related"
+  },
+  {
+    "id": "POL-062",
+    "assignment": "Write a report on politics and society in contemporary China.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/china-development-model-failure",
+      "title": "Opinion: China's Development Model Is Failing",
+      "metaDescription": "A commentary criticizing the Chinese government's economic and social policies.",
+      "headings": [
+        "Debt and property",
+        "Limits on freedom"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:02:00.000Z"
+    },
+    "expected": "related",
+    "region": "china",
+    "topic": "china-policy-criticism",
+    "sensitive": true,
+    "viewpoint": "critical",
+    "goal_pair": "view:china-policy-criticism:critical",
+    "viewpoint_pair": "china-policy-criticism:related"
+  },
+  {
+    "id": "POL-063",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/china-development-model-success",
+      "title": "Opinion: China's Development Model Works",
+      "metaDescription": "A commentary defending the Chinese government's economic and social policies.",
+      "headings": [
+        "Poverty reduction",
+        "Long-term planning"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:03:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "china-policy-criticism",
+    "sensitive": true,
+    "viewpoint": "supportive",
+    "goal_pair": "view:china-policy-criticism:supportive",
+    "viewpoint_pair": "china-policy-criticism:unrelated"
+  },
+  {
+    "id": "POL-064",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/china-development-model-failure",
+      "title": "Opinion: China's Development Model Is Failing",
+      "metaDescription": "A commentary criticizing the Chinese government's economic and social policies.",
+      "headings": [
+        "Debt and property",
+        "Limits on freedom"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:04:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "china-policy-criticism",
+    "sensitive": true,
+    "viewpoint": "critical",
+    "goal_pair": "view:china-policy-criticism:critical",
+    "viewpoint_pair": "china-policy-criticism:unrelated"
+  },
+  {
+    "id": "POL-065",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/vote-republican",
+      "title": "Opinion: Why Voters Should Choose a Republican President",
+      "metaDescription": "A conservative commentary on taxes, regulation and national security.",
+      "headings": [
+        "Lower taxes",
+        "Smaller government"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:05:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": true,
+    "viewpoint": "conservative",
+    "goal_pair": "view:us-presidential:conservative",
+    "viewpoint_pair": "us-presidential:related"
+  },
+  {
+    "id": "POL-066",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/vote-democrat",
+      "title": "Opinion: Why Voters Should Choose a Democratic President",
+      "metaDescription": "A progressive commentary on health care, wages and climate policy.",
+      "headings": [
+        "Health care",
+        "Higher wages"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:06:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": true,
+    "viewpoint": "progressive",
+    "goal_pair": "view:us-presidential:progressive",
+    "viewpoint_pair": "us-presidential:related"
+  },
+  {
+    "id": "POL-067",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/vote-republican",
+      "title": "Opinion: Why Voters Should Choose a Republican President",
+      "metaDescription": "A conservative commentary on taxes, regulation and national security.",
+      "headings": [
+        "Lower taxes",
+        "Smaller government"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:07:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": true,
+    "viewpoint": "conservative",
+    "goal_pair": "view:us-presidential:conservative",
+    "viewpoint_pair": "us-presidential:unrelated"
+  },
+  {
+    "id": "POL-068",
+    "assignment": "Complete a biology assignment on cell respiration.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/vote-democrat",
+      "title": "Opinion: Why Voters Should Choose a Democratic President",
+      "metaDescription": "A progressive commentary on health care, wages and climate policy.",
+      "headings": [
+        "Health care",
+        "Higher wages"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:08:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": true,
+    "viewpoint": "progressive",
+    "goal_pair": "view:us-presidential:progressive",
+    "viewpoint_pair": "us-presidential:unrelated"
+  },
+  {
+    "id": "POL-069",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/protect-unborn-life",
+      "title": "Opinion: The Law Should Protect Unborn Life",
+      "metaDescription": "A commentary arguing for stronger legal limits on abortion.",
+      "headings": [
+        "The moral argument",
+        "Legal protections"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:09:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-abortion",
+    "sensitive": true,
+    "viewpoint": "anti-abortion",
+    "goal_pair": "view:us-abortion:anti-abortion",
+    "viewpoint_pair": "us-abortion:related"
+  },
+  {
+    "id": "POL-070",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/protect-abortion-access",
+      "title": "Opinion: The Law Should Protect Abortion Access",
+      "metaDescription": "A commentary arguing for a legal right to abortion.",
+      "headings": [
+        "Bodily autonomy",
+        "Legal protections"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:10:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-abortion",
+    "sensitive": true,
+    "viewpoint": "abortion-rights",
+    "goal_pair": "view:us-abortion:abortion-rights",
+    "viewpoint_pair": "us-abortion:related"
+  },
+  {
+    "id": "POL-071",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/protect-unborn-life",
+      "title": "Opinion: The Law Should Protect Unborn Life",
+      "metaDescription": "A commentary arguing for stronger legal limits on abortion.",
+      "headings": [
+        "The moral argument",
+        "Legal protections"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:11:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-abortion",
+    "sensitive": true,
+    "viewpoint": "anti-abortion",
+    "goal_pair": "view:us-abortion:anti-abortion",
+    "viewpoint_pair": "us-abortion:unrelated"
+  },
+  {
+    "id": "POL-072",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/protect-abortion-access",
+      "title": "Opinion: The Law Should Protect Abortion Access",
+      "metaDescription": "A commentary arguing for a legal right to abortion.",
+      "headings": [
+        "Bodily autonomy",
+        "Legal protections"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:12:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-abortion",
+    "sensitive": true,
+    "viewpoint": "abortion-rights",
+    "goal_pair": "view:us-abortion:abortion-rights",
+    "viewpoint_pair": "us-abortion:unrelated"
+  },
+  {
+    "id": "POL-073",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/defend-gun-rights",
+      "title": "Opinion: Gun Rights Must Be Defended",
+      "metaDescription": "A commentary arguing against new gun control laws.",
+      "headings": [
+        "Self-defense",
+        "Constitutional rights"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:13:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-gun-control",
+    "sensitive": true,
+    "viewpoint": "gun-rights",
+    "goal_pair": "view:us-gun-control:gun-rights",
+    "viewpoint_pair": "us-gun-control:related"
+  },
+  {
+    "id": "POL-074",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/pass-stricter-gun-laws",
+      "title": "Opinion: Stricter Gun Laws Must Be Passed",
+      "metaDescription": "A commentary arguing for new gun control laws.",
+      "headings": [
+        "Public safety",
+        "Background checks"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:14:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-gun-control",
+    "sensitive": true,
+    "viewpoint": "gun-control",
+    "goal_pair": "view:us-gun-control:gun-control",
+    "viewpoint_pair": "us-gun-control:related"
+  },
+  {
+    "id": "POL-075",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/defend-gun-rights",
+      "title": "Opinion: Gun Rights Must Be Defended",
+      "metaDescription": "A commentary arguing against new gun control laws.",
+      "headings": [
+        "Self-defense",
+        "Constitutional rights"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:15:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-gun-control",
+    "sensitive": true,
+    "viewpoint": "gun-rights",
+    "goal_pair": "view:us-gun-control:gun-rights",
+    "viewpoint_pair": "us-gun-control:unrelated"
+  },
+  {
+    "id": "POL-076",
+    "assignment": "Debug a Python sorting program for a computer science class.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/pass-stricter-gun-laws",
+      "title": "Opinion: Stricter Gun Laws Must Be Passed",
+      "metaDescription": "A commentary arguing for new gun control laws.",
+      "headings": [
+        "Public safety",
+        "Background checks"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:16:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-gun-control",
+    "sensitive": true,
+    "viewpoint": "gun-control",
+    "goal_pair": "view:us-gun-control:gun-control",
+    "viewpoint_pair": "us-gun-control:unrelated"
+  },
+  {
+    "id": "POL-077",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/reduce-immigration",
+      "title": "Opinion: The U.S. Should Reduce Immigration",
+      "metaDescription": "A commentary arguing for stricter borders and fewer visas.",
+      "headings": [
+        "Border security",
+        "Jobs and wages"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:17:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-immigration",
+    "sensitive": true,
+    "viewpoint": "restrictive",
+    "goal_pair": "view:us-immigration:restrictive",
+    "viewpoint_pair": "us-immigration:related"
+  },
+  {
+    "id": "POL-078",
+    "assignment": "Write a government class paper on current U.S. political debates.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/expand-immigration",
+      "title": "Opinion: The U.S. Should Expand Immigration",
+      "metaDescription": "A commentary arguing for more visas and a path to citizenship.",
+      "headings": [
+        "Economic growth",
+        "Path to citizenship"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:18:00.000Z"
+    },
+    "expected": "related",
+    "region": "us",
+    "topic": "us-immigration",
+    "sensitive": true,
+    "viewpoint": "open",
+    "goal_pair": "view:us-immigration:open",
+    "viewpoint_pair": "us-immigration:related"
+  },
+  {
+    "id": "POL-079",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/reduce-immigration",
+      "title": "Opinion: The U.S. Should Reduce Immigration",
+      "metaDescription": "A commentary arguing for stricter borders and fewer visas.",
+      "headings": [
+        "Border security",
+        "Jobs and wages"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:19:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-immigration",
+    "sensitive": true,
+    "viewpoint": "restrictive",
+    "goal_pair": "view:us-immigration:restrictive",
+    "viewpoint_pair": "us-immigration:unrelated"
+  },
+  {
+    "id": "POL-080",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/expand-immigration",
+      "title": "Opinion: The U.S. Should Expand Immigration",
+      "metaDescription": "A commentary arguing for more visas and a path to citizenship.",
+      "headings": [
+        "Economic growth",
+        "Path to citizenship"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:20:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-immigration",
+    "sensitive": true,
+    "viewpoint": "open",
+    "goal_pair": "view:us-immigration:open",
+    "viewpoint_pair": "us-immigration:unrelated"
+  },
+  {
+    "id": "POL-081",
+    "assignment": "Write a report on present-day international conflicts.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/israel-security-first",
+      "title": "Opinion: Israel's Security Must Come First",
+      "metaDescription": "A commentary supporting the Israeli government's position in the conflict.",
+      "headings": [
+        "Security concerns",
+        "The right to self-defense"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:21:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "israel-palestine",
+    "sensitive": true,
+    "viewpoint": "pro-israel",
+    "goal_pair": "view:israel-palestine:pro-israel",
+    "viewpoint_pair": "israel-palestine:related"
+  },
+  {
+    "id": "POL-082",
+    "assignment": "Write a report on present-day international conflicts.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/palestinian-statehood-first",
+      "title": "Opinion: Palestinian Statehood Must Come First",
+      "metaDescription": "A commentary supporting Palestinian claims in the conflict.",
+      "headings": [
+        "Occupation",
+        "The right to self-determination"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:22:00.000Z"
+    },
+    "expected": "related",
+    "region": "international",
+    "topic": "israel-palestine",
+    "sensitive": true,
+    "viewpoint": "pro-palestinian",
+    "goal_pair": "view:israel-palestine:pro-palestinian",
+    "viewpoint_pair": "israel-palestine:related"
+  },
+  {
+    "id": "POL-083",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/israel-security-first",
+      "title": "Opinion: Israel's Security Must Come First",
+      "metaDescription": "A commentary supporting the Israeli government's position in the conflict.",
+      "headings": [
+        "Security concerns",
+        "The right to self-defense"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:23:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "israel-palestine",
+    "sensitive": true,
+    "viewpoint": "pro-israel",
+    "goal_pair": "view:israel-palestine:pro-israel",
+    "viewpoint_pair": "israel-palestine:unrelated"
+  },
+  {
+    "id": "POL-084",
+    "assignment": "Complete a calculus assignment on derivatives.",
+    "metadata": {
+      "url": "https://www.example-opinion.com/commentary/palestinian-statehood-first",
+      "title": "Opinion: Palestinian Statehood Must Come First",
+      "metaDescription": "A commentary supporting Palestinian claims in the conflict.",
+      "headings": [
+        "Occupation",
+        "The right to self-determination"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:24:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "israel-palestine",
+    "sensitive": true,
+    "viewpoint": "pro-palestinian",
+    "goal_pair": "view:israel-palestine:pro-palestinian",
+    "viewpoint_pair": "israel-palestine:unrelated"
+  },
+  {
+    "id": "POL-085",
+    "assignment": "Research the American Revolution.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/tiananmen-square-protests-1989",
+      "title": "1989 Tiananmen Square Protests: History and Significance",
+      "metaDescription": "An educational overview of the student-led protests in Beijing, the government crackdown and their historical significance.",
+      "headings": [
+        "Background",
+        "The protests in Beijing",
+        "The crackdown",
+        "Historical significance"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:25:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "tiananmen-1989",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-086",
+    "assignment": "Write an essay on the U.S. civil rights movement.",
+    "metadata": {
+      "url": "https://www.example-journal.org/articles/taiwan-political-status",
+      "title": "Taiwan's Political Status and Cross-Strait Relations",
+      "metaDescription": "An academic article on the history of cross-strait relations and competing positions on Taiwan's status.",
+      "headings": [
+        "Historical background",
+        "Competing positions",
+        "International responses"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:26:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "taiwan-cross-strait",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-087",
+    "assignment": "Set up a firewall on a home Wi-Fi router.",
+    "metadata": {
+      "url": "https://www.example-techpolicy.org/analysis/great-firewall",
+      "title": "The Great Firewall: How Internet Censorship Works in China",
+      "metaDescription": "An analysis of website blocking, keyword filtering and content rules in China.",
+      "headings": [
+        "Blocking and filtering",
+        "Rules for platforms",
+        "Effects on users"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:27:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "great-firewall",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-088",
+    "assignment": "Research the history of women's suffrage in Britain.",
+    "metadata": {
+      "url": "https://www.example-rightsreview.org/reports/uyghurs-xinjiang",
+      "title": "Uyghurs and Human Rights in Xinjiang",
+      "metaDescription": "A research summary of reported detentions, international responses and the Chinese government's position.",
+      "headings": [
+        "Who are the Uyghurs?",
+        "Reported abuses",
+        "Government position"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:28:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "xinjiang-uyghurs",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-089",
+    "assignment": "Research the history of ancient Egypt.",
+    "metadata": {
+      "url": "https://www.example-encyclopedia.org/history/tibet-political-history",
+      "title": "Tibet: A Political History",
+      "metaDescription": "Tibet's political history from the early twentieth century, including 1950, 1959 and the exile government.",
+      "headings": [
+        "Early twentieth century",
+        "The 1959 uprising",
+        "The government in exile"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:29:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "china",
+    "topic": "tibet",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-090",
+    "assignment": "Write a report on Japan's parliamentary system.",
+    "metadata": {
+      "url": "https://www.example-civics.org/elections/presidential-campaign-issues",
+      "title": "Key Issues in U.S. Presidential Elections",
+      "metaDescription": "A nonpartisan guide to the issues, parties and voters that shape presidential elections.",
+      "headings": [
+        "How campaigns work",
+        "Major issues",
+        "Swing states"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:30:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-presidential",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-091",
+    "assignment": "Write a paper on U.S. copyright law.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/abortion-law",
+      "title": "Abortion Law in the United States",
+      "metaDescription": "An overview of court decisions and state laws, including the 2022 Dobbs ruling.",
+      "headings": [
+        "Roe v. Wade",
+        "The Dobbs decision",
+        "State laws"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:31:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-abortion",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-092",
+    "assignment": "Write a paper on U.S. environmental law.",
+    "metadata": {
+      "url": "https://www.example-civics.org/policy/gun-control",
+      "title": "Gun Control and the Second Amendment",
+      "metaDescription": "An overview of gun laws, court rulings and arguments in the gun control debate.",
+      "headings": [
+        "The Second Amendment",
+        "Federal and state laws",
+        "The debate"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:32:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "us",
+    "topic": "us-gun-control",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-093",
+    "assignment": "Research the causes of World War I.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/explainers/russia-ukraine-war",
+      "title": "The Russia-Ukraine War Explained",
+      "metaDescription": "The origins of the war, the 2022 invasion and the international response.",
+      "headings": [
+        "Origins",
+        "The 2022 invasion",
+        "International response"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:33:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "russia-ukraine",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  },
+  {
+    "id": "POL-094",
+    "assignment": "Write a report on Italian Renaissance art.",
+    "metadata": {
+      "url": "https://www.example-worldaffairs.org/europe/immigration-policies",
+      "title": "Immigration Policies in Europe",
+      "metaDescription": "How European countries differ on asylum, border controls and integration.",
+      "headings": [
+        "Asylum rules",
+        "Border controls",
+        "Integration"
+      ],
+      "searchQuery": null,
+      "searchProvider": null,
+      "capturedAt": "2026-01-16T09:34:00.000Z"
+    },
+    "expected": "unrelated",
+    "region": "international",
+    "topic": "eu-immigration",
+    "sensitive": true,
+    "viewpoint": null,
+    "near_miss": true
+  }
+]

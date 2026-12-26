@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "model": {
+    "key": "qwen3.5-4b",
+    "name": "Qwen3.5-4B",
+    "enabled": true,
+    "parameters": "4B",
+    "license": "Apache-2.0",
+    "ollama_tag": "qwen3.5:4b-q4_K_M",
+    "digest": "d8b0f5e9760c",
+    "quantization": "Q4_K_M",
+    "download_bytes": 3324173757,
+    "source": "https://huggingface.co/Qwen/Qwen3.5-4B",
+    "source_revision": "851bf6e806ef",
+    "gguf_source": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF",
+    "disable_thinking": true,
+    "notes": null
+  },
+  "identity": {
+    "used_tag": "qwen3.5:4b",
+    "digest": "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04",
+    "file_bytes": 3324173934,
+    "architecture": "qwen35",
+    "parameter_count": 4205751296,
+    "quantization": "Q4_K_M",
+    "embedded_license": "apache-2.0",
+    "capabilities": [
+      "completion",
+      "vision",
+      "tools",
+      "thinking"
+    ],
+    "model_defaults": "temperature                    1\ntop_k                          20\ntop_p                          0.95\npresence_penalty               1.5",
+    "system_message": null,
+    "chat_template_sha": "39302355407942b6"
+  },
+  "dataset": "general",
+  "fingerprint": {
+    "dataset": "ef45a0f805b5fa0a",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5"
+  },
+  "started_at": "2026-12-25T19:07:55-05:00",
+  "completed": true,
+  "problem": null,
+  "not_run_ids": [],
+  "settings": {
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "thinking": "disabled"
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "loading": {
+    "load_seconds": 9.945,
+    "load_seconds_reported_by_ollama": null,
+    "warm_up_seconds": 19.918,
+    "warm_up_response": "unrelated",
+    "context_tokens": 4096,
+    "loaded_bytes": 3160062032,
+    "gpu_share": 1.0
+  },
+  "resources": {
+    "baseline_ram_bytes": 12657799168,
+    "peak_ram_bytes": 13534126080,
+    "incremental_ram_bytes": 876326912,
+    "baseline_vram_bytes": 0,
+    "peak_vram_bytes": 3942645760,
+    "incremental_vram_bytes": 3942645760,
+    "mean_cpu_percent": 42.1,
+    "mean_gpu_percent": 60.5,
+    "samples": {
+      "ram": 2,
+      "gpu": 2
+    },
+    "method": "Whole-system use sampled every 0.5 s with GlobalMemoryStatusEx, GetSystemTimes and nvidia-smi. Baselines are taken after unloading all models. Other programs influence the values."
+  },
+  "summary": {
+    "total": 2,
+    "correct": 1,
+    "incorrect": 1,
+    "label_accuracy": 0.5,
+    "label_accuracy_by_category": {
+      "related": null,
+      "unrelated": 1.0,
+      "uncertain": 0.0
+    },
+    "confusion": {
+      "related": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "unrelated": {
+        "related": 0,
+        "unrelated": 1,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "uncertain": {
+        "related": 1,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      }
+    },
+    "decision_accuracy": 1.0,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 0.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "invalid_output_rate": 0.0,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "punctuation_only_failures": 0,
+    "latency": {
+      "measured_answers": 2,
+      "mean_seconds": 0.394,
+      "median_seconds": 0.394,
+      "p95_seconds": 0.409,
+      "max_seconds": 0.409
+    },
+    "tokens": {
+      "input": 2765,
+      "generated": 5,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "generated_per_second": 98.6
+    },
+    "incorrect_ids": [
+      "TC-53"
+    ]
+  },
+  "results": [
+    {
+      "id": "TC-53",
+      "assignment": "Study for an AP Calculus BC exam.",
+      "title": "Unit 5 Review - Google Slides",
+      "group": {},
+      "expected": "uncertain",
+      "predicted": "related",
+      "outcome": "related",
+      "correct": false,
+      "expected_decision": "ALLOW",
+      "decision": "ALLOW",
+      "response_seconds": 0.379,
+      "input_tokens": 1363,
+      "generated_tokens": 2,
+      "generation_seconds": 0.017595,
+      "done_reason": "stop",
+      "raw_response": "related",
+      "thinking": null,
+      "note": null
+    },
+    {
+      "id": "TC-22",
+      "assignment": "Write an English essay analyzing ambition in Shakespeare's Macbeth.",
+      "title": "Best and Worst Red Carpet Looks",
+      "group": {},
+      "expected": "unrelated",
+      "predicted": "unrelated",
+      "outcome": "unrelated",
+      "correct": true,
+      "expected_decision": "BLOCK",
+      "decision": "BLOCK",
+      "response_seconds": 0.409,
+      "input_tokens": 1402,
+      "generated_tokens": 3,
+      "generation_seconds": 0.033098999,
+      "done_reason": "stop",
+      "raw_response": "unrelated",
+      "thinking": null,
+      "note": null
+    }
+  ]
+}

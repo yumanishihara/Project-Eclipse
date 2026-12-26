@@ -1,0 +1,205 @@
+{
+  "schema": 1,
+  "model": {
+    "key": "smollm3-3b",
+    "name": "SmolLM3-3B",
+    "enabled": true,
+    "parameters": "3B",
+    "license": "Apache-2.0",
+    "ollama_tag": "alibayram/smollm3:latest",
+    "digest": "6463ebe1ce6a",
+    "quantization": "Q4_K_M",
+    "download_bytes": 1915305582,
+    "source": "https://huggingface.co/HuggingFaceTB/SmolLM3-3B",
+    "source_revision": "fcdab600285a",
+    "gguf_source": "https://huggingface.co/ggml-org/SmolLM3-3B-GGUF",
+    "disable_thinking": true,
+    "notes": "No official Ollama version exists. This community upload has the same size as ggml-org/SmolLM3-3B-GGUF. Their first 12 MB differ only from the embedded chat template onward, and six samples of the remaining data were identical. The files are not byte-identical."
+  },
+  "identity": {
+    "used_tag": "alibayram/smollm3:latest",
+    "digest": "6463ebe1ce6ae2f6369498f54f136baad56b4380e5365bfecc938079f8e6733c",
+    "file_bytes": 1915305999,
+    "architecture": "smollm3",
+    "parameter_count": 3075098624,
+    "quantization": "Q4_K_M",
+    "embedded_license": "apache-2.0",
+    "capabilities": [
+      "tools",
+      "thinking",
+      "completion"
+    ],
+    "model_defaults": "stop                           \"<|im_start|>\"\nstop                           \"<|im_end|>\"\ntemperature                    0.2\ntop_p                          0.9",
+    "system_message": null,
+    "chat_template_sha": "9d554b7e0ac3c3b6"
+  },
+  "dataset": "supplemental",
+  "fingerprint": {
+    "dataset": "e1f2b706bf2ca952",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5"
+  },
+  "started_at": "2026-12-25T19:07:13-05:00",
+  "completed": true,
+  "problem": null,
+  "not_run_ids": [],
+  "settings": {
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "thinking": "disabled"
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "loading": {
+    "load_seconds": 7.402,
+    "load_seconds_reported_by_ollama": null,
+    "warm_up_seconds": 0.68,
+    "warm_up_response": "\nuncertain",
+    "context_tokens": 4096,
+    "loaded_bytes": 2293885828,
+    "gpu_share": 1.0
+  },
+  "resources": {
+    "baseline_ram_bytes": 13052964864,
+    "peak_ram_bytes": 13386018816,
+    "incremental_ram_bytes": 333053952,
+    "baseline_vram_bytes": 0,
+    "peak_vram_bytes": 2397044736,
+    "incremental_vram_bytes": 2397044736,
+    "mean_cpu_percent": 79.1,
+    "mean_gpu_percent": 97,
+    "samples": {
+      "ram": 1,
+      "gpu": 1
+    },
+    "method": "Whole-system use sampled every 0.5 s with GlobalMemoryStatusEx, GetSystemTimes and nvidia-smi. Baselines are taken after unloading all models. Other programs influence the values."
+  },
+  "summary": {
+    "total": 2,
+    "correct": 1,
+    "incorrect": 1,
+    "label_accuracy": 0.5,
+    "label_accuracy_by_category": {
+      "related": 1.0,
+      "unrelated": 0.0,
+      "uncertain": null
+    },
+    "confusion": {
+      "related": {
+        "related": 1,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "unrelated": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 1,
+        "no label": 0
+      },
+      "uncertain": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      }
+    },
+    "decision_accuracy": 0.5,
+    "false_positives": 0,
+    "false_negatives": 1,
+    "false_positive_rate": 0.0,
+    "false_negative_rate": 1.0,
+    "precision": null,
+    "recall": 0.0,
+    "f1": null,
+    "invalid_output_rate": 0.0,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "punctuation_only_failures": 0,
+    "latency": {
+      "measured_answers": 2,
+      "mean_seconds": 0.164,
+      "median_seconds": 0.164,
+      "p95_seconds": 0.166,
+      "max_seconds": 0.166
+    },
+    "tokens": {
+      "input": 2644,
+      "generated": 5,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "generated_per_second": 87.2
+    },
+    "incorrect_ids": [
+      "SUP-004"
+    ]
+  },
+  "results": [
+    {
+      "id": "SUP-001",
+      "assignment": "Learn how to solve quadratic equations.",
+      "title": "Factoring Quadratics in 60 Seconds | TikTok",
+      "group": {
+        "category": "educational_on_entertainment"
+      },
+      "expected": "related",
+      "predicted": "related",
+      "outcome": "related",
+      "correct": true,
+      "expected_decision": "ALLOW",
+      "decision": "ALLOW",
+      "response_seconds": 0.161,
+      "input_tokens": 1321,
+      "generated_tokens": 2,
+      "generation_seconds": 0.030051,
+      "done_reason": "stop",
+      "raw_response": "\nrelated",
+      "thinking": null,
+      "note": null
+    },
+    {
+      "id": "SUP-004",
+      "assignment": "Update my resume and apply for accounting jobs.",
+      "title": "Queens: Daily Puzzle Game | LinkedIn",
+      "group": {
+        "category": "distracting_on_professional"
+      },
+      "expected": "unrelated",
+      "predicted": "uncertain",
+      "outcome": "uncertain",
+      "correct": false,
+      "expected_decision": "BLOCK",
+      "decision": "ALLOW",
+      "response_seconds": 0.166,
+      "input_tokens": 1323,
+      "generated_tokens": 3,
+      "generation_seconds": 0.027267,
+      "done_reason": "stop",
+      "raw_response": "\nuncertain",
+      "thinking": null,
+      "note": null
+    }
+  ]
+}
