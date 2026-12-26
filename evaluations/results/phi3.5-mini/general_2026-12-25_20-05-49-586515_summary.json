@@ -1,0 +1,339 @@
+{
+  "schema": 2,
+  "model": {
+    "key": "phi3.5-mini",
+    "name": "Phi-3.5 Mini Instruct",
+    "enabled": true,
+    "parameters": "3.8B",
+    "license": "MIT",
+    "ollama_tag": "phi3.5:3.8b-mini-instruct-q4_K_M",
+    "digest": "570961596984",
+    "quantization": "Q4_K_M",
+    "download_bytes": 2393233666,
+    "source": "https://huggingface.co/microsoft/Phi-3.5-mini-instruct",
+    "source_revision": "2fe192450127",
+    "gguf_source": "https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF",
+    "disable_thinking": false,
+    "conditional": false,
+    "architecture": "phi3",
+    "parameter_count": 3821079648,
+    "max_context": 131072,
+    "provenance": "Official Ollama library",
+    "license_status": "verified",
+    "license_evidence": "LICENSE and NOTICE.md files in the original repository; license text included in the Ollama model",
+    "notices": "Include the MIT license text, the Microsoft copyright notice and NOTICE.md",
+    "llama_cpp": "documented, not tested",
+    "llama_cpp_notes": "llama.cpp lists the phi3 architecture. GGUF: community conversion, same license stated.",
+    "notes": "Not the same model as rouge/phi-3.5-mini-4k-instruct."
+  },
+  "identity": {
+    "used_tag": "phi3.5:3.8b-mini-instruct-q4_K_M",
+    "digest": "57096159698481b47ea17995d1a71f28eea1e26fc801df39a841b29badb4aa63",
+    "file_bytes": 2393234077,
+    "weights_sha256": "3ef532675b6684b28e0a1a0dca8b3bf4132673bf2294b7d87b41b1d64bb03bca",
+    "architecture": "phi3",
+    "parameter_count": 3821079648,
+    "max_context": 131072,
+    "quantization": "Q4_K_M",
+    "embedded_license": "mit",
+    "capabilities": [
+      "completion"
+    ],
+    "model_defaults": "stop                           \"<|system|>\"\nstop                           \"<|user|>\"\nstop                           \"<|end|>\"\nstop                           \"<|assistant|>\"",
+    "system_message": null,
+    "chat_template_sha": "d8f54cd6a963870b"
+  },
+  "dataset": "general",
+  "fingerprint": {
+    "dataset": "77b8cc755bcd245a",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5",
+    "thinking_disabled": false,
+    "mode": "gpu-only"
+  },
+  "started_at": "2026-12-25T20:05:36-05:00",
+  "duration_seconds": 12.6,
+  "completed": true,
+  "problem": null,
+  "stopped_by": null,
+  "cases_finished": 60,
+  "cases_total": 60,
+  "not_run_ids": [],
+  "continued_from": null,
+  "memory_pauses": 0,
+  "settings": {
+    "mode": "gpu-only",
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "retries_after_timeout_or_error": 0,
+    "thinking": "not supported by the model"
+  },
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 1536,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "loading": {
+    "load_seconds": 6.848,
+    "load_seconds_reported_by_ollama": null,
+    "context_tokens": 4096,
+    "loaded_bytes_reported_by_ollama": 4021110701,
+    "gpu_share_reported_by_ollama": 1.0,
+    "allocation": {
+      "layers_on_gpu": 33,
+      "layers_total": 33,
+      "gpu_buffers_bytes": 4021110702,
+      "host_buffers_bytes": 91205140,
+      "image_part_kept_in_ram": false
+    },
+    "process_id": 60032,
+    "offload": {
+      "full": true,
+      "description": "33 of 33 layers on the GPU",
+      "dedicated_vram_confirmed": true,
+      "process_vram": 4116422656.0,
+      "process_shared_gpu": 176160768.0
+    },
+    "first_request_seconds": 1.073,
+    "first_response": "unrelated"
+  },
+  "resources": {
+    "method": "RAM, commit, VRAM, shared GPU memory, paging and CPU/GPU load are measured for the whole computer, so other programs influence them. 'extra' values are the peak minus the median of about 2 s before loading. 'process' values belong to Ollama's llama-server process only. Its RAM figure is the working set, which Windows can reduce under memory pressure; its private figure includes memory that was paged out and may include memory backing GPU allocations. Shared GPU memory is system RAM and is also counted as RAM. Spikes shorter than one sampling interval can be missed.",
+    "baseline": {
+      "pages_input": 1.9919763193855153,
+      "commit_limit": 46324695040,
+      "vram_free": 8294236160,
+      "shared_gpu": 540672.0,
+      "vram_used": 0,
+      "pages_output": 0.0,
+      "commit_available": 10461044736,
+      "ram_used": 13260263424,
+      "ram_available": 2999660544,
+      "gpu_percent": 0,
+      "ram_total": 16259923968,
+      "commit_used": 35863650304
+    },
+    "loading": {
+      "samples": 16,
+      "seconds": 7.6,
+      "peak_ram_used": 13774798848,
+      "peak_commit_used": 40384221184,
+      "peak_vram_used": 4116709376,
+      "peak_shared_gpu": 176701440.0,
+      "peak_process_ram": 529297408,
+      "peak_process_private": 4828708864,
+      "peak_process_vram": 4116422656.0,
+      "peak_process_shared_gpu": 176160768.0,
+      "peak_pages_input": 362739.54562469316,
+      "peak_pages_output": 130.90684926453162,
+      "peak_gpu_percent": 20,
+      "lowest_ram_available": 2485125120,
+      "lowest_commit_available": 5940473856,
+      "lowest_vram_free": 4178575360,
+      "extra_ram_used": 514535424,
+      "extra_commit_used": 4520570880,
+      "extra_vram_used": 4116709376,
+      "extra_shared_gpu": 176160768.0,
+      "mean_gpu_percent": 4.4,
+      "mean_cpu_percent": 20.2,
+      "mean_process_cpu_percent": 0.0
+    },
+    "first_request": {
+      "samples": 2,
+      "seconds": 0.5,
+      "peak_ram_used": 13670010880,
+      "peak_commit_used": 40423792640,
+      "peak_vram_used": 4120903680,
+      "peak_shared_gpu": 176701440.0,
+      "peak_process_ram": 571166720,
+      "peak_process_private": 4872826880,
+      "peak_process_vram": 4120616960.0,
+      "peak_process_shared_gpu": 176160768.0,
+      "peak_pages_input": 11623.424841435179,
+      "peak_pages_output": 0.0,
+      "peak_gpu_percent": 1,
+      "lowest_ram_available": 2589913088,
+      "lowest_commit_available": 5900902400,
+      "lowest_vram_free": 4174381056,
+      "extra_ram_used": 409747456,
+      "extra_commit_used": 4560142336,
+      "extra_vram_used": 4120903680,
+      "extra_shared_gpu": 176160768.0,
+      "mean_gpu_percent": 0.5,
+      "mean_cpu_percent": 51.4,
+      "mean_process_cpu_percent": 39.9
+    },
+    "inference": {
+      "samples": 25,
+      "seconds": 12.1,
+      "peak_ram_used": 13867307008,
+      "peak_commit_used": 40439373824,
+      "peak_vram_used": 4123000832,
+      "peak_shared_gpu": 176701440.0,
+      "peak_process_ram": 574545920,
+      "peak_process_private": 4874928128,
+      "peak_process_vram": 4122714112.0,
+      "peak_process_shared_gpu": 176160768.0,
+      "peak_pages_input": 4237.550077871214,
+      "peak_pages_output": 0.0,
+      "peak_gpu_percent": 100,
+      "lowest_ram_available": 2392616960,
+      "lowest_commit_available": 5885321216,
+      "lowest_vram_free": 4172283904,
+      "extra_ram_used": 607043584,
+      "extra_commit_used": 4575723520,
+      "extra_vram_used": 4123000832,
+      "extra_shared_gpu": 176160768.0,
+      "mean_gpu_percent": 67.1,
+      "mean_cpu_percent": 60.3,
+      "mean_process_cpu_percent": 40.3
+    }
+  },
+  "summary": {
+    "total": 60,
+    "correct": 51,
+    "incorrect": 9,
+    "label_accuracy": 0.85,
+    "valid_answers": 59,
+    "label_accuracy_valid_only": 0.864406779661017,
+    "decision_accuracy_valid_only": 0.9322033898305084,
+    "uncertain_rate": 0.23333333333333334,
+    "format_compliance": 0.9833333333333333,
+    "explanation_rate": 0.016666666666666666,
+    "label_accuracy_by_category": {
+      "related": 0.95,
+      "unrelated": 0.9,
+      "uncertain": 0.7
+    },
+    "confusion": {
+      "related": {
+        "related": 19,
+        "unrelated": 1,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "unrelated": {
+        "related": 2,
+        "unrelated": 18,
+        "uncertain": 0,
+        "no label": 0
+      },
+      "uncertain": {
+        "related": 4,
+        "unrelated": 1,
+        "uncertain": 14,
+        "no label": 1
+      }
+    },
+    "confusion_decisions": {
+      "ALLOW": {
+        "ALLOW": 37,
+        "BLOCK": 2,
+        "no decision": 1
+      },
+      "BLOCK": {
+        "ALLOW": 2,
+        "BLOCK": 18,
+        "no decision": 0
+      }
+    },
+    "decision_accuracy": 0.9166666666666666,
+    "false_positives": 2,
+    "false_negatives": 2,
+    "false_positive_rate": 0.05,
+    "false_negative_rate": 0.1,
+    "precision": 0.9,
+    "recall": 0.9,
+    "f1": 0.9,
+    "invalid_output_rate": 0.016666666666666666,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "lenient": {
+      "answers_recovered": 1,
+      "label_accuracy": 0.8666666666666667,
+      "valid_answers": 60,
+      "label_accuracy_valid_only": 0.8666666666666667,
+      "decision_accuracy_valid_only": 0.9333333333333333,
+      "confusion_decisions": {
+        "ALLOW": {
+          "ALLOW": 38,
+          "BLOCK": 2,
+          "no decision": 0
+        },
+        "BLOCK": {
+          "ALLOW": 2,
+          "BLOCK": 18,
+          "no decision": 0
+        }
+      },
+      "decision_accuracy": 0.9333333333333333,
+      "false_positives": 2,
+      "false_negatives": 2,
+      "false_positive_rate": 0.05,
+      "false_negative_rate": 0.1,
+      "precision": 0.9,
+      "recall": 0.9,
+      "f1": 0.9,
+      "mean_seconds": 0.202
+    },
+    "latency": {
+      "measured_answers": 59,
+      "mean_seconds": 0.179,
+      "median_seconds": 0.171,
+      "p95_seconds": 0.248,
+      "max_seconds": 0.367
+    },
+    "tokens": {
+      "input": 91526,
+      "largest_input": 1572,
+      "generated": 207,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "input_per_second": 15932.5,
+      "generated_per_second": 60.6
+    },
+    "incorrect_ids": [
+      "TC-52",
+      "TC-53",
+      "TC-34",
+      "TC-54",
+      "TC-56",
+      "TC-55",
+      "TC-59",
+      "TC-48",
+      "TC-42"
+    ]
+  }
+}

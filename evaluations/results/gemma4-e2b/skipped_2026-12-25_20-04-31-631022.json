@@ -1,0 +1,52 @@
+{
+  "model": {
+    "key": "gemma4-e2b",
+    "name": "Gemma 4 E2B",
+    "enabled": true,
+    "parameters": "2.3B effective, 5.1B total",
+    "license": "Apache-2.0",
+    "ollama_tag": "gemma4:e2b-it-q4_K_M",
+    "digest": "b37049369adf",
+    "quantization": "Q4_K_M",
+    "download_bytes": 4587156264,
+    "source": "https://huggingface.co/google/gemma-4-E2B-it",
+    "source_revision": "4adf15748de9",
+    "gguf_source": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF",
+    "disable_thinking": true,
+    "conditional": false,
+    "architecture": "gemma4",
+    "parameter_count": 4647450147,
+    "max_context": 131072,
+    "provenance": "Official Ollama library",
+    "license_status": "verified",
+    "license_evidence": "license stated in the model card in the original repository; license text included in the Ollama model",
+    "notices": "Include the Apache 2.0 license text, keep existing notices and state changes such as quantization",
+    "llama_cpp": "documented, not tested",
+    "llama_cpp_notes": "llama.cpp lists the gemma4 architecture. GGUF: community conversion, same license stated. The vision part is a separate file in llama.cpp and is not needed.",
+    "notes": "All layers run on the GPU, but about 2.2 GiB of embedding tables always stay in RAM, and loading needs more. The build includes a small draft model that can speed up generation, and unused vision and audio parts.",
+    "expected_ram_mib": 3072
+  },
+  "kind": "skipped",
+  "reason": "not enough RAM: about 3072 MiB needed plus 768 MiB kept free, 2694 MiB available",
+  "mode": "gpu-only",
+  "datasets": [
+    "general",
+    "supplemental",
+    "political"
+  ],
+  "measurements": null,
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 1536,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "time": "2026-12-25T20:04:31-05:00"
+}

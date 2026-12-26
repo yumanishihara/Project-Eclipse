@@ -1,0 +1,89 @@
+{
+  "mode": "gpu-only",
+  "status": {
+    "qwen3-4b-instruct": "already finished",
+    "qwen3.5-4b": "already finished",
+    "granite-4.1-3b": "already finished",
+    "ministral-3-3b": "already finished",
+    "qwen3.5-2b": "already finished",
+    "qwen3.5-2b-q8": "already finished",
+    "gemma4-e2b": "skipped (resources): not enough RAM: about 3072 MiB needed plus 768 MiB kept free, 2437 MiB available",
+    "smollm3-3b": "already finished",
+    "phi3.5-mini": "already finished",
+    "granite-4.1-8b": "already finished",
+    "qwen3.5-9b": "skipped (resources): stopped after 25 of 94 political cases, low memory: only 853 MiB of RAM plus page file left"
+  },
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 1536,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "timeout_seconds": 120,
+  "measurements": {
+    "qwen3.5-9b": {
+      "release": {
+        "released": true,
+        "remaining_vram_bytes": 0
+      },
+      "baseline": {
+        "ram_total": 16259923968,
+        "pages_input": 87.89204981252625,
+        "ram_used": 13841936384,
+        "ram_available": 2417987584,
+        "vram_used": 0,
+        "commit_available": 10308354048,
+        "vram_free": 8294236160,
+        "commit_limit": 46324695040,
+        "gpu_percent": 0,
+        "shared_gpu": 540672.0,
+        "pages_output": 21.869648149171677,
+        "commit_used": 36016340992
+      },
+      "loading": {
+        "samples": 28,
+        "seconds": 13.6,
+        "peak_ram_used": 15411605504,
+        "peak_commit_used": 44113117184,
+        "peak_vram_used": 5435817984,
+        "peak_shared_gpu": 703086592.0,
+        "peak_process_ram": 2083844096,
+        "peak_process_private": 8395943936,
+        "peak_process_vram": 5436575744.0,
+        "peak_process_shared_gpu": 702545920.0,
+        "peak_pages_input": 406428.9342938235,
+        "peak_pages_output": 5969.256255567157,
+        "peak_gpu_percent": 22,
+        "lowest_ram_available": 848318464,
+        "lowest_commit_available": 2211577856,
+        "lowest_vram_free": 2859466752,
+        "extra_ram_used": 1569669120,
+        "extra_commit_used": 8096776192,
+        "extra_vram_used": 5435817984,
+        "extra_shared_gpu": 702545920.0,
+        "mean_gpu_percent": 7.0,
+        "mean_cpu_percent": 20.8,
+        "mean_process_cpu_percent": 0.0
+      }
+    }
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  }
+}

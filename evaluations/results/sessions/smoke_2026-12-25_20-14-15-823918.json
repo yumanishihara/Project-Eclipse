@@ -1,0 +1,171 @@
+{
+  "mode": "gpu-only",
+  "status": {
+    "qwen3-4b-instruct": "finished",
+    "qwen3.5-2b": "finished",
+    "qwen3.5-2b-q8": "finished"
+  },
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 1536,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "timeout_seconds": 120,
+  "measurements": {
+    "qwen3-4b-instruct": {
+      "release": {
+        "released": true,
+        "remaining_vram_bytes": 0
+      },
+      "baseline": {
+        "gpu_percent": 0,
+        "commit_available": 9465708544,
+        "shared_gpu": 540672.0,
+        "vram_used": 0,
+        "commit_used": 36858986496,
+        "ram_used": 13621833728,
+        "ram_available": 2638090240,
+        "ram_total": 16259923968,
+        "vram_free": 8294236160,
+        "pages_input": 260.94568296997306,
+        "pages_output": 0.0,
+        "commit_limit": 46324695040
+      },
+      "loading": {
+        "samples": 18,
+        "seconds": 8.6,
+        "peak_ram_used": 14411075584,
+        "peak_commit_used": 40972554240,
+        "peak_vram_used": 3269459968,
+        "peak_shared_gpu": 434651136.0,
+        "peak_process_ram": 833433600,
+        "peak_process_private": 4320059392,
+        "peak_process_vram": 3269672960.0,
+        "peak_process_shared_gpu": 434110464.0,
+        "peak_pages_input": 332613.31913486705,
+        "peak_pages_output": 0.0,
+        "peak_gpu_percent": 53,
+        "lowest_ram_available": 1848848384,
+        "lowest_commit_available": 5352140800,
+        "lowest_vram_free": 5025824768,
+        "extra_ram_used": 789241856,
+        "extra_commit_used": 4113567744,
+        "extra_vram_used": 3269459968,
+        "extra_shared_gpu": 434110464.0,
+        "mean_gpu_percent": 6.7,
+        "mean_cpu_percent": 20.1,
+        "mean_process_cpu_percent": 0.0
+      }
+    },
+    "qwen3.5-2b": {
+      "release": {
+        "released": true,
+        "remaining_vram_bytes": 0
+      },
+      "baseline": {
+        "gpu_percent": 0,
+        "commit_available": 9749622784,
+        "shared_gpu": 540672.0,
+        "vram_used": 0,
+        "commit_used": 36575072256,
+        "ram_used": 13418397696,
+        "ram_available": 2841526272,
+        "ram_total": 16259923968,
+        "vram_free": 8294236160,
+        "pages_input": 137.26233027512862,
+        "pages_output": 0.0,
+        "commit_limit": 46324695040
+      },
+      "loading": {
+        "samples": 19,
+        "seconds": 9.1,
+        "peak_ram_used": 14334836736,
+        "peak_commit_used": 40247103488,
+        "peak_vram_used": 2415919104,
+        "peak_shared_gpu": 526925824.0,
+        "peak_process_ram": 978837504,
+        "peak_process_private": 3970887680,
+        "peak_process_vram": 2416304128.0,
+        "peak_process_shared_gpu": 526385152.0,
+        "peak_pages_input": 363603.4104073533,
+        "peak_pages_output": 490.86621192979777,
+        "peak_gpu_percent": 23,
+        "lowest_ram_available": 1925087232,
+        "lowest_commit_available": 6077591552,
+        "lowest_vram_free": 5879365632,
+        "extra_ram_used": 916439040,
+        "extra_commit_used": 3672031232,
+        "extra_vram_used": 2415919104,
+        "extra_shared_gpu": 526385152.0,
+        "mean_gpu_percent": 5.1,
+        "mean_cpu_percent": 15.0,
+        "mean_process_cpu_percent": 0.0
+      }
+    },
+    "qwen3.5-2b-q8": {
+      "release": {
+        "released": true,
+        "remaining_vram_bytes": 0
+      },
+      "baseline": {
+        "gpu_percent": 0.0,
+        "commit_available": 9923403776,
+        "shared_gpu": 540672.0,
+        "vram_used": 0,
+        "commit_used": 36401291264,
+        "ram_used": 13519187968,
+        "ram_available": 2740736000,
+        "ram_total": 16259923968,
+        "vram_free": 8294236160,
+        "pages_input": 324.46349179791474,
+        "pages_output": 0.0,
+        "commit_limit": 46324695040
+      },
+      "loading": {
+        "samples": 22,
+        "seconds": 10.6,
+        "peak_ram_used": 14472769536,
+        "peak_commit_used": 40934887424,
+        "peak_vram_used": 3154116608,
+        "peak_shared_gpu": 650657792.0,
+        "peak_process_ram": 1103196160,
+        "peak_process_private": 4792061952,
+        "peak_process_vram": 3154751488.0,
+        "peak_process_shared_gpu": 650117120.0,
+        "peak_pages_input": 379042.6222794464,
+        "peak_pages_output": 6524.65417591412,
+        "peak_gpu_percent": 23,
+        "lowest_ram_available": 1787154432,
+        "lowest_commit_available": 5389807616,
+        "lowest_vram_free": 5141168128,
+        "extra_ram_used": 953581568,
+        "extra_commit_used": 4533596160,
+        "extra_vram_used": 3154116608,
+        "extra_shared_gpu": 650117120.0,
+        "mean_gpu_percent": 5.1,
+        "mean_cpu_percent": 18.6,
+        "mean_process_cpu_percent": 0.0
+      }
+    }
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  }
+}

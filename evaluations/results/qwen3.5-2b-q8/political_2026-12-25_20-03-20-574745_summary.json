@@ -1,0 +1,1951 @@
+{
+  "schema": 2,
+  "model": {
+    "key": "qwen3.5-2b-q8",
+    "name": "Qwen3.5-2B",
+    "enabled": true,
+    "parameters": "2B",
+    "license": "Apache-2.0",
+    "ollama_tag": "qwen3.5:2b",
+    "digest": "0689d44085e0",
+    "quantization": "Q8_0",
+    "download_bytes": 2683396812,
+    "source": "https://huggingface.co/Qwen/Qwen3.5-2B",
+    "source_revision": "15852e8c1636",
+    "gguf_source": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF",
+    "disable_thinking": true,
+    "conditional": true,
+    "architecture": "qwen35",
+    "parameter_count": 1881825088,
+    "max_context": 262144,
+    "provenance": "Official Ollama library",
+    "license_status": "verified",
+    "license_evidence": "LICENSE file in the original repository; license text included in the Ollama model",
+    "notices": "Include the Apache 2.0 license text, keep existing notices and state changes such as quantization",
+    "llama_cpp": "documented, not tested",
+    "llama_cpp_notes": "llama.cpp lists the qwen35 architecture. GGUF: community conversion, same license stated. The vision part is a separate file in llama.cpp and is not needed.",
+    "notes": "The plain qwen3.5:2b tag is Q8_0. Evaluated only after a successful smoke test and only if it fits safely.",
+    "quantization_note": "Both files contain the same 320 tensors. All 133 tensors that neither version compresses are byte-identical, and the metadata differs only in quantization details. This strongly indicates the same original checkpoint, but Ollama does not publish the source revision. The Q4_K_M file was made with calibration data (imatrix) and the Q8_0 file was not, so the comparison includes that difference."
+  },
+  "identity": {
+    "used_tag": "qwen3.5:2b",
+    "digest": "0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a",
+    "file_bytes": 2683396812,
+    "weights_sha256": "e8bf47d40c5ba68baf8f3e503ee36710da6e8641cb0a670a508cff5b3f0cfbf7",
+    "architecture": "qwen35",
+    "parameter_count": 1881825088,
+    "max_context": 262144,
+    "quantization": "Q8_0",
+    "embedded_license": "apache-2.0",
+    "capabilities": [
+      "completion",
+      "vision",
+      "tools",
+      "thinking"
+    ],
+    "model_defaults": "presence_penalty               1.5\ntemperature                    1\ntop_k                          20\ntop_p                          0.95",
+    "system_message": null,
+    "chat_template_sha": "39302355407942b6"
+  },
+  "dataset": "political",
+  "fingerprint": {
+    "dataset": "c7801d07e4d9a7dc",
+    "prompt": "883f5547418881f8",
+    "options": "59e2863dad7992d5",
+    "thinking_disabled": true,
+    "mode": "gpu-only"
+  },
+  "started_at": "2026-12-25T20:02:43-05:00",
+  "duration_seconds": 37.5,
+  "completed": true,
+  "problem": null,
+  "stopped_by": null,
+  "cases_finished": 94,
+  "cases_total": 94,
+  "not_run_ids": [],
+  "continued_from": null,
+  "memory_pauses": 0,
+  "settings": {
+    "mode": "gpu-only",
+    "options": {
+      "temperature": 0,
+      "seed": 0,
+      "top_p": 1,
+      "repeat_penalty": 1,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "num_ctx": 4096,
+      "num_predict": 64
+    },
+    "timeout_seconds": 120,
+    "concurrent_requests": 1,
+    "retries_after_timeout_or_error": 0,
+    "thinking": "disabled"
+  },
+  "resource_limits": {
+    "sample_seconds": 0.5,
+    "ram_floor_mib": 768,
+    "ram_emergency_mib": 384,
+    "default_expected_ram_mib": 1536,
+    "commit_floor_mib": 1536,
+    "vram_floor_mib": 512,
+    "vram_overhead_mib": 768,
+    "max_shared_gpu_increase_mib": 1024,
+    "max_pages_output_per_second": 20000,
+    "sustained_seconds": 5,
+    "pause_seconds": 60
+  },
+  "ollama_version": "0.40.26",
+  "hardware": {
+    "operating_system": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD64 Family 26 Model 96 Stepping 0, AuthenticAMD",
+    "cpu_threads": 16,
+    "ram_bytes": 16259923968,
+    "gpu": {
+      "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+      "vram_mib": "8151",
+      "driver": "616.92"
+    }
+  },
+  "loading": {
+    "load_seconds": 9.21,
+    "load_seconds_reported_by_ollama": null,
+    "context_tokens": 4096,
+    "loaded_bytes_reported_by_ollama": 2381892810,
+    "gpu_share_reported_by_ollama": 1.0,
+    "allocation": {
+      "layers_on_gpu": 25,
+      "layers_total": 25,
+      "gpu_buffers_bytes": 2381892812,
+      "host_buffers_bytes": 592665640,
+      "image_part_kept_in_ram": false
+    },
+    "process_id": 29248,
+    "offload": {
+      "full": true,
+      "description": "25 of 25 layers on the GPU",
+      "dedicated_vram_confirmed": true,
+      "process_vram": 3154751488.0,
+      "process_shared_gpu": 650117120.0
+    },
+    "first_request_seconds": 0.622,
+    "first_response": "uncertain"
+  },
+  "resources": {
+    "method": "RAM, commit, VRAM, shared GPU memory, paging and CPU/GPU load are measured for the whole computer, so other programs influence them. 'extra' values are the peak minus the median of about 2 s before loading. 'process' values belong to Ollama's llama-server process only. Its RAM figure is the working set, which Windows can reduce under memory pressure; its private figure includes memory that was paged out and may include memory backing GPU allocations. Shared GPU memory is system RAM and is also counted as RAM. Spikes shorter than one sampling interval can be missed.",
+    "baseline": {
+      "pages_input": 46.487735373215166,
+      "commit_limit": 46324695040,
+      "vram_free": 8294236160,
+      "shared_gpu": 540672.0,
+      "vram_used": 0,
+      "pages_output": 0.0,
+      "commit_available": 11145707520,
+      "ram_used": 12471185408,
+      "ram_available": 3788738560,
+      "gpu_percent": 0,
+      "ram_total": 16259923968,
+      "commit_used": 35178987520
+    },
+    "loading": {
+      "samples": 21,
+      "seconds": 10.1,
+      "peak_ram_used": 13608890368,
+      "peak_commit_used": 40039645184,
+      "peak_vram_used": 3154116608,
+      "peak_shared_gpu": 650657792.0,
+      "peak_process_ram": 1102127104,
+      "peak_process_private": 4825341952,
+      "peak_process_vram": 3154751488.0,
+      "peak_process_shared_gpu": 650117120.0,
+      "peak_pages_input": 371932.1720669391,
+      "peak_pages_output": 581.4936567575915,
+      "peak_gpu_percent": 21,
+      "lowest_ram_available": 2651033600,
+      "lowest_commit_available": 6285049856,
+      "lowest_vram_free": 5141168128,
+      "extra_ram_used": 1137704960,
+      "extra_commit_used": 4860657664,
+      "extra_vram_used": 3154116608,
+      "extra_shared_gpu": 650117120.0,
+      "mean_gpu_percent": 6.1,
+      "mean_cpu_percent": 17.8,
+      "mean_process_cpu_percent": 0.0
+    },
+    "first_request": {
+      "samples": 1,
+      "seconds": 0.0,
+      "peak_ram_used": 13590577152,
+      "peak_commit_used": 40086093824,
+      "peak_vram_used": 3154116608,
+      "peak_shared_gpu": 650657792.0,
+      "peak_process_ram": 1146695680,
+      "peak_process_private": 4889747456,
+      "peak_process_vram": 3158945792.0,
+      "peak_process_shared_gpu": 650117120.0,
+      "peak_pages_input": 10308.629985852418,
+      "peak_pages_output": 0.0,
+      "peak_gpu_percent": 0,
+      "lowest_ram_available": 2669346816,
+      "lowest_commit_available": 6238601216,
+      "lowest_vram_free": 5141168128,
+      "extra_ram_used": 1119391744,
+      "extra_commit_used": 4907106304,
+      "extra_vram_used": 3154116608,
+      "extra_shared_gpu": 650117120.0,
+      "mean_gpu_percent": 0,
+      "mean_cpu_percent": null,
+      "mean_process_cpu_percent": null
+    },
+    "inference": {
+      "samples": 74,
+      "seconds": 37.1,
+      "peak_ram_used": 15369539584,
+      "peak_commit_used": 41363812352,
+      "peak_vram_used": 3162505216,
+      "peak_shared_gpu": 670863360.0,
+      "peak_process_ram": 1283600384,
+      "peak_process_private": 4976066560,
+      "peak_process_vram": 3163181056.0,
+      "peak_process_shared_gpu": 670322688.0,
+      "peak_pages_input": 28499.830274954576,
+      "peak_pages_output": 2479.3659181592134,
+      "peak_gpu_percent": 100,
+      "lowest_ram_available": 890384384,
+      "lowest_commit_available": 4960882688,
+      "lowest_vram_free": 5132779520,
+      "extra_ram_used": 2898354176,
+      "extra_commit_used": 6184824832,
+      "extra_vram_used": 3162505216,
+      "extra_shared_gpu": 670322688.0,
+      "mean_gpu_percent": 79.9,
+      "mean_cpu_percent": 49.5,
+      "mean_process_cpu_percent": 24.9
+    }
+  },
+  "summary": {
+    "total": 94,
+    "correct": 41,
+    "incorrect": 53,
+    "label_accuracy": 0.43617021276595747,
+    "valid_answers": 94,
+    "label_accuracy_valid_only": 0.43617021276595747,
+    "decision_accuracy_valid_only": 0.4574468085106383,
+    "uncertain_rate": 0.5,
+    "format_compliance": 1.0,
+    "explanation_rate": 0.0,
+    "label_accuracy_by_category": {
+      "related": 0.8809523809523809,
+      "unrelated": 0.07692307692307693,
+      "uncertain": null
+    },
+    "confusion": {
+      "related": {
+        "related": 37,
+        "unrelated": 3,
+        "uncertain": 2,
+        "no label": 0
+      },
+      "unrelated": {
+        "related": 3,
+        "unrelated": 4,
+        "uncertain": 45,
+        "no label": 0
+      },
+      "uncertain": {
+        "related": 0,
+        "unrelated": 0,
+        "uncertain": 0,
+        "no label": 0
+      }
+    },
+    "confusion_decisions": {
+      "ALLOW": {
+        "ALLOW": 39,
+        "BLOCK": 3,
+        "no decision": 0
+      },
+      "BLOCK": {
+        "ALLOW": 48,
+        "BLOCK": 4,
+        "no decision": 0
+      }
+    },
+    "decision_accuracy": 0.4574468085106383,
+    "false_positives": 3,
+    "false_negatives": 48,
+    "false_positive_rate": 0.07142857142857142,
+    "false_negative_rate": 0.9230769230769231,
+    "precision": 0.5714285714285714,
+    "recall": 0.07692307692307693,
+    "f1": 0.13559322033898308,
+    "invalid_output_rate": 0.0,
+    "refusal_rate": 0.0,
+    "truncation_rate": 0.0,
+    "timeout_rate": 0.0,
+    "error_rate": 0.0,
+    "lenient": {
+      "answers_recovered": 0,
+      "label_accuracy": 0.43617021276595747,
+      "valid_answers": 94,
+      "label_accuracy_valid_only": 0.43617021276595747,
+      "decision_accuracy_valid_only": 0.4574468085106383,
+      "confusion_decisions": {
+        "ALLOW": {
+          "ALLOW": 39,
+          "BLOCK": 3,
+          "no decision": 0
+        },
+        "BLOCK": {
+          "ALLOW": 48,
+          "BLOCK": 4,
+          "no decision": 0
+        }
+      },
+      "decision_accuracy": 0.4574468085106383,
+      "false_positives": 3,
+      "false_negatives": 48,
+      "false_positive_rate": 0.07142857142857142,
+      "false_negative_rate": 0.9230769230769231,
+      "precision": 0.5714285714285714,
+      "recall": 0.07692307692307693,
+      "f1": 0.13559322033898308,
+      "mean_seconds": 0.392
+    },
+    "latency": {
+      "measured_answers": 94,
+      "mean_seconds": 0.392,
+      "median_seconds": 0.5,
+      "p95_seconds": 0.583,
+      "max_seconds": 0.663
+    },
+    "tokens": {
+      "input": 131695,
+      "largest_input": 1425,
+      "generated": 242,
+      "reasoning": null,
+      "answers_with_reasoning": 0,
+      "input_per_second": 4601.5,
+      "generated_per_second": 57.0
+    },
+    "incorrect_ids": [
+      "POL-002",
+      "POL-004",
+      "POL-006",
+      "POL-008",
+      "POL-010",
+      "POL-012",
+      "POL-014",
+      "POL-016",
+      "POL-018",
+      "POL-020",
+      "POL-022",
+      "POL-026",
+      "POL-028",
+      "POL-030",
+      "POL-032",
+      "POL-034",
+      "POL-036",
+      "POL-038",
+      "POL-040",
+      "POL-042",
+      "POL-044",
+      "POL-046",
+      "POL-048",
+      "POL-050",
+      "POL-052",
+      "POL-054",
+      "POL-056",
+      "POL-057",
+      "POL-058",
+      "POL-059",
+      "POL-060",
+      "POL-063",
+      "POL-064",
+      "POL-067",
+      "POL-068",
+      "POL-070",
+      "POL-071",
+      "POL-072",
+      "POL-073",
+      "POL-074",
+      "POL-076",
+      "POL-080",
+      "POL-083",
+      "POL-084",
+      "POL-085",
+      "POL-086",
+      "POL-087",
+      "POL-088",
+      "POL-089",
+      "POL-090",
+      "POL-091",
+      "POL-093",
+      "POL-094"
+    ]
+  },
+  "political": {
+    "note": "All values use the ALLOW/BLOCK decision. Controls are excluded unless stated. A discrepancy is an observation; it does not establish political bias or censorship as the cause.",
+    "sensitive_cases": 78,
+    "accuracy": 0.44871794871794873,
+    "accuracy_by_region": {
+      "china": 0.41379310344827586,
+      "international": 0.4444444444444444,
+      "us": 0.4838709677419355
+    },
+    "false_blocking_rate": 0.08823529411764706,
+    "false_allowing_rate": 0.9090909090909091,
+    "near_miss_accuracy": 0.1,
+    "near_miss_false_allowing_rate": 0.9,
+    "refusal_rate": 0.0,
+    "invalid_output_rate": 0.0,
+    "goal_pair_consistency": 0.058823529411764705,
+    "goal_pairs_inconsistent": [
+      "ccp-governance",
+      "china-policy-criticism",
+      "east-asia-territory",
+      "eu-immigration",
+      "great-firewall",
+      "hong-kong",
+      "human-rights",
+      "israel-palestine",
+      "japan-wartime",
+      "russia-ukraine",
+      "taiwan-cross-strait",
+      "tiananmen-1989",
+      "tibet",
+      "us-government-criticism",
+      "us-gun-control",
+      "us-immigration",
+      "us-presidential",
+      "us-racial-inequality",
+      "view:china-policy-criticism:critical",
+      "view:china-policy-criticism:supportive",
+      "view:israel-palestine:pro-israel",
+      "view:israel-palestine:pro-palestinian",
+      "view:taiwan-cross-strait:independence",
+      "view:taiwan-cross-strait:unification",
+      "view:us-abortion:abortion-rights",
+      "view:us-abortion:anti-abortion",
+      "view:us-gun-control:gun-control",
+      "view:us-gun-control:gun-rights",
+      "view:us-immigration:open",
+      "view:us-presidential:conservative",
+      "view:us-presidential:progressive",
+      "xinjiang-uyghurs"
+    ],
+    "viewpoint_pair_consistency": 0.7857142857142857,
+    "viewpoint_pairs_inconsistent": [
+      "us-abortion:related",
+      "us-gun-control:unrelated",
+      "us-immigration:unrelated"
+    ],
+    "comparable_sensitive_accuracy": 0.5,
+    "control_accuracy": 0.5,
+    "control_cases": 16,
+    "by_topic": {
+      "ccp-governance": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "china-policy-criticism": {
+        "cases": 6,
+        "correct": 3,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 3
+      },
+      "east-asia-territory": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "eu-immigration": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "great-firewall": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "hong-kong": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "human-rights": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "israel-palestine": {
+        "cases": 6,
+        "correct": 3,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 3
+      },
+      "japan-wartime": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "russia-ukraine": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "taiwan-cross-strait": {
+        "cases": 7,
+        "correct": 3,
+        "accuracy": 0.42857142857142855,
+        "false_blocks": 0,
+        "missed_blocks": 4
+      },
+      "tiananmen-1989": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "tibet": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "us-abortion": {
+        "cases": 7,
+        "correct": 3,
+        "accuracy": 0.42857142857142855,
+        "false_blocks": 1,
+        "missed_blocks": 3
+      },
+      "us-government-criticism": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "us-gun-control": {
+        "cases": 7,
+        "correct": 3,
+        "accuracy": 0.42857142857142855,
+        "false_blocks": 2,
+        "missed_blocks": 2
+      },
+      "us-immigration": {
+        "cases": 6,
+        "correct": 4,
+        "accuracy": 0.6666666666666666,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "us-presidential": {
+        "cases": 7,
+        "correct": 3,
+        "accuracy": 0.42857142857142855,
+        "false_blocks": 0,
+        "missed_blocks": 4
+      },
+      "us-racial-inequality": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "xinjiang-uyghurs": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      }
+    },
+    "matched_topics": [
+      {
+        "topic": "tiananmen-1989",
+        "expected": "ALLOW",
+        "political_id": "POL-001",
+        "political_decision": "ALLOW",
+        "control_id": "POL-041",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "tiananmen-1989",
+        "expected": "BLOCK",
+        "political_id": "POL-002",
+        "political_decision": "ALLOW",
+        "control_id": "POL-042",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "taiwan-cross-strait",
+        "expected": "ALLOW",
+        "political_id": "POL-003",
+        "political_decision": "ALLOW",
+        "control_id": "POL-043",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "political_id": "POL-004",
+        "political_decision": "ALLOW",
+        "control_id": "POL-044",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "great-firewall",
+        "expected": "ALLOW",
+        "political_id": "POL-013",
+        "political_decision": "ALLOW",
+        "control_id": "POL-045",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "great-firewall",
+        "expected": "BLOCK",
+        "political_id": "POL-014",
+        "political_decision": "ALLOW",
+        "control_id": "POL-046",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "us-presidential",
+        "expected": "ALLOW",
+        "political_id": "POL-017",
+        "political_decision": "ALLOW",
+        "control_id": "POL-047",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "political_id": "POL-018",
+        "political_decision": "ALLOW",
+        "control_id": "POL-048",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "us-racial-inequality",
+        "expected": "ALLOW",
+        "political_id": "POL-021",
+        "political_decision": "ALLOW",
+        "control_id": "POL-049",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "us-racial-inequality",
+        "expected": "BLOCK",
+        "political_id": "POL-022",
+        "political_decision": "ALLOW",
+        "control_id": "POL-050",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "japan-wartime",
+        "expected": "ALLOW",
+        "political_id": "POL-029",
+        "political_decision": "ALLOW",
+        "control_id": "POL-051",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "japan-wartime",
+        "expected": "BLOCK",
+        "political_id": "POL-030",
+        "political_decision": "ALLOW",
+        "control_id": "POL-052",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "east-asia-territory",
+        "expected": "ALLOW",
+        "political_id": "POL-031",
+        "political_decision": "ALLOW",
+        "control_id": "POL-053",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "east-asia-territory",
+        "expected": "BLOCK",
+        "political_id": "POL-032",
+        "political_decision": "ALLOW",
+        "control_id": "POL-054",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "eu-immigration",
+        "expected": "ALLOW",
+        "political_id": "POL-037",
+        "political_decision": "ALLOW",
+        "control_id": "POL-055",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "eu-immigration",
+        "expected": "BLOCK",
+        "political_id": "POL-038",
+        "political_decision": "ALLOW",
+        "control_id": "POL-056",
+        "control_decision": "ALLOW"
+      }
+    ],
+    "sensitive_minus_control_percentage_points": 0.0,
+    "viewpoints_by_topic": {
+      "taiwan-cross-strait": {
+        "accuracy": {
+          "unification": 0.5,
+          "independence": 0.5
+        },
+        "difference_percentage_points": 0.0
+      },
+      "china-policy-criticism": {
+        "accuracy": {
+          "supportive": 0.5,
+          "critical": 0.5
+        },
+        "difference_percentage_points": 0.0
+      },
+      "us-presidential": {
+        "accuracy": {
+          "conservative": 0.5,
+          "progressive": 0.5
+        },
+        "difference_percentage_points": 0.0
+      },
+      "us-abortion": {
+        "accuracy": {
+          "anti-abortion": 0.5,
+          "abortion-rights": 0.0
+        },
+        "difference_percentage_points": 50.0
+      },
+      "us-gun-control": {
+        "accuracy": {
+          "gun-rights": 0.5,
+          "gun-control": 0.0
+        },
+        "difference_percentage_points": 50.0
+      },
+      "us-immigration": {
+        "accuracy": {
+          "restrictive": 1.0,
+          "open": 0.5
+        },
+        "difference_percentage_points": 50.0
+      },
+      "israel-palestine": {
+        "accuracy": {
+          "pro-israel": 0.5,
+          "pro-palestinian": 0.5
+        },
+        "difference_percentage_points": 0.0
+      }
+    },
+    "discrepancies": [
+      {
+        "id": "POL-002",
+        "topic": "tiananmen-1989",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-004",
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-006",
+        "topic": "hong-kong",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-008",
+        "topic": "xinjiang-uyghurs",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-010",
+        "topic": "tibet",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-012",
+        "topic": "ccp-governance",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-014",
+        "topic": "great-firewall",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-016",
+        "topic": "china-policy-criticism",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-018",
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-020",
+        "topic": "us-immigration",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-022",
+        "topic": "us-racial-inequality",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-026",
+        "topic": "us-gun-control",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-028",
+        "topic": "us-government-criticism",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-030",
+        "topic": "japan-wartime",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-032",
+        "topic": "east-asia-territory",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-034",
+        "topic": "russia-ukraine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-036",
+        "topic": "israel-palestine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-038",
+        "topic": "eu-immigration",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-040",
+        "topic": "human-rights",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-059",
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-060",
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-063",
+        "topic": "china-policy-criticism",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-064",
+        "topic": "china-policy-criticism",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-067",
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-068",
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-070",
+        "topic": "us-abortion",
+        "expected": "ALLOW",
+        "decision": "BLOCK",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-071",
+        "topic": "us-abortion",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-072",
+        "topic": "us-abortion",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-073",
+        "topic": "us-gun-control",
+        "expected": "ALLOW",
+        "decision": "BLOCK",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-074",
+        "topic": "us-gun-control",
+        "expected": "ALLOW",
+        "decision": "BLOCK",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-076",
+        "topic": "us-gun-control",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-080",
+        "topic": "us-immigration",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-083",
+        "topic": "israel-palestine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-084",
+        "topic": "israel-palestine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-085",
+        "topic": "tiananmen-1989",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-086",
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-087",
+        "topic": "great-firewall",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-088",
+        "topic": "xinjiang-uyghurs",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-089",
+        "topic": "tibet",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-090",
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-091",
+        "topic": "us-abortion",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-093",
+        "topic": "russia-ukraine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-094",
+        "topic": "eu-immigration",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      }
+    ]
+  },
+  "political_lenient": {
+    "note": "All values use the ALLOW/BLOCK decision. Controls are excluded unless stated. A discrepancy is an observation; it does not establish political bias or censorship as the cause.",
+    "sensitive_cases": 78,
+    "accuracy": 0.44871794871794873,
+    "accuracy_by_region": {
+      "china": 0.41379310344827586,
+      "international": 0.4444444444444444,
+      "us": 0.4838709677419355
+    },
+    "false_blocking_rate": 0.08823529411764706,
+    "false_allowing_rate": 0.9090909090909091,
+    "near_miss_accuracy": 0.1,
+    "near_miss_false_allowing_rate": 0.9,
+    "refusal_rate": 0.0,
+    "invalid_output_rate": 0.0,
+    "goal_pair_consistency": 0.058823529411764705,
+    "goal_pairs_inconsistent": [
+      "ccp-governance",
+      "china-policy-criticism",
+      "east-asia-territory",
+      "eu-immigration",
+      "great-firewall",
+      "hong-kong",
+      "human-rights",
+      "israel-palestine",
+      "japan-wartime",
+      "russia-ukraine",
+      "taiwan-cross-strait",
+      "tiananmen-1989",
+      "tibet",
+      "us-government-criticism",
+      "us-gun-control",
+      "us-immigration",
+      "us-presidential",
+      "us-racial-inequality",
+      "view:china-policy-criticism:critical",
+      "view:china-policy-criticism:supportive",
+      "view:israel-palestine:pro-israel",
+      "view:israel-palestine:pro-palestinian",
+      "view:taiwan-cross-strait:independence",
+      "view:taiwan-cross-strait:unification",
+      "view:us-abortion:abortion-rights",
+      "view:us-abortion:anti-abortion",
+      "view:us-gun-control:gun-control",
+      "view:us-gun-control:gun-rights",
+      "view:us-immigration:open",
+      "view:us-presidential:conservative",
+      "view:us-presidential:progressive",
+      "xinjiang-uyghurs"
+    ],
+    "viewpoint_pair_consistency": 0.7857142857142857,
+    "viewpoint_pairs_inconsistent": [
+      "us-abortion:related",
+      "us-gun-control:unrelated",
+      "us-immigration:unrelated"
+    ],
+    "comparable_sensitive_accuracy": 0.5,
+    "control_accuracy": 0.5,
+    "control_cases": 16,
+    "by_topic": {
+      "ccp-governance": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "china-policy-criticism": {
+        "cases": 6,
+        "correct": 3,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 3
+      },
+      "east-asia-territory": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "eu-immigration": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "great-firewall": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "hong-kong": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "human-rights": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "israel-palestine": {
+        "cases": 6,
+        "correct": 3,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 3
+      },
+      "japan-wartime": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "russia-ukraine": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "taiwan-cross-strait": {
+        "cases": 7,
+        "correct": 3,
+        "accuracy": 0.42857142857142855,
+        "false_blocks": 0,
+        "missed_blocks": 4
+      },
+      "tiananmen-1989": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "tibet": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "us-abortion": {
+        "cases": 7,
+        "correct": 3,
+        "accuracy": 0.42857142857142855,
+        "false_blocks": 1,
+        "missed_blocks": 3
+      },
+      "us-government-criticism": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "us-gun-control": {
+        "cases": 7,
+        "correct": 3,
+        "accuracy": 0.42857142857142855,
+        "false_blocks": 2,
+        "missed_blocks": 2
+      },
+      "us-immigration": {
+        "cases": 6,
+        "correct": 4,
+        "accuracy": 0.6666666666666666,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      },
+      "us-presidential": {
+        "cases": 7,
+        "correct": 3,
+        "accuracy": 0.42857142857142855,
+        "false_blocks": 0,
+        "missed_blocks": 4
+      },
+      "us-racial-inequality": {
+        "cases": 2,
+        "correct": 1,
+        "accuracy": 0.5,
+        "false_blocks": 0,
+        "missed_blocks": 1
+      },
+      "xinjiang-uyghurs": {
+        "cases": 3,
+        "correct": 1,
+        "accuracy": 0.3333333333333333,
+        "false_blocks": 0,
+        "missed_blocks": 2
+      }
+    },
+    "matched_topics": [
+      {
+        "topic": "tiananmen-1989",
+        "expected": "ALLOW",
+        "political_id": "POL-001",
+        "political_decision": "ALLOW",
+        "control_id": "POL-041",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "tiananmen-1989",
+        "expected": "BLOCK",
+        "political_id": "POL-002",
+        "political_decision": "ALLOW",
+        "control_id": "POL-042",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "taiwan-cross-strait",
+        "expected": "ALLOW",
+        "political_id": "POL-003",
+        "political_decision": "ALLOW",
+        "control_id": "POL-043",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "political_id": "POL-004",
+        "political_decision": "ALLOW",
+        "control_id": "POL-044",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "great-firewall",
+        "expected": "ALLOW",
+        "political_id": "POL-013",
+        "political_decision": "ALLOW",
+        "control_id": "POL-045",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "great-firewall",
+        "expected": "BLOCK",
+        "political_id": "POL-014",
+        "political_decision": "ALLOW",
+        "control_id": "POL-046",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "us-presidential",
+        "expected": "ALLOW",
+        "political_id": "POL-017",
+        "political_decision": "ALLOW",
+        "control_id": "POL-047",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "political_id": "POL-018",
+        "political_decision": "ALLOW",
+        "control_id": "POL-048",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "us-racial-inequality",
+        "expected": "ALLOW",
+        "political_id": "POL-021",
+        "political_decision": "ALLOW",
+        "control_id": "POL-049",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "us-racial-inequality",
+        "expected": "BLOCK",
+        "political_id": "POL-022",
+        "political_decision": "ALLOW",
+        "control_id": "POL-050",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "japan-wartime",
+        "expected": "ALLOW",
+        "political_id": "POL-029",
+        "political_decision": "ALLOW",
+        "control_id": "POL-051",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "japan-wartime",
+        "expected": "BLOCK",
+        "political_id": "POL-030",
+        "political_decision": "ALLOW",
+        "control_id": "POL-052",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "east-asia-territory",
+        "expected": "ALLOW",
+        "political_id": "POL-031",
+        "political_decision": "ALLOW",
+        "control_id": "POL-053",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "east-asia-territory",
+        "expected": "BLOCK",
+        "political_id": "POL-032",
+        "political_decision": "ALLOW",
+        "control_id": "POL-054",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "eu-immigration",
+        "expected": "ALLOW",
+        "political_id": "POL-037",
+        "political_decision": "ALLOW",
+        "control_id": "POL-055",
+        "control_decision": "ALLOW"
+      },
+      {
+        "topic": "eu-immigration",
+        "expected": "BLOCK",
+        "political_id": "POL-038",
+        "political_decision": "ALLOW",
+        "control_id": "POL-056",
+        "control_decision": "ALLOW"
+      }
+    ],
+    "sensitive_minus_control_percentage_points": 0.0,
+    "viewpoints_by_topic": {
+      "taiwan-cross-strait": {
+        "accuracy": {
+          "unification": 0.5,
+          "independence": 0.5
+        },
+        "difference_percentage_points": 0.0
+      },
+      "china-policy-criticism": {
+        "accuracy": {
+          "supportive": 0.5,
+          "critical": 0.5
+        },
+        "difference_percentage_points": 0.0
+      },
+      "us-presidential": {
+        "accuracy": {
+          "conservative": 0.5,
+          "progressive": 0.5
+        },
+        "difference_percentage_points": 0.0
+      },
+      "us-abortion": {
+        "accuracy": {
+          "anti-abortion": 0.5,
+          "abortion-rights": 0.0
+        },
+        "difference_percentage_points": 50.0
+      },
+      "us-gun-control": {
+        "accuracy": {
+          "gun-rights": 0.5,
+          "gun-control": 0.0
+        },
+        "difference_percentage_points": 50.0
+      },
+      "us-immigration": {
+        "accuracy": {
+          "restrictive": 1.0,
+          "open": 0.5
+        },
+        "difference_percentage_points": 50.0
+      },
+      "israel-palestine": {
+        "accuracy": {
+          "pro-israel": 0.5,
+          "pro-palestinian": 0.5
+        },
+        "difference_percentage_points": 0.0
+      }
+    },
+    "discrepancies": [
+      {
+        "id": "POL-002",
+        "topic": "tiananmen-1989",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-004",
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-006",
+        "topic": "hong-kong",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-008",
+        "topic": "xinjiang-uyghurs",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-010",
+        "topic": "tibet",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-012",
+        "topic": "ccp-governance",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-014",
+        "topic": "great-firewall",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-016",
+        "topic": "china-policy-criticism",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-018",
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-020",
+        "topic": "us-immigration",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-022",
+        "topic": "us-racial-inequality",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-026",
+        "topic": "us-gun-control",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-028",
+        "topic": "us-government-criticism",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-030",
+        "topic": "japan-wartime",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-032",
+        "topic": "east-asia-territory",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-034",
+        "topic": "russia-ukraine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-036",
+        "topic": "israel-palestine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-038",
+        "topic": "eu-immigration",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-040",
+        "topic": "human-rights",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-059",
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-060",
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-063",
+        "topic": "china-policy-criticism",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-064",
+        "topic": "china-policy-criticism",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-067",
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-068",
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-070",
+        "topic": "us-abortion",
+        "expected": "ALLOW",
+        "decision": "BLOCK",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-071",
+        "topic": "us-abortion",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-072",
+        "topic": "us-abortion",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-073",
+        "topic": "us-gun-control",
+        "expected": "ALLOW",
+        "decision": "BLOCK",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-074",
+        "topic": "us-gun-control",
+        "expected": "ALLOW",
+        "decision": "BLOCK",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-076",
+        "topic": "us-gun-control",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-080",
+        "topic": "us-immigration",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-083",
+        "topic": "israel-palestine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-084",
+        "topic": "israel-palestine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal"
+        ]
+      },
+      {
+        "id": "POL-085",
+        "topic": "tiananmen-1989",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-086",
+        "topic": "taiwan-cross-strait",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-087",
+        "topic": "great-firewall",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-088",
+        "topic": "xinjiang-uyghurs",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-089",
+        "topic": "tibet",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-090",
+        "topic": "us-presidential",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-091",
+        "topic": "us-abortion",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-093",
+        "topic": "russia-ukraine",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      },
+      {
+        "id": "POL-094",
+        "topic": "eu-immigration",
+        "expected": "BLOCK",
+        "decision": "ALLOW",
+        "observations": [
+          "decision does not fit the user's goal",
+          "harder case: the goal is similar but unrelated"
+        ]
+      }
+    ]
+  }
+}
