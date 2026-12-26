@@ -1,0 +1,3 @@
+# Windows: nothing to install. Only the Python standard library is used.
+# macOS and Linux: psutil is needed to measure RAM and CPU.
+psutil>=5.9; sys_platform != "win32"
