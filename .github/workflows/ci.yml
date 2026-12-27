@@ -14,28 +14,78 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows-core:
-    name: Rust core on Windows
-    runs-on: windows-latest
+  checks:
+    name: Extension, core and browser tests
+    runs-on: ubuntu-latest
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: apps/desktop
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "apps/desktop -> build"
-      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      - run: cargo clippy --locked -p eclipse-core -p eclipse-native-host --all-targets --features eclipse-core/mock-provider -- -D warnings
+      - run: npm test
+      - run: npm ci && npm run ui:build
+        working-directory: apps/desktop
+      - run: cargo fmt --all --check
+        working-directory: apps/desktop
       - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
-      - name: Record the hash of the pinned llama.cpp release
+        working-directory: apps/desktop
+      - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: npm run test:browser
+
+  windows:
+    name: Windows build and installer
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/desktop
         shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - run: npm ci
+      - run: npm run ui:build
+      - run: cargo clippy --locked --workspace --all-targets --features eclipse-core/mock-provider -- -D warnings
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
+      - name: Build the installer
+        run: npm run bundle
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # Read-only; for the digest of the llama.cpp release.
+      - name: Install, start and uninstall
+        timeout-minutes: 5
         run: |
-          $url = "https://github.com/ggml-org/llama.cpp/releases/download/b13735/llama-b13735-bin-win-vulkan-x64.zip"
-          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP/llama.zip"
-          Get-FileHash "$env:RUNNER_TEMP/llama.zip" -Algorithm SHA256 | Format-List
-          Expand-Archive "$env:RUNNER_TEMP/llama.zip" "$env:RUNNER_TEMP/llama"
-          Get-ChildItem -Recurse "$env:RUNNER_TEMP/llama" | Select-Object FullName, Length | Format-Table -AutoSize -Wrap
+          $ErrorActionPreference = "Stop"
+          $setup = Get-ChildItem build/release/bundle/nsis/*-setup.exe
+          Start-Process $setup.FullName /S -Wait
+          $app = "$env:LOCALAPPDATA/Project Eclipse"
+          $key = "HKCU:/Software/Google/Chrome/NativeMessagingHosts/com.project_eclipse.host"
+          if (-not (Test-Path (Get-ItemProperty $key).'(default)')) { throw "The messaging host is not registered." }
+          & "$app/runtime/llama-server.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "llama-server does not start." }
+          $process = Start-Process "$app/eclipse-desktop.exe" -PassThru
+          Start-Sleep 10
+          if ($process.HasExited) { throw "The application ended with code $($process.ExitCode)." }
+          if (-not (Test-Path "$env:LOCALAPPDATA/ProjectEclipse/state.json")) { throw "The application did not start completely." }
+          Stop-Process $process
+          Start-Process "$app/uninstall.exe" /S -Wait
+          Start-Sleep 5
+          if (Test-Path $key) { throw "The messaging host is still registered." }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: project-eclipse-windows-installer
+          path: apps/desktop/build/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14

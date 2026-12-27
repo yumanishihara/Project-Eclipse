@@ -1,6 +1,6 @@
 # Chrome Extension Architecture
 
-This document describes the implemented metadata-only extension in `apps/chrome-extension/`. Application package version is `0.4.1`, Chrome manifest schema is `3`, and minimum Chrome is `116`. Requirements and unresolved review items are in [requirements](../requirements.md), not inferred from historical implementation instructions.
+This document describes the extension in `apps/chrome-extension/`. Everything except [Desktop Integration](#desktop-integration) works without the desktop application. Application package version is `0.4.1`, Chrome manifest schema is `3`, and minimum Chrome is `116`. Requirements and unresolved review items are in [requirements](../requirements.md), not inferred from historical implementation instructions.
 
 ## Manifest and Boundaries
 
@@ -10,23 +10,24 @@ This document describes the implemented metadata-only extension in `apps/chrome-
 | `background` | Module service worker `background.js` |
 | `action.default_popup` | `popup/popup.html`; toolbar action remains a popup |
 | `side_panel.default_path` | `sidepanel/sidepanel.html`; global panel per window |
-| API permissions | `declarativeNetRequestWithHostAccess`, `storage`, `webNavigation`, `sidePanel` |
-| DNR host permissions | `*://*.youtube.com/*`, `*://*.instagram.com/*`, `*://*.x.com/*`, `*://*.tiktok.com/*`, `*://*.facebook.com/*` |
-| Content matches | `http://*/*`, `https://*/*`, `document_idle`, top frame only, isolated world |
-| Classic script order | `extraction/page-text.js`, `extraction/search-query.js`, `content.js` |
-| Web-accessible resources | Only `pages/blocked.html` and `pages/blocked.css`, matched to the five blocking domains |
+| API permissions | `declarativeNetRequestWithHostAccess`, `storage`, `webNavigation`, `sidePanel`, `nativeMessaging`, `alarms` |
+| Host permissions | `http://*/*`, `https://*/*`; Chrome requires them to redirect any website on the user's blocklist |
+| Content matches | `http://*/*`, `https://*/*`, top frame only, isolated world |
+| Scripts at `document_start` | The two `extraction/` helpers, then `assessment/page-content.js`, `overlay.js`, `content.js` |
+| Scripts at `document_idle` | `extraction/page-text.js`, `extraction/search-query.js`, `content.js` |
+| Web-accessible resources | Only `pages/blocked.html`, `pages/blocked.css` and `pages/blocked.js`, because rules redirect to them |
 
-There is no broad `tabs`, `activeTab`, `scripting`, `history`, `cookies`, `webRequest` or `unlimitedStorage` permission, redundant all-site host permission, externally connectable API, or incognito enhancement. Basic tab IDs/events and window selection do not require broad tab metadata access. The panel is not web-accessible. Chrome 116 supports the direct `sidePanel.open()` and runtime context verification used here.
+There is no broad `tabs`, `activeTab`, `scripting`, `history`, `cookies`, `webRequest` or `unlimitedStorage` permission, externally connectable API, or incognito enhancement. Basic tab IDs/events and window selection do not require broad tab metadata access. The panel is not web-accessible. Chrome 116 supports the direct `sidePanel.open()` and runtime context verification used here.
 
 ## Ownership and Queues
 
 `background.js` registers runtime, navigation, tab and permission listeners synchronously. Its asynchronous recognized-message handler returns literal `true` and responds once. Unknown message types are not consumed. The worker is restartable, not a daemon.
 
-`blocking/state.js` serializes blocking reads, writes and reconciliation. `extraction/cache.js` uses a separate serialized queue for extraction settings, captures, lifecycle changes and panel reads. Rejected work does not poison subsequent operations. Synchronous tab/navigation, selection, movement, consent and access barriers invalidate already queued/in-flight reads before awaited operations finish. There is no polling, long-lived keep-alive port or browser-wide transaction.
+`blocking/state.js` serializes blocking reads, writes and reconciliation. `extraction/cache.js` uses a separate serialized queue for extraction settings, captures, lifecycle changes and panel reads. Rejected work does not poison subsequent operations. Synchronous tab/navigation, selection, movement, consent and access barriers invalidate already queued/in-flight reads before awaited operations finish. There is no polling or browser-wide transaction. The port to the desktop application is separate from these queues.
 
 ## Blocking and Recovery
 
-`blocking/rules.js` owns exactly IDs `1` YouTube, `2` Instagram, `3` X, `4` TikTok and `5` Facebook. Each priority-1 rule redirects `main_frame` requests using `requestDomains` (domain and subdomains) to `/pages/blocked.html`. No competing block rule or content-script overlay is used. Only these exact IDs may be replaced/removed; unrelated dynamic rules remain intact.
+`blocking/rules.js` owns exactly IDs `1` YouTube, `2` Instagram, `3` X, `4` TikTok and `5` Facebook. Each priority-1 rule redirects `main_frame` requests using `requestDomains` (domain and subdomains) to `/pages/blocked.html`. Only these exact IDs may be replaced/removed; unrelated dynamic rules, including the desktop rules, remain intact.
 
 The durable Boolean `blockingEnabled` is desired state. Installed canonical rules are actual configured state, classified as on/off/inconsistent with normalized ordering/default priority. Install, startup and popup GET reconcile the two through the same queue; correct rules are not rewritten.
 
@@ -36,9 +37,17 @@ SET first reconciles the baseline, atomically updates owned DNR rules, verifies 
 
 The popup disables controls during requests, never displays a tentative change as confirmed, performs one recovery query after failure, preserves the error after recovery, and offers Retry when state is unknown. Reopening/focusing queries authority again.
 
+## Desktop Integration
+
+`desktop/connection.js` keeps one Native Messaging port open and reconnects with growing delays. `desktop/enforcement.js` validates each policy, keeps a copy in session storage and installs blocklist rules with IDs 10000-10999. While the connection is lost, an alarm releases these rules in time.
+
+`assessment/worker.js` answers content scripts. It takes the tab, document and address from Chrome, refuses other frames, never forwards private windows, sanitizes the address, adds a digest of the full one, and drops answers for a page or policy that changed. `assessment/content.js` first asks for a decision without reading anything. Only if the answer is `assess` does it wait for the content, skip pages with a visible password field, and send the text. It repeats this after a route change, a new title, a policy change, or when a hidden tab is shown.
+
+`assessment/overlay.js` shows the notice and the overlay in a closed shadow root. Keys typed there do not reach the page. The protocol and the rules are in [desktop architecture](desktop.md).
+
 ## Metadata Contract
 
-An accepted `payload` has exactly these seven fields; no arbitrary extras, `excerpt` or `wordCount` are accepted.
+This contract covers the side panel feature. An accepted `payload` has exactly these seven fields; no arbitrary extras, `excerpt` or `wordCount` are accepted.
 
 | Field | Type and bound |
 | --- | --- |

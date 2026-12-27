@@ -33,11 +33,12 @@ const page = (title, body = "") => `<!doctype html><meta charset="utf-8"><title>
 <main><h1>${title}</h1><p>This synthetic paragraph is long enough to be read as page content.</p>${body}</main>`;
 
 // Imitates YouTube: the address changes first, the title and the text later.
-const spa = page("good start", `<p id="text">The first synthetic video description on this page.</p><script>
+const spa = page("good start", `<div id="player">Player</div><p id="text">The first synthetic video description on this page.</p><script>
   globalThis.go = (path, title, delay = 200) => {
     history.pushState({}, "", path);
     setTimeout(() => { document.title = title; document.querySelector("h1").textContent = title; }, delay);
   };
+  globalThis.full = () => document.getElementById("player").requestFullscreen();
   globalThis.keys = [];
   for (const type of ["keydown", "input", "beforeinput", "paste"]) addEventListener(type, (event) => keys.push(event.type), true);
 </script>`);

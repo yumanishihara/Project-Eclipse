@@ -77,6 +77,17 @@ test("single-page navigation is assessed with the new content", async () => {
   await open(page);
 });
 
+test("a block ends full screen, which would hide it", async () => {
+  await page.locator("#player").click();
+  await page.evaluate(() => full());
+  assert.equal(await page.evaluate(() => document.fullscreenElement !== null), true);
+  await page.evaluate(() => go("/watch?v=20", "bad in full screen"));
+  await blocked(page);
+  await until(() => page.evaluate(() => document.fullscreenElement === null), "full screen ended");
+  await page.evaluate(() => go("/watch?v=21", "good again"));
+  await open(page);
+});
+
 test("a result for the previous route never blocks the current one", async () => {
   await page.evaluate(() => {
     go("/watch?v=3", "bad quick one", 0);
@@ -145,6 +156,15 @@ test("an accepted dispute opens only this page, for the current tasks", async ()
   await backend.action("addTask", { title: "A second synthetic task" });
   await page.goto(url("dispute.com", "bad disputed", "/a"));
   await blocked(page, "the permission ends when the tasks change");
+});
+
+test("a dispute accepted in the desktop window opens the tab", async () => {
+  await page.goto(url("window.com", "bad in window"));
+  await blocked(page);
+  const { assessmentId } = (await backend.snapshot()).blocked.find(({ host }) => host === "window.com");
+  const result = await backend.send({ dispute: { id: assessmentId, explanation: "needed because of the task" } });
+  assert.equal(result.outcome, "accepted");
+  await open(page);
 });
 
 test("strict rules redirect before the site is contacted and follow the settings", async () => {

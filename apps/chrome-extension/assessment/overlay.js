@@ -48,6 +48,13 @@
       view.addEventListener(type, (event) => { if (host && event.target === host) event.stopImmediatePropagation(); }, true);
     }
 
+    function pause(media) {
+      try { media.pause(); } catch { /* Some players refuse. */ }
+    }
+
+    // Players often start the next video by themselves behind the overlay.
+    view.addEventListener("play", (event) => { if (kind === "blocked") pause(event.target); }, true);
+
     function element(tag, text, className) {
       const node = document.createElement(tag);
       if (text !== undefined) node.textContent = text;
@@ -165,9 +172,9 @@
         }
         mount("blocked", cover);
         back.focus({ preventScroll: true });
-        for (const media of document.querySelectorAll("video,audio")) {
-          try { media.pause(); } catch { /* Some players refuse. */ }
-        }
+        document.querySelectorAll("video,audio").forEach(pause);
+        // A full-screen element would cover the overlay.
+        if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       }
     };
   };

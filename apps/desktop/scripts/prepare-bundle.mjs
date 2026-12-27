@@ -21,8 +21,8 @@ const windows = target.includes("windows");
 const suffix = windows ? ".exe" : "";
 const { release, asset, sha256 } = JSON.parse(readFileSync(join(root, "runtime.json"), "utf8"));
 
-async function get(url) {
-  const response = await fetch(url, { headers: { "User-Agent": "project-eclipse-build" }, signal: AbortSignal.timeout(10 * 60 * 1000) });
+async function get(url, headers = {}) {
+  const response = await fetch(url, { headers: { "User-Agent": "project-eclipse-build", ...headers }, signal: AbortSignal.timeout(10 * 60 * 1000) });
   if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
   return response;
 }
@@ -33,7 +33,9 @@ async function download() {
   mkdirSync(cache, { recursive: true });
   let expected = sha256;
   if (!expected) {
-    const { assets } = await (await get(`https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/${release}`)).json();
+    // Shared CI addresses quickly reach the limit for anonymous requests.
+    const token = process.env.GITHUB_TOKEN;
+    const { assets } = await (await get(`https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/${release}`, token ? { Authorization: `Bearer ${token}` } : {})).json();
     expected = assets.find(({ name }) => name === asset)?.digest?.replace(/^sha256:/, "");
     if (!expected) throw new Error(`GitHub publishes no digest for ${asset}. Set sha256 in runtime.json.`);
     console.log(`Digest published by GitHub: ${expected}\nAdd it to runtime.json to pin the file.`);

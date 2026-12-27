@@ -8,7 +8,10 @@
 use eclipse_core::inference::llama::{runtime_file_name, LlamaFactory};
 use eclipse_core::inference::manager::InferenceManager;
 use eclipse_core::ui::{Snapshot, UiAction};
-use eclipse_core::{engine::{DisputeResult, UI_CONTEXT}, ipc, platform, registration, Engine};
+use eclipse_core::{
+    engine::{DisputeResult, UI_CONTEXT},
+    ipc, platform, registration, Engine,
+};
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::Arc;
