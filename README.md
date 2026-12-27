@@ -2,7 +2,7 @@
 Project Eclipse aims to build a productivity App that allows users to productively use social media and browse the internet. It does so by using a local AI model that assesses whether the app or website open right now is related to the task on hand. The application is completely local, with no data shared outside of users' computers.
 
 ## Current Progress
-Right now, the application is on version **`0.4.1`**, with the [Chrome extension](`apps/chrome-extension/`) under development. The desktop application and local AI integration are planned.
+Right now, the application is on version **`0.4.1`**, with the [Chrome extension](apps/chrome-extension/) under development. The desktop application and local AI integration are planned.
 
 The Chrome extension currently does:
 - Put block overlays for predetermined websites such as YouTube, Instagram, X, TikTok, and Facebook using DNR.

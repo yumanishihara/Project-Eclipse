@@ -128,7 +128,7 @@ test("HTML preserves both independent switches, existing scripts and accessible 
 
 test("popup resources remain packaged local only, without inline handlers or remote code", async () => {
   const resources = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(resources, ["popup.css", "popup.js", "extraction-control.js", "panel-open.js"]);
+  assert.deepEqual(resources, ["popup.css", "popup.js", "extraction-control.js", "panel-open.js", "desktop-status.js"]);
   for (const resource of resources) {
     const content = await readFile(new URL(resource, popup), "utf8");
     assert.doesNotMatch(content, /\b(?:fetch|XMLHttpRequest|WebSocket|importScripts|eval)\s*\(|https?:\/\/|@import|url\s*\(/i);

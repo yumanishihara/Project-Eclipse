@@ -107,6 +107,8 @@ pub struct Server {
     engine: Arc<Engine>,
     listener: Listener,
     key: String,
+    /// Released by the operating system when the process ends, even after a crash.
+    _lock: std::fs::File,
     /// Called when the user opens Eclipse from the browser.
     open_window: Arc<dyn Fn() + Send + Sync>,
 }
@@ -115,11 +117,13 @@ impl Server {
     /// Fails if another instance already serves the same data folder. Must be called
     /// inside a Tokio runtime.
     pub fn bind(engine: Arc<Engine>, open_window: Arc<dyn Fn() + Send + Sync>) -> io::Result<Self> {
+        let lock = std::fs::File::create(engine.data_dir().join("instance.lock"))?;
+        lock.try_lock().map_err(|_| io::Error::from(io::ErrorKind::AddrInUse))?;
         let listener = Listener::bind(&platform::endpoint(engine.data_dir()))?;
         // A new key for every run. Hosts read it again when they reconnect.
         let key = random_hex(32);
         crate::store::write_atomic(&engine.data_dir().join(KEY_FILE), key.as_bytes())?;
-        Ok(Self { engine, listener, key, open_window })
+        Ok(Self { engine, listener, key, _lock: lock, open_window })
     }
 
     pub async fn run(mut self) {

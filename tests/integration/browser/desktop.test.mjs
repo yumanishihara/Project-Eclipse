@@ -1,0 +1,251 @@
+// Run with `npm run test:browser`. See tests/manual/desktop-acceptance.md for what
+// this does not cover.
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { blocked, build, EXTENSION_ID, open, overlay, start, startBackend, until } from "./harness.mjs";
+
+let browser;
+let backend;
+let page;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const url = (host, title, path = "/") => `http://${host}${path}?title=${encodeURIComponent(title)}`;
+const policy = () => browser.worker.evaluate(async () => (await chrome.storage.session.get("desktopPolicy")).desktopPolicy?.policy);
+const rules = () => browser.worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules());
+const synced = (check, label) => until(async () => { const value = await policy(); return value && check(value); }, label);
+const extensionPage = async (path) => { const tab = await browser.context.newPage(); await tab.goto(`chrome-extension://${EXTENSION_ID}/${path}`); return tab; };
+
+before(async () => {
+  build();
+  browser = await start();
+  page = await browser.context.newPage();
+});
+after(async () => {
+  await backend?.close().catch(() => {});
+  await browser?.stop();
+});
+
+test("without the desktop application pages stay open and the popup says so", async () => {
+  await page.goto(url("reading.com", "bad page"));
+  await pause(500);
+  assert.equal(await overlay(page), null);
+  const popup = await extensionPage("popup/popup.html");
+  await until(async () => /not running/.test(await popup.locator("#desktop-session").textContent()), "popup shows offline");
+  await popup.close();
+});
+
+test("the extension connects when the desktop application starts", async () => {
+  backend = await startBackend(browser.dataDir);
+  await synced((value) => value.sessionActive === false, "first policy");
+  assert.equal((await rules()).length, 0);
+  assert.equal((await backend.snapshot()).browserConnections, 1);
+});
+
+test("starting a session assesses the page that is already open", async () => {
+  await page.bringToFront();
+  await backend.action("finishOnboarding", { consent: true });
+  await backend.action("addTask", { title: "Write the synthetic report" });
+  await backend.action("startSession", { minutes: 30 });
+  const shown = await blocked(page);
+  assert.match(shown.text, /This page is relevant/);
+});
+
+test("initial navigation: an unproductive page is blocked, others stay open", async () => {
+  await page.goto(url("other.com", "good page"));
+  await until(async () => (await backend.snapshot()).cachedDecisions >= 2, "assessed");
+  await open(page);
+  await page.goto(url("other.com", "neutral page"));
+  await pause(400);
+  await open(page);
+  await page.goto(url("other.com", "bad page"));
+  await blocked(page);
+});
+
+test("a repeated visit uses the cached decision", async () => {
+  const count = (await backend.snapshot()).cachedDecisions;
+  await page.goto(url("other.com", "bad page") + "&utm_source=synthetic");
+  await blocked(page);
+  assert.equal((await backend.snapshot()).cachedDecisions, count);
+});
+
+test("single-page navigation is assessed with the new content", async () => {
+  await page.goto("http://video.com/spa");
+  await pause(500);
+  await open(page);
+  await page.evaluate(() => go("/watch?v=1", "bad video"));
+  await blocked(page, "second video is blocked");
+  await page.evaluate(() => go("/watch?v=2", "good video"));
+  await open(page);
+});
+
+test("a result for the previous route never blocks the current one", async () => {
+  await page.evaluate(() => {
+    go("/watch?v=3", "bad quick one", 0);
+    setTimeout(() => go("/watch?v=4", "good quick two", 0), 300);
+    setTimeout(() => go("/watch?v=5", "bad quick three", 0), 600);
+    setTimeout(() => go("/watch?v=6", "good quick four", 0), 900);
+  });
+  const end = Date.now() + 3500;
+  while (Date.now() < end) {
+    if (new URL(page.url()).searchParams.get("v") === "6") assert.notEqual((await overlay(page))?.kind, "cover");
+    await pause(50);
+  }
+});
+
+test("a title that changes later leads to a new assessment", async () => {
+  await page.goto("http://video.com/late");
+  await pause(1500);
+  await open(page);
+  await blocked(page, "late title is noticed");
+});
+
+test("a page in the background is assessed when its tab is shown", async () => {
+  const first = await browser.context.newPage();
+  await first.goto(url("tabs.com", "bad tab one"));
+  await blocked(first);
+  const second = await browser.context.newPage();
+  await second.goto(url("tabs.com", "good tab two"));
+  await pause(400);
+  await open(second);
+  await first.bringToFront();
+  await blocked(first);
+  await first.close();
+  await second.close();
+});
+
+test("the page cannot observe the explanation typed into the overlay", async () => {
+  await page.goto("http://video.com/spa");
+  await pause(400);
+  await page.evaluate(() => go("/watch?v=9", "bad typed"));
+  await blocked(page);
+  await page.keyboard.press("Tab"); // From "Go back" to "This page is relevant".
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("no reason given");
+  assert.deepEqual(await page.evaluate(() => keys), []);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await until(async () => !/Checking your/.test((await overlay(page)).text) && /Check again\s+\S/.test((await overlay(page)).text), "answer is shown");
+  assert.equal((await overlay(page)).kind, "cover");
+});
+
+test("an accepted dispute opens only this page, for the current tasks", async () => {
+  await page.goto(url("dispute.com", "bad disputed", "/a"));
+  await blocked(page);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("relevant because it is a source");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await open(page);
+  assert.equal((await backend.snapshot()).overrides.length, 1);
+  await page.reload();
+  await pause(500);
+  await open(page);
+  await page.goto(url("dispute.com", "bad disputed", "/b"));
+  await blocked(page, "another page of the site stays blocked");
+  await backend.action("addTask", { title: "A second synthetic task" });
+  await page.goto(url("dispute.com", "bad disputed", "/a"));
+  await blocked(page, "the permission ends when the tasks change");
+});
+
+test("strict rules redirect before the site is contacted and follow the settings", async () => {
+  await backend.action("addSite", { list: "strict", pattern: "strict.com" });
+  await until(async () => (await rules()).some(({ condition }) => condition.requestDomains?.[0] === "strict.com"), "rule installed");
+  await page.goto("http://news.strict.com/article").catch(() => {}); // Chrome reports the redirect as an abort.
+  await until(() => page.url().endsWith("/pages/blocked.html"), "block page");
+  await until(async () => /ends at/.test(await page.locator("#session").textContent()), "session end is shown");
+  assert.equal(browser.requests.some((request) => request.includes("strict.com")), false);
+  await backend.action("removeSite", { list: "strict", pattern: "strict.com" });
+  await until(async () => !(await rules()).some(({ condition }) => condition.requestDomains?.[0] === "strict.com"), "rule removed");
+  await page.goto("http://news.strict.com/article?title=good");
+  assert.match(page.url(), /news\.strict\.com/);
+});
+
+test("adding a strict rule covers a page that is already open", async () => {
+  await page.goto(url("opened.com", "good opened"));
+  await pause(400);
+  await backend.action("addSite", { list: "strict", pattern: "opened.com" });
+  assert.doesNotMatch((await blocked(page)).text, /This page is relevant/);
+  await backend.action("removeSite", { list: "strict", pattern: "opened.com" });
+  await open(page);
+});
+
+test("whitelisted, private and login pages are never assessed", async () => {
+  await backend.action("addSite", { list: "whitelist", pattern: "allowed.com" });
+  await backend.action("addSite", { list: "privacy", pattern: "secret.com" });
+  await synced((value) => value.sessionActive, "policy");
+  const count = (await backend.snapshot()).cachedDecisions;
+  for (const address of [url("allowed.com", "bad allowed"), url("secret.com", "bad secret"), "http://video.com/login", url(`localhost:${browser.port}`, "bad local")]) {
+    await page.goto(address);
+    await pause(900);
+    await open(page);
+  }
+  assert.equal((await backend.snapshot()).cachedDecisions, count);
+});
+
+test("a page that removes the overlay repeatedly cannot freeze the browser", async () => {
+  await page.goto("http://hostile.com/hostile");
+  await until(() => page.evaluate(() => globalThis.removed > 5), "page fights the overlay");
+  await pause(300);
+  assert.ok(await page.evaluate(() => globalThis.removed) < 60);
+});
+
+test("the backend stores no addresses, page text or explanations", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  await pause(500);
+  const stored = readdirSync(browser.dataDir).filter((name) => name.endsWith(".json"))
+    .map((name) => readFileSync(`${browser.dataDir}/${name}`, "utf8")).join("\n");
+  assert.ok(stored.length > 0);
+  for (const secret of ["synthetic paragraph", "bad disputed", "because it is", "/watch", "synthetic-password"]) assert.equal(stored.includes(secret), false, secret);
+});
+
+test("a failing classifier leads to an open page and a message", async () => {
+  await backend.send({ ai: "invalid" });
+  await page.goto(url("failure.com", "bad failure"));
+  await until(async () => (await overlay(page))?.kind === "note" && !/checking/.test((await overlay(page)).text), "message is shown");
+  assert.ok((await overlay(page)).text.length > 10);
+});
+
+test("the popup shows the session and opens the desktop application", async () => {
+  const popup = await extensionPage("popup/popup.html");
+  await until(async () => /Session active, \d+ min left/.test(await popup.locator("#desktop-session").textContent()), "remaining time");
+  await popup.click("#desktop-open");
+  await until(() => backend.events.includes("open_window"), "window requested");
+  await popup.close();
+});
+
+test("losing the connection removes AI blocks and keeps strict rules for a while", async () => {
+  await backend.send({ ai: "crash" }); // Also ends scripted failures.
+  await page.goto(url("crash.com", "good crash"));
+  await pause(300);
+  await backend.kill();
+  await until(() => browser.worker.evaluate(async () => (await chrome.alarms.getAll()).length === 1), "release is planned");
+  await open(page);
+  assert.equal((await rules()).length, 5);
+  await page.goto(url("crash.com", "bad after crash"));
+  await pause(500);
+  await open(page);
+  const popup = await extensionPage("popup/popup.html");
+  await until(async () => /limited time/.test(await popup.locator("#desktop-detail").textContent()), "popup explains the held blocklist");
+  await popup.close();
+});
+
+test("after a restart of the desktop application the session continues", async () => {
+  backend = await startBackend(browser.dataDir);
+  await page.bringToFront();
+  assert.equal((await backend.snapshot()).session !== null, true);
+  await blocked(page, "assessed again after the restart");
+});
+
+test("ending the session removes every restriction", async () => {
+  await backend.action("stopSession");
+  await open(page);
+  await until(async () => (await rules()).length === 0, "rules removed");
+});
+
+test("closing the desktop application normally leaves nothing blocked", async () => {
+  await backend.action("startSession", { minutes: 5 });
+  await until(async () => (await rules()).length === 5, "rules installed");
+  await backend.close();
+  await until(async () => (await rules()).length === 0, "rules removed");
+  backend = null;
+});

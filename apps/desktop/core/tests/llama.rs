@@ -24,9 +24,9 @@ impl ResourceMonitor for Plenty {
 }
 
 fn environment() -> Option<(PathBuf, String)> {
-    let runtime = std::env::var_os("ECLIPSE_TEST_LLAMA_SERVER").map(PathBuf::from);
-    match (runtime, std::env::var("ECLIPSE_TEST_MODEL")) {
-        (Some(runtime), Ok(model)) => Some((runtime, model)),
+    let variable = |name| std::env::var(name).ok().filter(|value| !value.is_empty());
+    match (variable("ECLIPSE_TEST_LLAMA_SERVER"), variable("ECLIPSE_TEST_MODEL")) {
+        (Some(runtime), Some(model)) => Some((PathBuf::from(runtime), model)),
         _ => {
             eprintln!("SKIPPED: ECLIPSE_TEST_LLAMA_SERVER and ECLIPSE_TEST_MODEL are not set");
             None

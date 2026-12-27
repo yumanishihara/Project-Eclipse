@@ -1,0 +1,174 @@
+// The indicator and the blocking overlay, in a closed shadow root.
+//
+// All text is set with textContent. The page can neither read the overlay nor the
+// keys typed into it.
+(() => {
+  const helpers = globalThis.EclipseAssessment ??= {};
+  const styles = `
+    :host { all: initial !important; position: fixed !important; z-index: 2147483647 !important; }
+    :host([data-kind=cover]) { inset: 0 !important; }
+    :host([data-kind=note]) { right: 16px !important; bottom: 16px !important; }
+    * { box-sizing: border-box; margin: 0; font-family: system-ui, sans-serif; }
+    .cover { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: 24px; background: #f1f4ef; color: #182d2a; font-size: 16px; line-height: 1.6; }
+    .card { width: 100%; max-width: 34rem; border-top: 5px solid #366654; padding-top: 24px; }
+    .brand { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #366654; }
+    h1 { font-size: 30px; line-height: 1.2; margin: 12px 0; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+    button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 18px; border-radius: 6px; border: 1px solid #315e51; background: #315e51; color: #fff; cursor: pointer; }
+    button.plain { background: transparent; color: #315e51; }
+    button:disabled { opacity: .6; cursor: default; }
+    button:focus-visible, textarea:focus-visible { outline: 3px solid #5875c4; outline-offset: 2px; }
+    form { margin-top: 24px; }
+    [hidden] { display: none !important; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    textarea { width: 100%; min-height: 88px; font: inherit; padding: 10px; border: 1px solid #7d9389; border-radius: 6px; background: #fff; color: #182d2a; resize: vertical; }
+    .result { margin-top: 16px; font-weight: 600; }
+    .note { max-width: 320px; padding: 10px 16px; border-radius: 8px; background: #1d332c; color: #f1f4ef; font-size: 14px; line-height: 1.4; box-shadow: 0 2px 12px rgb(0 0 0 / .3); }
+    @media (prefers-color-scheme: dark) {
+      .cover { background: #15221e; color: #e2ece4; }
+      .card { border-color: #90b9a0; }
+      .brand { color: #90b9a0; }
+      button { background: #9fcbb9; border-color: #9fcbb9; color: #14271e; }
+      button.plain { background: transparent; color: #9fcbb9; }
+      textarea { background: #1e2f29; color: #e2ece4; border-color: #597568; }
+    }`;
+
+  helpers.createOverlay = (document, { onDispute }) => {
+    const view = document.defaultView;
+    let host = null;
+    let root = null;
+    let kind = "none"; // "none", "note", "assessing" or "blocked"
+    let noteTimer = null;
+    let observer = null;
+    let overflow = null;
+
+    // Keys typed into the overlay must not reach the page. This script runs before the
+    // page's scripts, so its listener comes first. Typing itself still works.
+    for (const type of ["keydown", "keypress", "keyup", "beforeinput", "input", "paste", "copy", "cut", "compositionstart", "compositionupdate", "compositionend"]) {
+      view.addEventListener(type, (event) => { if (host && event.target === host) event.stopImmediatePropagation(); }, true);
+    }
+
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+
+    function clear() {
+      clearTimeout(noteTimer);
+      observer?.disconnect();
+      observer = null;
+      host?.remove();
+      host = root = null;
+      if (overflow !== null) document.documentElement.style.overflow = overflow;
+      overflow = null;
+      kind = "none";
+    }
+
+    function mount(next, content) {
+      clear();
+      if (!document.documentElement) return;
+      kind = next;
+      host = element("div");
+      host.dataset.kind = next === "note" ? "note" : "cover";
+      root = host.attachShadow({ mode: "closed" });
+      root.append(element("style", styles), content);
+      document.documentElement.append(host);
+      if (next !== "note") {
+        overflow = document.documentElement.style.overflow;
+        document.documentElement.style.overflow = "hidden";
+        // Some frameworks replace the whole document while loading.
+        let restored = 0;
+        observer = new view.MutationObserver(() => {
+          if (host && !host.isConnected && restored++ < 20) document.documentElement.append(host);
+        });
+        observer.observe(document.documentElement, { childList: true });
+      }
+    }
+
+    function card(title, text) {
+      const cover = element("div", undefined, "cover");
+      const inner = element("div", undefined, "card");
+      inner.setAttribute("role", "dialog");
+      inner.setAttribute("aria-label", title);
+      inner.append(element("p", "Project Eclipse", "brand"), element("h1", title), element("p", text));
+      cover.append(inner);
+      return { cover, inner };
+    }
+
+    function note(text, milliseconds) {
+      const box = element("div", text, "note");
+      box.setAttribute("role", "status");
+      mount("note", box);
+      if (milliseconds) noteTimer = setTimeout(() => { if (kind === "note") clear(); }, milliseconds);
+    }
+
+    return {
+      clear,
+      note,
+      kind: () => kind,
+      assessing(display) {
+        if (display === "overlay") mount("assessing", card("Checking this page", "Eclipse compares this page with your current tasks.").cover);
+        else if (display === "indicator") note("Eclipse is checking this page…");
+        else clear();
+      },
+      blocked({ message, assessmentId, strict }) {
+        const { cover, inner } = card(strict ? "This website is blocked" : "This page is blocked", message);
+        const actions = element("div", undefined, "actions");
+        const back = element("button", "Go back");
+        back.type = "button";
+        back.addEventListener("click", (event) => {
+          if (!event.isTrusted) return;
+          if (view.history.length > 1) view.history.back();
+          else view.location.replace("about:blank");
+        });
+        actions.append(back);
+        inner.append(actions);
+        if (assessmentId) {
+          const open = element("button", "This page is relevant", "plain");
+          open.type = "button";
+          const form = element("form");
+          form.hidden = true;
+          const label = element("label", "How does this page help with your task?");
+          label.htmlFor = "explanation";
+          const input = element("textarea");
+          input.id = "explanation";
+          input.maxLength = 500;
+          input.required = true;
+          const row = element("div", undefined, "actions");
+          const submit = element("button", "Check again");
+          submit.type = "submit";
+          row.append(submit);
+          const result = element("p", undefined, "result");
+          result.setAttribute("role", "status");
+          form.append(label, input, row, result);
+          open.addEventListener("click", () => {
+            open.hidden = true;
+            form.hidden = false;
+            input.focus();
+          });
+          form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const explanation = input.value.trim();
+            if (!event.isTrusted || !explanation || submit.disabled) return;
+            submit.disabled = true;
+            result.textContent = "Checking your explanation…";
+            const outcome = await onDispute(assessmentId, explanation);
+            submit.disabled = false;
+            result.textContent = outcome.message;
+          });
+          actions.append(open);
+          inner.append(form);
+        } else if (strict) {
+          inner.append(element("p", "You can change your blocklist in the Eclipse application."));
+        }
+        mount("blocked", cover);
+        back.focus({ preventScroll: true });
+        for (const media of document.querySelectorAll("video,audio")) {
+          try { media.pause(); } catch { /* Some players refuse. */ }
+        }
+      }
+    };
+  };
+})();

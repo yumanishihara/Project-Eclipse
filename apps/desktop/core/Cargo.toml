@@ -3,6 +3,7 @@ name = "eclipse-core"
 description = "Platform-independent decision, storage, inference and messaging logic for Project Eclipse"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
@@ -42,7 +43,7 @@ libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "io-std"] }
 
 [[example]]
 name = "headless"
