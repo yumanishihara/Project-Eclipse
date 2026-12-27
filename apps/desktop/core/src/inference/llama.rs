@@ -74,6 +74,10 @@ fn command(runtime: &Path) -> Command {
             command.env_remove(name);
         }
     }
+    // llama.cpp also loads libraries from the current folder, which could be anywhere.
+    if let Some(folder) = runtime.parent() {
+        command.current_dir(folder);
+    }
     platform::prepare_background_process(&mut command);
     command
 }

@@ -8,6 +8,8 @@
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro STOP_MESSAGING_HOST
+  ; llama.cpp loads every backend it finds, so none of an earlier version may remain.
+  Delete "$INSTDIR\runtime\*.dll"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
