@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false # Would discard up to an hour of compiling CUDA code.
 
 jobs:
   checks:
@@ -47,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
       # Compiled only when the llama.cpp release or the build itself changes.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: cache
         with:
           path: apps/desktop/build/cuda
@@ -56,6 +56,11 @@ jobs:
         run: scripts/build-cuda.ps1
         shell: pwsh
         working-directory: apps/desktop
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/desktop/build/cuda
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cuda-backend
@@ -64,8 +69,53 @@ jobs:
           retention-days: 1
 
   windows:
-    name: Windows build and installer
-    needs: cuda
+    name: Windows tests
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - run: npm ci
+      - run: npm run ui:build
+      - run: cargo clippy --locked --workspace --all-targets --features eclipse-core/mock-provider -- -D warnings
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
+      - name: Create the random test model
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $commit = (Get-Content runtime.json | ConvertFrom-Json).commit
+          git init --quiet build/llama.cpp
+          git -C build/llama.cpp fetch --quiet --depth 1 https://github.com/ggml-org/llama.cpp $commit
+          git -C build/llama.cpp checkout --quiet FETCH_HEAD
+          pip install --quiet build/llama.cpp/gguf-py
+          python ../../tests/fixtures/make-tiny-model.py build/llama.cpp build/test-model.gguf
+      - name: Prepare the official runtime
+        run: npm run prepare:bundle
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # Read-only; for the digest of the llama.cpp release.
+      # The runner has no GPU, so this is also the test of the CPU fallback.
+      - name: Test the official runtime
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:ECLIPSE_TEST_LLAMA_SERVER = (Resolve-Path build/bundle/runtime/llama-server.exe).Path
+          $env:ECLIPSE_TEST_MODEL = (Resolve-Path build/test-model.gguf).Path
+          cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
+
+  installer:
+    name: Windows installer
+    needs: [cuda, windows]
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -88,8 +138,6 @@ jobs:
           path: apps/desktop/build/cuda
       - run: npm ci
       - run: npm run ui:build
-      - run: cargo clippy --locked --workspace --all-targets --features eclipse-core/mock-provider -- -D warnings
-      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
       - name: Build the installer
         run: npm run bundle
         env:
@@ -115,13 +163,9 @@ jobs:
       - name: Load the CUDA backend
         run: |
           $ErrorActionPreference = "Stop"
-          Copy-Item build/bundle/runtime build/load-test -Recurse
-          $list = { (& build/load-test/llama-server.exe --log-verbosity 5 --list-devices 2>&1 | Out-String); if ($LASTEXITCODE -ne 0) { throw "llama-server ended with $LASTEXITCODE." } }
-          Write-Host "Without an NVIDIA driver:`n$(& $list)"
-          # With a driver that reports no GPU, the library and its dependencies are really loaded.
-          Copy-Item build/cuda/stub/nvcuda.dll build/load-test
-          $output = & $list
-          Write-Host "With the driver stub:`n$output"
+          $output = & build/bundle/runtime/llama-server.exe --log-verbosity 5 --list-devices 2>&1 | Out-String
+          Write-Host $output
+          if ($LASTEXITCODE -ne 0) { throw "llama-server ended with $LASTEXITCODE." }
           if ($output -notmatch "loaded CUDA backend") { throw "llama.cpp does not load the CUDA backend." }
       - name: Install, start and uninstall
         timeout-minutes: 5
@@ -135,7 +179,6 @@ jobs:
           foreach ($file in "ggml-cuda.dll", "cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll", "ggml-vulkan.dll", "ggml-cpu*.dll") {
             if (-not (Test-Path "$app/runtime/$file")) { throw "The installer contains no $file." }
           }
-          if (Test-Path "$app/runtime/nvcuda.dll") { throw "The driver stub must not be installed." }
           & "$app/runtime/llama-server.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "llama-server does not start." }
           $process = Start-Process "$app/eclipse-desktop.exe" -PassThru

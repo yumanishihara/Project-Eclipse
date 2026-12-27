@@ -6,9 +6,8 @@
 # The parts of the CUDA toolkit are downloaded from NVIDIA into build/cuda-work and compared
 # with the SHA-256 in NVIDIA's manifest. Nothing is installed on the computer.
 #
-# Results in build/cuda:
-#   runtime/  ggml-cuda.dll and the NVIDIA libraries it needs, for the installer
-#   stub/     an nvcuda.dll without a GPU, only for load tests on computers without a driver
+# build/cuda/runtime then has ggml-cuda.dll and the NVIDIA libraries it needs. The library
+# looks for the driver when it runs, so it also loads on computers without one.
 
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
@@ -17,7 +16,7 @@ $config = Get-Content "$root/runtime.json" -Raw | ConvertFrom-Json
 $work = "$root/build/cuda-work"
 $out = "$root/build/cuda"
 Remove-Item $out -Recurse -Force -ErrorAction Ignore
-New-Item "$work/download", "$out/runtime", "$out/stub" -ItemType Directory -Force | Out-Null
+New-Item "$work/download", "$out/runtime" -ItemType Directory -Force | Out-Null
 
 # --- CUDA toolkit ---------------------------------------------------------------------
 $site = "https://developer.download.nvidia.com/compute/cuda/redist"
@@ -84,15 +83,9 @@ foreach ($architecture in $config.cuda.architectures -split ";") {
   if ($count -eq 0) { throw "ggml-cuda.dll contains no code for $name." }
 }
 
-# Everything it imports must be part of Windows, of llama.cpp, of this folder or of the driver.
-$imports = (dumpbin /nologo /dependents "$out/runtime/ggml-cuda.dll") | Where-Object { $_ -match "^\s+(\S+\.dll)\s*$" } | ForEach-Object { $Matches[1] }
-Write-Host "ggml-cuda.dll needs: $($imports -join ', ')"
-
-# --- Driver stub ----------------------------------------------------------------------
-$functions = (dumpbin /nologo /imports:nvcuda.dll "$out/runtime/ggml-cuda.dll") | Where-Object { $_ -match "^\s+[0-9A-F]+\s+(cu\w+)\s*$" } | ForEach-Object { $Matches[1] }
-if (-not $functions) { throw "ggml-cuda.dll imports nothing from nvcuda.dll." }
-# 100 is CUDA_ERROR_NO_DEVICE.
-($functions | ForEach-Object { "__declspec(dllexport) int $_(void) { return 100; }" }) -join "`n" | Set-Content "$work/nvcuda.c"
-cl /nologo /LD /MT "$work/nvcuda.c" "/Fe:$out/stub/nvcuda.dll" "/Fo:$work/nvcuda.obj"
-Remove-Item "$out/stub/*" -Exclude nvcuda.dll
-Get-ChildItem "$out/runtime", "$out/stub" | Format-Table Name, Length
+# Everything the libraries import must be part of Windows, of llama.cpp or of this folder.
+foreach ($file in Get-ChildItem "$out/runtime/*.dll") {
+  $imports = (dumpbin /nologo /dependents $file.FullName) | Where-Object { $_ -match "^\s+(\S+\.dll)\s*$" } | ForEach-Object { $Matches[1] }
+  Write-Host "$($file.Name) needs: $($imports -join ', ')"
+}
+Get-ChildItem "$out/runtime" | Format-Table Name, Length
