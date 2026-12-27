@@ -99,6 +99,18 @@ pub enum EngineError {
     Invalid(String),
 }
 
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Superseded => formatter.write_str("Your tasks or the session changed meanwhile. Try again."),
+            Self::Invalid(message) => formatter.write_str(message),
+        }
+    }
+}
+
+/// The request context of disputes made in the desktop window instead of a browser tab.
+pub const UI_CONTEXT: &str = "ui";
+
 /// What the browser needs to know. Pushed whenever it changes.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -443,8 +455,9 @@ impl Engine {
         let page_key = override_key(&inner.state.install_key, &granted.page_key);
         inner.state.overrides.retain(|other| other.page_key != page_key);
         inner.state.overrides.push(Override { page_key, ..granted });
-        // The browser learns the result from the answer. Other tabs keep their state.
-        self.commit(&mut inner, false);
+        // A tab learns the result from the answer. After a dispute in the desktop window,
+        // the tabs have to ask again.
+        self.commit(&mut inner, request_context == UI_CONTEXT);
         let minutes = ((expires_at - now) / MINUTE).max(1);
         Ok(DisputeResult {
             message: match outcome {

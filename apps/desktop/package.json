@@ -1,0 +1,24 @@
+{
+  "name": "project-eclipse-desktop",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "ui:dev": "vite ui",
+    "ui:build": "tsc -p ui && vite build ui",
+    "ui:check": "tsc -p ui",
+    "dev": "cargo build -p eclipse-native-host && tauri dev",
+    "prepare:bundle": "node scripts/prepare-bundle.mjs",
+    "bundle": "npm run prepare:bundle && tauri build --config src-tauri/tauri.bundle.conf.json",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

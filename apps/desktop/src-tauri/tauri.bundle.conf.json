@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "externalBin": ["../build/bundle/eclipse-native-host"],
+    "resources": {
+      "../build/bundle/runtime/": "runtime/",
+      "../build/bundle/chrome-extension/": "chrome-extension/",
+      "../../../LICENSE": "LICENSE.txt",
+      "../THIRD-PARTY.md": "THIRD-PARTY.md"
+    }
+  }
+}

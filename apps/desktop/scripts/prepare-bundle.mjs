@@ -1,0 +1,74 @@
+// Collects everything the installer contains besides the application itself:
+// the messaging host, the Chrome extension and the llama.cpp runtime.
+//
+//   node scripts/prepare-bundle.mjs [--target <triple>] [--runtime <folder>]
+//
+// Without --runtime the release named in runtime.json is downloaded from GitHub and its
+// SHA-256 is compared with runtime.json, or with the digest GitHub publishes for the
+// file if runtime.json has none yet. Models are never downloaded.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const out = join(root, "build/bundle");
+const { values } = parseArgs({ options: { target: { type: "string" }, runtime: { type: "string" } } });
+const target = values.target ?? execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host: (.+)$/m)[1];
+const windows = target.includes("windows");
+const suffix = windows ? ".exe" : "";
+const { release, asset, sha256 } = JSON.parse(readFileSync(join(root, "runtime.json"), "utf8"));
+
+async function get(url) {
+  const response = await fetch(url, { headers: { "User-Agent": "project-eclipse-build" }, signal: AbortSignal.timeout(10 * 60 * 1000) });
+  if (!response.ok) throw new Error(`${url} answered ${response.status}.`);
+  return response;
+}
+
+async function download() {
+  const cache = join(root, "build/cache");
+  const file = join(cache, asset);
+  mkdirSync(cache, { recursive: true });
+  let expected = sha256;
+  if (!expected) {
+    const { assets } = await (await get(`https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/${release}`)).json();
+    expected = assets.find(({ name }) => name === asset)?.digest?.replace(/^sha256:/, "");
+    if (!expected) throw new Error(`GitHub publishes no digest for ${asset}. Set sha256 in runtime.json.`);
+    console.log(`Digest published by GitHub: ${expected}\nAdd it to runtime.json to pin the file.`);
+  }
+  if (!existsSync(file)) {
+    console.log(`Downloading ${asset}`);
+    const url = `https://github.com/ggml-org/llama.cpp/releases/download/${release}/${asset}`;
+    writeFileSync(file, Buffer.from(await (await get(url)).arrayBuffer()));
+  }
+  const actual = createHash("sha256").update(readFileSync(file)).digest("hex");
+  if (actual !== expected) {
+    rmSync(file);
+    throw new Error(`${asset} has the wrong SHA-256: ${actual}`);
+  }
+  const folder = mkdtempSync(join(cache, "runtime-"));
+  if (process.platform === "win32") execFileSync(join(process.env.SystemRoot, "System32/tar.exe"), ["-xf", file, "-C", folder]);
+  else execFileSync("unzip", ["-q", file, "-d", folder]);
+  return folder;
+}
+
+rmSync(out, { recursive: true, force: true });
+mkdirSync(join(out, "runtime"), { recursive: true });
+
+execFileSync("cargo", ["build", "--locked", "--release", "-p", "eclipse-native-host", "--target", target], { cwd: root, stdio: "inherit" });
+cpSync(join(root, "build", target, "release", `eclipse-native-host${suffix}`), join(out, `eclipse-native-host-${target}${suffix}`));
+cpSync(join(root, "../chrome-extension"), join(out, "chrome-extension"), { recursive: true });
+
+const source = values.runtime ?? await download();
+// The archive also contains other tools. Only the server and its libraries are needed.
+let server = false;
+for (const entry of readdirSync(source, { recursive: true, withFileTypes: true })) {
+  const isServer = entry.name === `llama-server${suffix}`;
+  server ||= isServer;
+  if (entry.isFile() && (isServer || /\.dll$|^LICENSE/i.test(entry.name))) cpSync(join(entry.parentPath, entry.name), join(out, "runtime", entry.name));
+}
+if (!values.runtime) rmSync(source, { recursive: true, force: true });
+if (!server) throw new Error("The runtime contains no llama-server.");
+console.log(`Prepared ${out} for ${target}.`);
