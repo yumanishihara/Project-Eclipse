@@ -176,8 +176,13 @@ jobs:
           $app = "$env:LOCALAPPDATA/Project Eclipse"
           $key = "HKCU:/Software/Google/Chrome/NativeMessagingHosts/com.project_eclipse.host"
           if (-not (Test-Path (Get-ItemProperty $key).'(default)')) { throw "The messaging host is not registered." }
-          foreach ($file in "ggml-cuda.dll", "cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll", "ggml-vulkan.dll", "ggml-cpu*.dll") {
+          foreach ($file in "ggml-cuda.dll", "cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll", "ggml-vulkan.dll", "ggml-cpu*.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
             if (-not (Test-Path "$app/runtime/$file")) { throw "The installer contains no $file." }
+          }
+          # The runner has the Visual C++ runtime, but other computers may not.
+          foreach ($file in Get-ChildItem "$app/*.exe") {
+            $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file))
+            if ($text -match "(?i)(vcruntime|msvcp)140[_\d]*\.dll") { throw "$($file.Name) needs $($Matches[0])." }
           }
           & "$app/runtime/llama-server.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "llama-server does not start." }

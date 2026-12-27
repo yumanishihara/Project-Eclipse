@@ -6,13 +6,16 @@
 // For Windows, the CUDA backend from scripts/build-cuda.ps1 is added if it was built. A
 // runtime without any GPU backend is refused unless --cpu-only confirms it.
 //
+// The Visual C++ runtime that llama.cpp needs is copied from the Visual Studio installation,
+// because not every computer has it.
+//
 // Without --runtime the release named in runtime.json is downloaded from GitHub and its
 // SHA-256 is compared with runtime.json, or with the digest GitHub publishes for the
 // file if runtime.json has none yet. Models are never downloaded.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -59,6 +62,17 @@ async function download() {
   return folder;
 }
 
+// The files Microsoft provides for shipping with an application, from the newest compiler.
+function copyVisualCppRuntime(folder) {
+  const vswhere = join(process.env["ProgramFiles(x86)"], "Microsoft Visual Studio/Installer/vswhere.exe");
+  const find = ["-latest", "-products", "*", "-sort", "-utf8", "-find", "VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll"];
+  const files = execFileSync(vswhere, find, { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+  const newest = files.sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
+  if (!newest) throw new Error("Visual Studio has no redistributable Visual C++ runtime.");
+  console.log(`Visual C++ runtime: ${dirname(newest)}`);
+  for (const name of ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"]) cpSync(join(dirname(newest), name), join(folder, name));
+}
+
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "runtime"), { recursive: true });
 
@@ -82,4 +96,6 @@ if (windows && !values["cpu-only"]) {
   else console.warn("Without CUDA: scripts/build-cuda.ps1 was not run. NVIDIA GPUs will use Vulkan.");
   if (!readdirSync(join(out, "runtime")).some((name) => /^ggml-(cuda|vulkan)/.test(name))) throw new Error("The runtime has no GPU support. Use --cpu-only if that is intended.");
 }
+if (process.platform === "win32") copyVisualCppRuntime(join(out, "runtime"));
+else if (windows) console.warn("Without the Visual C++ runtime, which is only available on Windows.");
 console.log(`Prepared ${out} for ${target}.`);
