@@ -5,8 +5,11 @@
 //! until a model is ready, and the engine uses traditional blocking meanwhile.
 
 use super::resources::{plan, PressureGauge, ResourceMonitor};
-use super::{parse_output, ClassificationInput, Classifier, ConfigProblem, InferenceError, ModelInfo, RuntimeFactory};
-use crate::model::{Label, ModelConfig, ResourceConfig};
+use super::{
+    parse_output, ClassificationInput, Classifier, ConfigProblem, DeviceReport, InferenceError, ModelInfo,
+    RuntimeFactory,
+};
+use crate::model::{BackendMode, Label, ModelConfig, ResourceConfig};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
@@ -22,6 +25,8 @@ const MAX_WAITING: usize = 8;
 const MAX_REQUEST_FAILURES: u32 = 3;
 /// Failed starts after which only the user can trigger another one.
 const MAX_START_FAILURES: u32 = 4;
+/// Then only the CPU is used, until the settings change or the user tries again.
+const MAX_GPU_FAILURES: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +71,8 @@ struct Lifecycle {
     applied: Option<Demand>,
     gauge: PressureGauge,
     failures: u32,
+    /// How often the model stopped working while it used the GPU.
+    gpu_failures: u32,
     not_before: Option<Instant>,
     unwanted_since: Option<Instant>,
 }
@@ -260,6 +267,7 @@ impl InferenceManager {
         if config_changed {
             self.unload().await;
             life.failures = 0;
+            life.gpu_failures = 0;
             life.not_before = None;
             life.gauge.reset();
         }
@@ -310,13 +318,17 @@ impl InferenceManager {
         } else {
             life.unwanted_since = None;
         }
+        let uses_gpu = runtime.backend().contains("GPU");
+        let failed = !runtime.is_alive().await || self.request_failures.load(Ordering::Relaxed) >= MAX_REQUEST_FAILURES;
+        if failed && uses_gpu {
+            life.gpu_failures += 1;
+        }
         if !runtime.is_alive().await {
             return self.fail(life, "llama.cpp stopped unexpectedly.".into()).await;
         }
         if self.request_failures.load(Ordering::Relaxed) >= MAX_REQUEST_FAILURES {
             return self.fail(life, "The model stopped giving valid answers.".into()).await;
         }
-        let uses_gpu = runtime.backend().contains("GPU");
         let memory = self.monitor.sample();
         if let Some(reason) = life.gauge.update(&demand.resources, &memory, uses_gpu, Instant::now()) {
             self.unload().await;
@@ -343,16 +355,27 @@ impl InferenceManager {
         let model_mib = self.status.borrow().model.as_ref().map_or(0, |model| model.size_mib);
         let mut changes = self.demand.subscribe();
         // Leaving "Suspended" only for a real attempt avoids a flickering status.
-        let devices = self.factory.devices(&demand.model).await;
-        let backends = match plan(demand.model.backend, &demand.resources, model_mib, &self.monitor.sample(), &devices)
-        {
-            Ok(backends) => backends,
+        let gpu_is_unstable = life.gpu_failures >= MAX_GPU_FAILURES;
+        let mode = match demand.model.backend {
+            _ if gpu_is_unstable || demand.model.gpu_layers == Some(0) => BackendMode::Cpu,
+            mode => mode,
+        };
+        let devices = match mode {
+            BackendMode::Cpu => DeviceReport::default(),
+            _ => self.factory.devices(&demand.model).await,
+        };
+        let plan = match plan(mode, &demand.resources, model_mib, &self.monitor.sample(), &devices) {
+            Ok(plan) => plan,
             Err(reason) => return self.suspend(life, demand, reason),
         };
+        let mut note = plan.note;
+        if gpu_is_unstable {
+            note = Some("The model stopped working on the GPU several times.".into());
+        }
         self.report(AiPhase::Loading, None);
         let mut problem = String::new();
-        for backend in backends {
-            let start = self.factory.start(&demand.model, &demand.resources, backend);
+        for device in plan.attempts {
+            let start = self.factory.start(&demand.model, &demand.resources, device.as_ref());
             let obsolete = async {
                 let same =
                     |now: &Demand| now.enabled && now.wanted && now.model == demand.model && now.retry == demand.retry;
@@ -374,12 +397,18 @@ impl InferenceManager {
                     self.request_failures.store(0, Ordering::Relaxed);
                     self.status.send_modify(|status| {
                         status.phase = AiPhase::Ready;
-                        status.message = None;
+                        status.message = note;
                         status.backend = Some(description);
                     });
                     return;
                 }
-                Err(message) => problem = message,
+                Err(message) => {
+                    if let Some(device) = &device {
+                        // The first problem concerns the preferred device.
+                        note.get_or_insert_with(|| format!("{} could not be used: {message}", device.label()));
+                    }
+                    problem = message;
+                }
             }
         }
         self.fail(life, problem).await;
@@ -398,7 +427,6 @@ impl<F: FnMut()> Drop for Defer<F> {
 mod tests {
     use super::super::mock::{input, MockFactory, MockMonitor, Script};
     use super::*;
-    use crate::model::BackendMode;
 
     fn manager(factory: &Arc<MockFactory>, monitor: &Arc<MockMonitor>) -> Arc<InferenceManager> {
         let manager = Arc::new(InferenceManager::new(factory.clone(), monitor.clone()));
@@ -508,7 +536,50 @@ mod tests {
         manager.step().await;
         assert_eq!(manager.status().phase, AiPhase::Ready);
         assert_eq!(manager.status().backend.as_deref(), Some("CPU"));
+        assert!(manager.status().message.unwrap().contains("Mock GPU (Mock) could not be used"));
         assert_eq!(factory.starts(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn choosing_the_gpu_still_falls_back_to_the_cpu() {
+        for gpu_exists in [false, true] {
+            let (factory, monitor) = (Arc::new(MockFactory::default()), Arc::new(MockMonitor::default()));
+            if gpu_exists {
+                factory.add_gpu();
+            }
+            let manager = manager(&factory, &monitor);
+            manager.set_demand(|demand| demand.model.backend = BackendMode::Gpu);
+            manager.step().await;
+            let status = manager.status();
+            assert_eq!(status.phase, AiPhase::Ready);
+            assert_eq!(status.backend.as_deref(), Some(if gpu_exists { "GPU" } else { "CPU" }));
+            assert_eq!(status.message.is_some(), !gpu_exists, "{:?}", status.message);
+            assert_eq!(manager.classify("t", &input("good page"), LIMIT).await, Ok(Label::Productive));
+            // The explanation stays while the model runs.
+            manager.step().await;
+            assert_eq!(manager.status(), status);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_unstable_gpu_is_no_longer_used() {
+        let (factory, monitor) = (Arc::new(MockFactory::default()), Arc::new(MockMonitor::default()));
+        factory.add_gpu();
+        let manager = manager(&factory, &monitor);
+        for expected in ["GPU", "GPU", "CPU"] {
+            manager.step().await;
+            assert_eq!(manager.status().backend.as_deref(), Some(expected));
+            if expected == "GPU" {
+                factory.crash();
+                manager.step().await;
+                assert_eq!(manager.status().phase, AiPhase::Failed);
+                tokio::time::advance(Duration::from_secs(61)).await;
+            }
+        }
+        assert!(manager.status().message.is_some());
+        manager.set_demand(|demand| demand.retry += 1);
+        manager.step().await;
+        assert_eq!(manager.status().backend.as_deref(), Some("GPU"));
     }
 
     #[tokio::test(start_paused = true)]

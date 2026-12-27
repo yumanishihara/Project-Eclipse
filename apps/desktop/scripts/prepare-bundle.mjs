@@ -1,7 +1,10 @@
 // Collects everything the installer contains besides the application itself:
 // the messaging host, the Chrome extension and the llama.cpp runtime.
 //
-//   node scripts/prepare-bundle.mjs [--target <triple>] [--runtime <folder>]
+//   node scripts/prepare-bundle.mjs [--target <triple>] [--runtime <folder>] [--cpu-only]
+//
+// For Windows, the CUDA backend from scripts/build-cuda.ps1 is added if it was built. A
+// runtime without any GPU backend is refused unless --cpu-only confirms it.
 //
 // Without --runtime the release named in runtime.json is downloaded from GitHub and its
 // SHA-256 is compared with runtime.json, or with the digest GitHub publishes for the
@@ -15,7 +18,7 @@ import { parseArgs } from "node:util";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = join(root, "build/bundle");
-const { values } = parseArgs({ options: { target: { type: "string" }, runtime: { type: "string" } } });
+const { values } = parseArgs({ options: { target: { type: "string" }, runtime: { type: "string" }, "cpu-only": { type: "boolean" } } });
 const target = values.target ?? execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host: (.+)$/m)[1];
 const windows = target.includes("windows");
 const suffix = windows ? ".exe" : "";
@@ -73,4 +76,10 @@ for (const entry of readdirSync(source, { recursive: true, withFileTypes: true }
 }
 if (!values.runtime) rmSync(source, { recursive: true, force: true });
 if (!server) throw new Error("The runtime contains no llama-server.");
+const cuda = join(root, "build/cuda/runtime");
+if (windows && !values["cpu-only"]) {
+  if (existsSync(cuda)) cpSync(cuda, join(out, "runtime"), { recursive: true });
+  else console.warn("Without CUDA: scripts/build-cuda.ps1 was not run. NVIDIA GPUs will use Vulkan.");
+  if (!readdirSync(join(out, "runtime")).some((name) => /^ggml-(cuda|vulkan)/.test(name))) throw new Error("The runtime has no GPU support. Use --cpu-only if that is intended.");
+}
 console.log(`Prepared ${out} for ${target}.`);

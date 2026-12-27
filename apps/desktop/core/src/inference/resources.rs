@@ -2,7 +2,7 @@
 //!
 //! Decisions use measured memory only. No application is recognized by name.
 
-use super::Device;
+use super::{Device, DeviceReport};
 use crate::model::{BackendMode, ResourceConfig};
 use serde::Serialize;
 use std::time::Duration;
@@ -23,51 +23,77 @@ pub trait ResourceMonitor: Send + Sync {
     fn sample(&self) -> MemorySample;
 }
 
-/// RAM for the context and working buffers besides the model file.
-const CONTEXT_OVERHEAD_MIB: u64 = 512;
+/// RAM for the program, the context and working buffers besides the model file. Measured:
+/// 843 MiB with a model of the size of Qwen3.5-4B Q4_K_M on the CPU.
+const CONTEXT_OVERHEAD_MIB: u64 = 896;
 /// A GPU with less free memory is not worth the transfers.
 const MIN_USEFUL_VRAM_MIB: u64 = 1024;
+/// Usually CUDA and Vulkan on the same GPU. More would only delay the CPU fallback.
+const MAX_GPU_ATTEMPTS: usize = 2;
 
-/// The backends worth trying at the moment, best first, or the reason why there are none.
+/// The ways to start the model that are worth trying at the moment.
+#[derive(Debug, PartialEq)]
+pub struct Plan {
+    /// The GPUs to try, best first. `None` stands for the CPU alone.
+    pub attempts: Vec<Option<Device>>,
+    /// What the user should know about the choice, for example why no GPU is used.
+    pub note: Option<String>,
+}
+
+/// Prefers the GPU and always offers the CPU as a fallback if the model fits into RAM.
+/// An error explains why the model cannot run at all at the moment.
 pub fn plan(
     mode: BackendMode,
     config: &ResourceConfig,
     model_mib: u64,
     memory: &MemorySample,
-    devices: &[Device],
-) -> Result<Vec<BackendMode>, String> {
-    let fits = |needed: u64| memory.ram_available_mib >= needed + config.ram_floor_mib;
+    report: &DeviceReport,
+) -> Result<Plan, String> {
+    let fits_in_ram = |needed: u64| memory.ram_available_mib >= needed + config.ram_floor_mib;
     let cpu_need = model_mib + CONTEXT_OVERHEAD_MIB;
-    let gpu = devices.iter().any(|device| {
-        let needed = if is_integrated(&device.name) {
-            // Memory of an integrated GPU is ordinary RAM, so the whole model counts.
-            cpu_need
-        } else {
+    let mut attempts = Vec::new();
+    let mut note = None;
+    if mode != BackendMode::Cpu {
+        let mut devices: Vec<&Device> = report.devices.iter().collect();
+        // A dedicated GPU before an integrated one, and CUDA before another way to use the same GPU.
+        devices.sort_by_key(|device| {
+            (is_integrated(&device.name), !device.id.starts_with("CUDA"), std::cmp::Reverse(device.free_mib))
+        });
+        for device in devices {
             // Layers that do not fit on the GPU stay in RAM.
             let spill = (cpu_need + config.vram_margin_mib).saturating_sub(device.free_mib);
-            (config.gpu_ram_overhead_mib + spill).min(cpu_need)
-        };
-        device.free_mib >= MIN_USEFUL_VRAM_MIB + config.vram_margin_mib && fits(needed)
-    });
-    let mut backends = Vec::new();
-    if gpu && mode != BackendMode::Cpu {
-        backends.push(BackendMode::Gpu);
+            let needed = if is_integrated(&device.name) {
+                // Memory of an integrated GPU is ordinary RAM, so the whole model counts.
+                cpu_need
+            } else {
+                (config.gpu_ram_overhead_mib + spill).min(cpu_need)
+            };
+            if device.free_mib >= MIN_USEFUL_VRAM_MIB + config.vram_margin_mib && fits_in_ram(needed) {
+                attempts.push(Some(device.clone()));
+            }
+        }
+        attempts.truncate(MAX_GPU_ATTEMPTS);
+        if attempts.is_empty() {
+            note = match report.devices.is_empty() {
+                true if report.problem.is_some() => report.problem.clone(),
+                // Nothing to report if the user did not ask for the GPU.
+                true => (mode == BackendMode::Gpu).then(|| "No compatible GPU was found.".into()),
+                false => Some("There is not enough free memory to use the GPU.".into()),
+            };
+        }
     }
-    if mode != BackendMode::Gpu && fits(cpu_need) {
-        backends.push(BackendMode::Cpu);
+    if fits_in_ram(cpu_need) {
+        attempts.push(None);
     }
-    if !backends.is_empty() {
-        return Ok(backends);
-    }
-    Err(match mode {
-        BackendMode::Gpu if devices.is_empty() => "No compatible GPU was found.".into(),
-        BackendMode::Gpu => "There is not enough free GPU memory or RAM for the model.".into(),
-        _ => format!(
+    if attempts.is_empty() {
+        let reason = format!(
             "There is not enough free memory: about {} MB needed, {} MB available.",
             cpu_need + config.ram_floor_mib,
             memory.ram_available_mib
-        ),
-    })
+        );
+        return Err(note.map_or(reason.clone(), |note| format!("{note} {reason}")));
+    }
+    Ok(Plan { attempts, note })
 }
 
 fn is_integrated(name: &str) -> bool {
@@ -126,28 +152,70 @@ mod tests {
         MemorySample { ram_total_mib: 16000, ram_available_mib: ram, vram_free_mib: None, vram_total_mib: None }
     }
 
-    fn device(name: &str, free: u64) -> Device {
-        Device { id: "Vulkan0".into(), name: name.into(), total_mib: 8000, free_mib: free }
+    fn device(id: &str, name: &str, free: u64) -> Device {
+        Device { id: id.into(), name: name.into(), total_mib: 8000, free_mib: free }
     }
+
+    fn found(devices: &[Device]) -> DeviceReport {
+        DeviceReport { devices: devices.to_vec(), problem: None }
+    }
+
+    /// The chosen devices in order, for example "CUDA0 CPU".
+    fn order(plan: Result<Plan, String>) -> String {
+        let name = |attempt: &Option<Device>| attempt.as_ref().map_or("CPU".into(), |device| device.id.clone());
+        plan.map(|plan| plan.attempts.iter().map(name).collect::<Vec<_>>().join(" ")).unwrap_or("none".into())
+    }
+
+    const RTX: &str = "NVIDIA GeForce RTX 5050";
 
     #[test]
     fn plan_prefers_gpu_and_falls_back_to_cpu() {
         let config = ResourceConfig::default();
-        let gpu = [device("NVIDIA GeForce RTX 4060", 7000)];
-        let auto = |ram, devices: &[Device]| plan(BackendMode::Auto, &config, 3200, &memory(ram), devices);
-        assert_eq!(auto(8000, &gpu), Ok(vec![BackendMode::Gpu, BackendMode::Cpu]));
-        assert_eq!(auto(3000, &gpu), Ok(vec![BackendMode::Gpu]));
-        assert_eq!(auto(8000, &[]), Ok(vec![BackendMode::Cpu]));
-        assert!(auto(2000, &gpu).is_err());
-        assert_eq!(auto(8000, &[device("NVIDIA GeForce RTX 4060", 500)]), Ok(vec![BackendMode::Cpu]));
+        let gpu = [device("CUDA0", RTX, 7000)];
+        for mode in [BackendMode::Auto, BackendMode::Gpu] {
+            let plan = |ram, devices: &[Device]| order(plan(mode, &config, 3200, &memory(ram), &found(devices)));
+            assert_eq!(plan(8000, &gpu), "CUDA0 CPU");
+            assert_eq!(plan(3000, &gpu), "CUDA0");
+            assert_eq!(plan(8000, &[]), "CPU");
+            assert_eq!(plan(2000, &gpu), "none");
+            assert_eq!(plan(8000, &[device("CUDA0", RTX, 500)]), "CPU");
+        }
+        assert_eq!(order(plan(BackendMode::Cpu, &config, 3200, &memory(8000), &found(&gpu))), "CPU");
+    }
+
+    #[test]
+    fn the_best_gpu_comes_first() {
+        let config = ResourceConfig::default();
+        let devices = [
+            device("Vulkan0", "AMD Radeon(TM) 860M Graphics", 12000),
+            device("Vulkan1", RTX, 7100),
+            device("CUDA0", RTX, 7000),
+        ];
+        let plan = |devices: &[Device]| plan(BackendMode::Auto, &config, 2800, &memory(9000), &found(devices)).unwrap();
+        assert_eq!(order(Ok(plan(&devices))), "CUDA0 Vulkan1 CPU");
+        assert_eq!(order(Ok(plan(&devices[..2]))), "Vulkan1 Vulkan0 CPU");
+    }
+
+    #[test]
+    fn the_user_learns_why_the_gpu_is_not_used() {
+        let config = ResourceConfig::default();
+        let note = |mode, report: &DeviceReport| plan(mode, &config, 3200, &memory(8000), report).unwrap().note;
+        let broken = DeviceReport { devices: vec![], problem: Some("The runtime has no GPU support.".into()) };
+        assert_eq!(note(BackendMode::Auto, &found(&[])), None);
+        assert!(note(BackendMode::Gpu, &found(&[])).unwrap().contains("No compatible GPU"));
+        assert_eq!(note(BackendMode::Auto, &broken), broken.problem);
+        assert_eq!(note(BackendMode::Cpu, &broken), None);
+        assert!(note(BackendMode::Auto, &found(&[device("CUDA0", RTX, 500)])).unwrap().contains("not enough"));
+        let error = plan(BackendMode::Gpu, &config, 3200, &memory(1000), &broken).unwrap_err();
+        assert!(error.contains("no GPU support") && error.contains("1000 MB available"));
     }
 
     #[test]
     fn integrated_gpus_need_ram_for_the_whole_model() {
         let config = ResourceConfig::default();
-        let gpu = [device("AMD Radeon(TM) 860M Graphics", 7000)];
+        let gpu = found(&[device("Vulkan0", "AMD Radeon(TM) 860M Graphics", 7000)]);
         assert!(plan(BackendMode::Auto, &config, 3200, &memory(3000), &gpu).is_err());
-        assert!(plan(BackendMode::Gpu, &config, 3200, &memory(8000), &gpu).is_ok());
+        assert_eq!(order(plan(BackendMode::Gpu, &config, 3200, &memory(8000), &gpu)), "Vulkan0 CPU");
         for name in [
             "Intel(R) Iris(R) Xe Graphics",
             "Intel(R) UHD Graphics 770",
@@ -156,17 +224,11 @@ mod tests {
         ] {
             assert!(is_integrated(name), "{name}");
         }
-        for name in ["NVIDIA GeForce RTX 4060 Laptop GPU", "AMD Radeon RX 7600M XT", "Intel(R) Arc(TM) A770 Graphics"] {
+        for name in
+            [RTX, "NVIDIA GeForce RTX 4060 Laptop GPU", "AMD Radeon RX 7600M XT", "Intel(R) Arc(TM) A770 Graphics"]
+        {
             assert!(!is_integrated(name), "{name}");
         }
-    }
-
-    #[test]
-    fn explicit_modes_are_respected() {
-        let config = ResourceConfig::default();
-        let gpu = [device("NVIDIA GeForce RTX 4060", 7000)];
-        assert_eq!(plan(BackendMode::Cpu, &config, 3200, &memory(8000), &gpu), Ok(vec![BackendMode::Cpu]));
-        assert!(plan(BackendMode::Gpu, &config, 3200, &memory(8000), &[]).unwrap_err().contains("No compatible GPU"));
     }
 
     #[tokio::test(start_paused = true)]

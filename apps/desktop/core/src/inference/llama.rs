@@ -7,8 +7,11 @@
 //! environment, not the command line.
 
 use super::prompt;
-use super::{gguf, ClassificationInput, Classifier, ConfigProblem, Device, InferenceError, ModelInfo, RuntimeFactory};
-use crate::model::{BackendMode, ModelConfig, ResourceConfig};
+use super::{
+    gguf, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
+    RuntimeFactory,
+};
+use crate::model::{ModelConfig, ResourceConfig};
 use crate::platform;
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -84,27 +87,41 @@ impl RuntimeFactory for LlamaFactory {
         Ok(info)
     }
 
-    async fn devices(&self, config: &ModelConfig) -> Vec<Device> {
-        let Ok(runtime) = self.runtime(config) else { return Vec::new() };
+    async fn devices(&self, config: &ModelConfig) -> DeviceReport {
+        let problem = |text: &str| DeviceReport { devices: Vec::new(), problem: Some(text.into()) };
+        let runtime = match self.runtime(config) {
+            Ok(runtime) => runtime,
+            Err(message) => return problem(&message),
+        };
         let run = command(&runtime).arg("--list-devices").output();
-        match tokio::time::timeout(Duration::from_secs(20), run).await {
-            Ok(Ok(output)) => parse_devices(&String::from_utf8_lossy(&output.stdout)),
-            _ => Vec::new(),
+        // The first start after an installation reads several hundred megabytes of GPU libraries.
+        let output = match tokio::time::timeout(Duration::from_secs(60), run).await {
+            Ok(Ok(output)) => output,
+            Ok(Err(error)) => return problem(&format!("llama.cpp could not look for GPUs: {error}.")),
+            Err(_) => return problem("llama.cpp took too long to look for GPUs."),
+        };
+        if !output.status.success() {
+            return problem(&format!("llama.cpp could not look for GPUs ({}).", output.status));
         }
+        let devices = parse_devices(&String::from_utf8_lossy(&output.stdout));
+        if devices.is_empty() && !has_gpu_backend(&runtime) {
+            return problem("The llama.cpp version in use has no GPU support.");
+        }
+        DeviceReport { devices, problem: None }
     }
 
     async fn start(
         &self,
         config: &ModelConfig,
         resources: &ResourceConfig,
-        backend: BackendMode,
+        device: Option<&Device>,
     ) -> Result<Arc<dyn Classifier>, String> {
         let runtime = self.runtime(config)?;
         let model = config.model_path.as_ref().ok_or("No model is selected.")?;
         let port = free_port().map_err(|_| "No local port is available.")?;
         let key = crate::util::random_hex(32);
         let mut command = command(&runtime);
-        command.env("LLAMA_API_KEY", &key).args(arguments(config, resources, backend, model, port));
+        command.env("LLAMA_API_KEY", &key).args(arguments(config, resources, device, model, port));
         let mut child = command.spawn().map_err(|error| format!("llama.cpp could not be started: {error}."))?;
         let guard = platform::bind_child_lifetime(&child);
 
@@ -140,13 +157,17 @@ impl RuntimeFactory for LlamaFactory {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         let layers = log.lock().unwrap().layers;
+        if device.is_some() && config.gpu_layers.is_none() && matches!(layers, Some((0, _))) {
+            let _ = child.kill().await;
+            return Err("No part of the model fits into the free GPU memory.".into());
+        }
         let server = LlamaServer {
             child: tokio::sync::Mutex::new(child),
             _guard: guard,
             client,
             base,
             key,
-            backend: describe(layers),
+            backend: describe(layers, device),
             context_tokens: config.context_tokens,
             output_tokens: config.max_output_tokens,
         };
@@ -169,7 +190,7 @@ impl RuntimeFactory for LlamaFactory {
 fn arguments(
     config: &ModelConfig,
     resources: &ResourceConfig,
-    backend: BackendMode,
+    device: Option<&Device>,
     model: &str,
     port: u16,
 ) -> Vec<String> {
@@ -186,16 +207,27 @@ fn arguments(
     option("--cache-ram", "0".into());
     // Level 4 reports how many layers are on the GPU. It does not contain prompts.
     option("--log-verbosity", "4".into());
-    match (backend, config.gpu_layers) {
-        (BackendMode::Cpu, _) => {
+    match device {
+        None => {
             option("--device", "none".into());
             option("--gpu-layers", "0".into());
         }
-        (_, Some(layers)) => option("--gpu-layers", layers.to_string()),
-        (_, None) => {
-            option("--fit", "on".into());
-            option("--fit-target", resources.vram_margin_mib.to_string());
+        Some(device) => {
+            // Without this, llama.cpp could spread the model over several GPUs.
+            option("--device", device.id.clone());
+            match config.gpu_layers {
+                Some(layers) => option("--gpu-layers", layers.to_string()),
+                None => {
+                    option("--fit", "on".into());
+                    option("--fit-target", resources.vram_margin_mib.to_string());
+                }
+            }
         }
+    }
+    if config.runtime_path.is_none() {
+        // Reads the file in small pieces. By default llama.cpp maps it, and then a second copy
+        // of the model occupies RAM besides the one in use. Other versions may not know this.
+        option("--load-mode", "dio".into());
     }
     arguments
 }
@@ -211,12 +243,26 @@ fn free_port() -> std::io::Result<u16> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr().map(|address| address.port())
 }
 
-fn describe(layers: Option<(u32, u32)>) -> String {
-    match layers {
-        Some((0, _)) | None => "CPU".into(),
-        Some((used, total)) if used >= total => "GPU".into(),
-        Some((used, total)) => format!("GPU and CPU ({used} of {total} layers on the GPU)"),
+fn describe(layers: Option<(u32, u32)>, device: Option<&Device>) -> String {
+    match (layers, device) {
+        (Some((0, _)) | None, _) | (_, None) => "CPU".into(),
+        (Some((used, total)), Some(device)) if used >= total => format!("GPU: {}", device.label()),
+        (Some((used, total)), Some(device)) => {
+            format!("GPU and CPU: {used} of {total} layers on {}", device.label())
+        }
     }
+}
+
+/// Official Windows builds have one library per backend next to the program. A build
+/// without any `ggml-*` library may contain GPU support in the program itself.
+fn has_gpu_backend(runtime: &Path) -> bool {
+    let Some(Ok(entries)) = runtime.parent().map(std::fs::read_dir) else { return true };
+    let names: Vec<String> =
+        entries.flatten().map(|entry| entry.file_name().to_string_lossy().to_ascii_lowercase()).collect();
+    let has = |backends: &[&str]| {
+        names.iter().any(|name| backends.iter().any(|backend| name.contains(&format!("ggml-{backend}"))))
+    };
+    has(&["cuda", "vulkan", "hip", "sycl", "opencl", "openvino", "metal"]) || !has(&["cpu"])
 }
 
 /// The few facts Eclipse needs from the runtime's log. The log itself is discarded.
@@ -365,13 +411,27 @@ mod tests {
     }
 
     #[test]
+    fn a_runtime_without_gpu_support_is_recognized() {
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = directory.path().join(runtime_file_name());
+        assert!(has_gpu_backend(&runtime), "a single file may contain everything");
+        std::fs::write(directory.path().join("ggml-cpu-haswell.dll"), "").unwrap();
+        assert!(!has_gpu_backend(&runtime));
+        std::fs::write(directory.path().join("ggml-cuda.dll"), "").unwrap();
+        assert!(has_gpu_backend(&runtime));
+    }
+
+    #[test]
     fn log_facts_are_recognized() {
         let mut log = StartLog::default();
         log.read("0.00 I load_tensors: offloaded 20/33 layers to GPU");
         assert_eq!(log.layers, Some((20, 33)));
-        assert_eq!(describe(log.layers), "GPU and CPU (20 of 33 layers on the GPU)");
-        assert_eq!(describe(Some((33, 33))), "GPU");
-        assert_eq!(describe(None), "CPU");
+        let device = parse_devices("  CUDA0: NVIDIA GeForce RTX 5050 (8151 MiB, 7000 MiB free)").remove(0);
+        let device = Some(&device);
+        assert_eq!(describe(log.layers, device), "GPU and CPU: 20 of 33 layers on NVIDIA GeForce RTX 5050 (CUDA)");
+        assert_eq!(describe(Some((33, 33)), device), "GPU: NVIDIA GeForce RTX 5050 (CUDA)");
+        assert_eq!(describe(None, device), "CPU");
+        assert_eq!(describe(Some((0, 33)), None), "CPU");
         log.read("error loading model: unknown model architecture: 'future'");
         log.read("failed to load model");
         assert!(log.error.unwrap().contains("does not support the model"));
@@ -381,13 +441,18 @@ mod tests {
     fn server_is_local_and_the_key_is_not_an_argument() {
         let config = ModelConfig::default();
         let resources = ResourceConfig::default();
-        let gpu = arguments(&config, &resources, BackendMode::Gpu, "m.gguf", 1234).join(" ");
+        let device = parse_devices("  CUDA0: NVIDIA GeForce RTX 5050 (8151 MiB, 7000 MiB free)").remove(0);
+        let gpu = arguments(&config, &resources, Some(&device), "m.gguf", 1234).join(" ");
+        assert!(gpu.contains("--device CUDA0") && gpu.contains("--load-mode dio"));
         assert!(gpu.contains("--host 127.0.0.1") && gpu.contains("--fit on") && gpu.contains("--ctx-size 2048"));
         assert!(!gpu.contains("api-key"));
-        let cpu = arguments(&config, &resources, BackendMode::Cpu, "m.gguf", 1234).join(" ");
+        let cpu = arguments(&config, &resources, None, "m.gguf", 1234).join(" ");
         assert!(cpu.contains("--gpu-layers 0") && cpu.contains("--device none") && !cpu.contains("--fit"));
+        assert!(cpu.contains("--load-mode dio"));
+        let other = ModelConfig { runtime_path: Some("other".into()), ..config.clone() };
+        assert!(!arguments(&other, &resources, None, "m.gguf", 1234).join(" ").contains("--load-mode"));
         let fixed = ModelConfig { gpu_layers: Some(12), ..config };
-        let fixed = arguments(&fixed, &resources, BackendMode::Gpu, "m.gguf", 1234).join(" ");
+        let fixed = arguments(&fixed, &resources, Some(&device), "m.gguf", 1234).join(" ");
         assert!(fixed.contains("--gpu-layers 12"));
     }
 

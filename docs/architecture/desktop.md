@@ -74,7 +74,19 @@ Version 1. JSON messages of at most 256 KiB, each with a 4-byte length, both bet
 
 `llama-server` is a separate process, so a crash does not end Eclipse. It listens on a random loopback port and requires a random key that is passed through its environment. A grammar allows only the three labels. The page is marked as untrusted data in the prompt, and characters that could form control tokens are replaced.
 
-The manager checks free RAM and GPU memory before loading. It prefers the GPU, lets llama.cpp share layers with the CPU, and otherwise uses the CPU. It pauses when memory stays below the limits, waits before it resumes, and unloads the model after a session. Repeated failures lead to longer waits and finally to an error that the user can retry.
+The installer contains one llama.cpp release with several backends: CUDA for NVIDIA GPUs from the RTX 20 series on, Vulkan for other GPUs, and the CPU. `ggml-cuda.dll` is compiled in CI by `scripts/build-cuda.ps1` with native code for the RTX 30, 40 and 50 series; the rest is the official Windows release. A backend whose driver is missing is skipped.
+
+Before loading, the manager asks llama.cpp for its GPUs and compares free RAM and GPU memory with the size of the model. It then tries, in this order:
+
+1. The best GPU: dedicated before integrated, CUDA before Vulkan. If the model does not fit completely, llama.cpp shares the layers between GPU and CPU.
+2. The next one, usually Vulkan on the same GPU.
+3. The CPU alone, if the model fits into RAM. **GPU if possible** includes this fallback too.
+
+The settings show the device in use and why the GPU was not used. After two crashes on the GPU, only the CPU is used until the user tries again.
+
+llama.cpp reads the model file in small pieces instead of mapping it, so that no second copy occupies RAM. With a synthetic model of the size of Qwen3.5-4B `Q4_K_M` on the CPU, this lowered its memory from 5.2 to 3.2 GiB. The RAM prompt cache is off.
+
+The manager pauses when memory stays below the limits, waits before it resumes, and unloads the model after a session. Repeated failures lead to longer waits and finally to an error that the user can retry.
 
 Any GGUF chat model that llama.cpp supports can be used. Results depend on the model; Eclipse makes no accuracy claim.
 

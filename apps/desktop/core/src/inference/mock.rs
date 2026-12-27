@@ -5,7 +5,8 @@
 
 use super::resources::{MemorySample, ResourceMonitor};
 use super::{
-    ClassificationInput, Classifier, ConfigProblem, Device, InferenceError, ModelInfo, PageContent, RuntimeFactory,
+    ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo, PageContent,
+    RuntimeFactory,
 };
 use crate::model::{BackendMode, ModelConfig, ResourceConfig};
 use async_trait::async_trait;
@@ -103,20 +104,19 @@ impl RuntimeFactory for MockFactory {
         })
     }
 
-    async fn devices(&self, _: &ModelConfig) -> Vec<Device> {
-        if self.gpu.load(Ordering::SeqCst) {
-            vec![Device { id: "Mock0".into(), name: "Mock GPU".into(), total_mib: 8000, free_mib: 8000 }]
-        } else {
-            Vec::new()
-        }
+    async fn devices(&self, _: &ModelConfig) -> DeviceReport {
+        let device = Device { id: "Mock0".into(), name: "Mock GPU".into(), total_mib: 8000, free_mib: 8000 };
+        let devices = if self.gpu.load(Ordering::SeqCst) { vec![device] } else { Vec::new() };
+        DeviceReport { devices, problem: None }
     }
 
     async fn start(
         &self,
         _: &ModelConfig,
         _: &ResourceConfig,
-        backend: BackendMode,
+        device: Option<&Device>,
     ) -> Result<Arc<dyn Classifier>, String> {
+        let backend = if device.is_some() { BackendMode::Gpu } else { BackendMode::Cpu };
         self.starts.fetch_add(1, Ordering::SeqCst);
         let load_time = *self.load_time.lock().unwrap();
         tokio::time::sleep(load_time).await;

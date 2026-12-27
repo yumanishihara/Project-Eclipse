@@ -19,7 +19,7 @@ Eclipse does not include or download a model.
 1. Download a GGUF chat model. Recommended: Qwen3.5-4B as `Q4_K_M`, about 3 GB. **Settings → AI → Find models online** opens a search. Check the publisher and license.
 2. Choose **Choose GGUF file**.
 
-Plan about 4 GB of free GPU memory, or 4 GB of free RAM without a GPU. Without a model, the blocklist still works.
+Plan about 4 GB of free GPU memory, or 4.5 GB of free RAM without a GPU. NVIDIA GPUs from the RTX 20 series on need driver 580 or newer for CUDA; other GPUs use Vulkan. Without a model, the blocklist still works.
 
 ## Use
 
@@ -40,6 +40,8 @@ npm ci
 ```powershell
 npm run bundle
 ```
+
+For the CUDA backend, run `scripts/build-cuda.ps1` with PowerShell 7 first. It needs Visual Studio 2022, CMake and about 15 GB of disk space, and takes a long time. Without it, NVIDIA GPUs use Vulkan.
 
 The installer is in `apps/desktop/build/release/bundle/nsis`. The command downloads the llama.cpp release named in `runtime.json` and checks its SHA-256. To use your own build, first run `npm run prepare:bundle -- --runtime <folder with llama-server.exe>`, then `npm run tauri -- build --config src-tauri/tauri.bundle.conf.json`.
 
@@ -64,7 +66,8 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 | Chrome not connected | Start Eclipse, then choose **Repair connection**. Check on `chrome://extensions` that the ID is the one shown in Eclipse. Restart Chrome. |
 | Choose an AI model | Select a GGUF file. If it was moved, select it again. |
 | llama.cpp is missing | Install Eclipse again, or choose your own `llama-server.exe` under **Advanced**. |
-| AI error | Read the message under **Settings → AI** and choose **Try again**. Update the GPU driver, or run the model on the **CPU**. |
+| AI error | Read the message under **Settings → AI** and choose **Try again**. Update the GPU driver, or choose **CPU only**. |
+| AI runs on the CPU although there is a GPU | The reason is shown under **Settings → AI**. Update the GPU driver, close programs that use much GPU memory, then choose **Try again**. "No GPU support" means that a CPU-only `llama-server` is in use: install Eclipse again, or choose **Use the included version** under **Advanced**. |
 | AI paused to free memory | Close other programs, choose a smaller model or lower the limits under **Advanced**. |
 | Page checks take too long | Use the GPU, a smaller model, or a longer limit. |
 | A page is not checked | It needs a session, an active task and consent. Private sites, login pages and the whitelist are not checked. Reload pages that were open before the extension was installed. |

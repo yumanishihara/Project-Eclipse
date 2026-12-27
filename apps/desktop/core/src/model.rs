@@ -100,7 +100,9 @@ pub enum BackendMode {
     /// GPU, split between GPU and CPU, or CPU, whichever fits.
     #[default]
     Auto,
+    /// Like `Auto`, but the user is told whenever the GPU is not used.
     Gpu,
+    /// Never the GPU.
     Cpu,
 }
 

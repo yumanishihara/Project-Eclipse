@@ -3,6 +3,8 @@
 //! - `ECLIPSE_TEST_LLAMA_SERVER`: absolute path of `llama-server`
 //! - `ECLIPSE_TEST_MODEL`: a GGUF file, for example from `tests/fixtures/make-tiny-model.py`
 //!
+//! On a computer with a GPU, set `ECLIPSE_TEST_GPU=1` too.
+//!
 //! With the random test model this checks the integration, not the answers. Set
 //! `ECLIPSE_TEST_REAL_MODEL=1` with a real model to check a few obvious answers too.
 
@@ -44,12 +46,12 @@ fn input(task: &str, title: &str) -> ClassificationInput {
     }
 }
 
-async fn ready(runtime: PathBuf, model: String) -> Arc<InferenceManager> {
+async fn ready(runtime: PathBuf, model: String, backend: BackendMode) -> Arc<InferenceManager> {
     let manager = Arc::new(InferenceManager::new(Arc::new(LlamaFactory { bundled: Some(runtime) }), Arc::new(Plenty)));
     manager.set_demand(|demand| {
         demand.enabled = true;
         demand.wanted = true;
-        demand.model = ModelConfig { model_path: Some(model), ..Default::default() };
+        demand.model = ModelConfig { model_path: Some(model), backend, ..Default::default() };
     });
     manager.step().await;
     assert_eq!(manager.status().phase, AiPhase::Ready, "{:?}", manager.status());
@@ -59,7 +61,7 @@ async fn ready(runtime: PathBuf, model: String) -> Arc<InferenceManager> {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_is_loaded_answers_and_is_unloaded() {
     let Some((runtime, model)) = environment() else { return };
-    let manager = ready(runtime, model).await;
+    let manager = ready(runtime, model, BackendMode::Auto).await;
     println!("backend: {:?}", manager.status().backend);
     let limit = Duration::from_secs(60);
 
@@ -90,6 +92,26 @@ async fn a_model_is_loaded_answers_and_is_unloaded() {
     assert_eq!(manager.status().phase, AiPhase::Off);
 }
 
+/// `ECLIPSE_TEST_GPU=1` states that the computer has a usable GPU.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gpu_is_used_if_there_is_one_and_the_cpu_otherwise() {
+    let Some((runtime, model)) = environment() else { return };
+    let config = ModelConfig { model_path: Some(model.clone()), ..Default::default() };
+    let report = LlamaFactory { bundled: Some(runtime.clone()) }.devices(&config).await;
+    println!("{report:?}");
+    let expected = std::env::var_os("ECLIPSE_TEST_GPU").is_some();
+    assert_eq!(!report.devices.is_empty(), expected);
+    for (mode, gpu) in [(BackendMode::Gpu, expected), (BackendMode::Cpu, false)] {
+        let manager = ready(runtime.clone(), model.clone(), mode).await;
+        let status = manager.status();
+        println!("{mode:?}: {:?}, {:?}", status.backend, status.message);
+        assert_eq!(status.backend.unwrap().starts_with("GPU"), gpu);
+        assert_eq!(status.message.is_some(), mode == BackendMode::Gpu && !gpu);
+        assert!(manager.classify("t", &input("a", "b"), Duration::from_secs(60)).await.is_ok());
+        manager.shutdown().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn damaged_models_are_reported() {
     let Some((runtime, model)) = environment() else { return };
@@ -101,7 +123,7 @@ async fn damaged_models_are_reported() {
     let factory = LlamaFactory { bundled: Some(runtime) };
     let config = ModelConfig { model_path: Some(cut.to_string_lossy().into_owned()), ..Default::default() };
     assert!(factory.check(&config).is_ok(), "the header itself is intact");
-    let error = factory.start(&config, &ResourceConfig::default(), BackendMode::Cpu).await.err();
+    let error = factory.start(&config, &ResourceConfig::default(), None).await.err();
     println!("error: {error:?}");
     assert!(error.is_some());
 }

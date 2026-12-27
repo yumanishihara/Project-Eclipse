@@ -12,7 +12,7 @@ pub mod mock;
 pub mod prompt;
 pub mod resources;
 
-use crate::model::{BackendMode, Label, ModelConfig, ResourceConfig};
+use crate::model::{Label, ModelConfig, ResourceConfig};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -60,7 +60,7 @@ pub trait Classifier: Send + Sync {
     /// Returns the raw answer. The manager validates it with [`parse_output`].
     async fn classify(&self, input: &ClassificationInput) -> Result<String, InferenceError>;
     async fn is_alive(&self) -> bool;
-    /// Human-readable description, for example "GPU (33 of 33 layers)".
+    /// Human-readable description, for example "GPU: NVIDIA GeForce RTX 5050 (CUDA)".
     fn backend(&self) -> String;
     async fn shutdown(&self);
 }
@@ -92,16 +92,31 @@ pub struct Device {
     pub free_mib: u64,
 }
 
+impl Device {
+    /// For example "NVIDIA GeForce RTX 5050 (CUDA)".
+    pub fn label(&self) -> String {
+        format!("{} ({})", self.name, self.id.trim_end_matches(|c: char| c.is_ascii_digit()))
+    }
+}
+
+/// The GPUs a runtime can use at the moment.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeviceReport {
+    pub devices: Vec<Device>,
+    /// Why the list is empty, if more is known than that there is no GPU.
+    pub problem: Option<String>,
+}
+
 #[async_trait]
 pub trait RuntimeFactory: Send + Sync {
     fn check(&self, config: &ModelConfig) -> Result<ModelInfo, ConfigProblem>;
-    /// GPUs the runtime can use at the moment.
-    async fn devices(&self, config: &ModelConfig) -> Vec<Device>;
+    async fn devices(&self, config: &ModelConfig) -> DeviceReport;
+    /// Starts the model on one GPU, or on the CPU alone without a device.
     async fn start(
         &self,
         config: &ModelConfig,
         resources: &ResourceConfig,
-        backend: BackendMode,
+        device: Option<&Device>,
     ) -> Result<Arc<dyn Classifier>, String>;
 }
 
