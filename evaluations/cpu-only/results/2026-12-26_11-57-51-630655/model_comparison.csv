@@ -1,0 +1,5 @@
+﻿model,key,quantization,status,reason,complete_runs,threads
+Qwen3.5-4B,qwen3.5-4b,Q4_K_M,stopped by resource limits,"not enough RAM: about 3938 MiB needed plus 768 MiB kept free, 961 MiB available",0,4
+Qwen3-4B-Instruct-2507,qwen3-4b-instruct,Q4_K_M,stopped by resource limits,"not enough RAM: about 3150 MiB needed plus 768 MiB kept free, 1276 MiB available",0,4
+Ministral 3 3B Instruct,ministral-3-3b,Q4_K_M,stopped by resource limits,"not enough RAM: about 3585 MiB needed plus 768 MiB kept free, 2045 MiB available",0,4
+Granite 4.1 3B,granite-4.1-3b,Q4_K_M,stopped by resource limits,"not enough RAM: about 2770 MiB needed plus 768 MiB kept free, 2508 MiB available",0,4
