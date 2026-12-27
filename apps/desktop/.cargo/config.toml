@@ -1,0 +1,4 @@
+# Keep Rust output in the repository's already ignored "build" directory. The
+# repository structure tests scan apps/ and skip "build".
+[build]
+target-dir = "build"

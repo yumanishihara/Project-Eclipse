@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-core:
+    name: Rust core on Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - run: cargo clippy --locked -p eclipse-core -p eclipse-native-host --all-targets --features eclipse-core/mock-provider -- -D warnings
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
+      - name: Record the hash of the pinned llama.cpp release
+        shell: pwsh
+        run: |
+          $url = "https://github.com/ggml-org/llama.cpp/releases/download/b13735/llama-b13735-bin-win-vulkan-x64.zip"
+          Invoke-WebRequest $url -OutFile "$env:RUNNER_TEMP/llama.zip"
+          Get-FileHash "$env:RUNNER_TEMP/llama.zip" -Algorithm SHA256 | Format-List
+          Expand-Archive "$env:RUNNER_TEMP/llama.zip" "$env:RUNNER_TEMP/llama"
+          Get-ChildItem -Recurse "$env:RUNNER_TEMP/llama" | Select-Object FullName, Length | Format-Table -AutoSize -Wrap

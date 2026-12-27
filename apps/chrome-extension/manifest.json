@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxd9bnS5rlD25160Vxeq0mJGNIMFeHRxqN+RL3CG2NkYt9O6OaYgj3lwbx9Fiz4GJw+wZpkZsEDK5eWD23q8ZQOeeWYdsaTm5HjJgF3Gj25ysN1pN22HofZc5EH8DiP5hkW9mQqa3jTwg5FuSz0B+Oyi/7cSHZBmgf1QXVcIFkhw7Mulj736wtmBGF/CJId3T4Jvfps7wDsEsstRPIVibX/nFVvA4ZkO8ZPcuSKxajasgW1Li+kIPH1/RGypjjJZ/QIOD2vFnEJHzuvq3cq+3anetwkLxCK4Opncnloq/fBvMnHfWWQm7Bh228Lt3p1ZnYQDn7PXSUOk52cEw5omu0QIDAQAB",
   "name": "Project Eclipse Prototype",
   "version": "0.4.1",
   "description": "Voluntary website blocking and opt-in, temporary local page extraction.",

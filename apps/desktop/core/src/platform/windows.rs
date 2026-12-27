@@ -1,0 +1,286 @@
+//! Windows 11.
+
+use std::ffi::c_void;
+use std::io;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Mutex;
+use std::time::Duration;
+use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient, NamedPipeServer, ServerOptions};
+use tokio::process::{Child, Command};
+use windows::core::{w, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_PIPE_BUSY, HANDLE, HLOCAL};
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows::Win32::Security::{
+    GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
+use windows::Win32::System::Performance::{
+    PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+    PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_LARGE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+};
+use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use winreg::enums::HKEY_CURRENT_USER;
+use winreg::RegKey;
+
+const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+
+/// `%LOCALAPPDATA%\ProjectEclipse`, which other users cannot read.
+pub fn default_data_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|base| PathBuf::from(base).join("ProjectEclipse"))
+}
+
+/// Folders below the user profile inherit permissions for this user only.
+pub fn create_private_dir(directory: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(directory)
+}
+
+pub fn endpoint(data_dir: &Path) -> String {
+    let folder = data_dir.to_string_lossy().to_lowercase();
+    format!(r"\\.\pipe\project-eclipse-{}", &crate::util::sha256_hex(folder.as_bytes())[..32])
+}
+
+pub struct Listener {
+    name: String,
+    next: Option<NamedPipeServer>,
+}
+
+impl Listener {
+    pub fn bind(endpoint: &str) -> io::Result<Self> {
+        // `first` fails if another process already owns the name.
+        let next = Some(create_pipe(endpoint, true)?);
+        Ok(Self { name: endpoint.to_string(), next })
+    }
+
+    pub async fn accept(&mut self) -> io::Result<NamedPipeServer> {
+        if self.next.is_none() {
+            self.next = Some(create_pipe(&self.name, false)?);
+        }
+        self.next.as_ref().expect("created above").connect().await?;
+        let connected = self.next.take().expect("still present");
+        // Create the next instance at once, so that the name never disappears.
+        self.next = create_pipe(&self.name, false).ok();
+        Ok(connected)
+    }
+}
+
+/// A pipe that only the current user can open, and never from another computer.
+fn create_pipe(name: &str, first: bool) -> io::Result<NamedPipeServer> {
+    let rules: Vec<u16> = format!("D:P(A;;GA;;;{})", current_user_sid()?).encode_utf16().chain([0]).collect();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `rules` is terminated, and the descriptor is freed after its last use.
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(rules.as_ptr()),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            None,
+        )?;
+        let mut attributes = SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: false.into(),
+        };
+        let pipe = ServerOptions::new()
+            .first_pipe_instance(first)
+            .reject_remote_clients(true)
+            .create_with_security_attributes_raw(name, (&raw mut attributes).cast::<c_void>());
+        LocalFree(Some(HLOCAL(descriptor.0)));
+        pipe
+    }
+}
+
+fn current_user_sid() -> io::Result<String> {
+    // SAFETY: buffers have the size Windows asked for, and all handles are released.
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
+        let mut size = 0;
+        let _ = GetTokenInformation(token, TokenUser, None, 0, &mut size);
+        // u64 elements give the alignment TOKEN_USER needs.
+        let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+        let result = GetTokenInformation(token, TokenUser, Some(buffer.as_mut_ptr().cast()), size, &mut size);
+        let _ = CloseHandle(token);
+        result?;
+        let user = &*buffer.as_ptr().cast::<TOKEN_USER>();
+        let mut text = PWSTR::null();
+        ConvertSidToStringSidW(user.User.Sid, &mut text)?;
+        let sid = text.to_string().map_err(io::Error::other);
+        LocalFree(Some(HLOCAL(text.0.cast())));
+        sid
+    }
+}
+
+pub async fn connect(endpoint: &str) -> io::Result<NamedPipeClient> {
+    for _ in 0..20 {
+        match ClientOptions::new().open(endpoint) {
+            // All instances are in use for a moment while the server creates another one.
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY.0 as i32) => {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            result => return result,
+        }
+    }
+    Err(io::ErrorKind::TimedOut.into())
+}
+
+pub fn prepare_background_process(command: &mut Command) {
+    command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+}
+
+/// A job object that ends the child when Eclipse ends, even after a crash.
+pub struct ChildGuard {
+    _job: Option<OwnedHandle>,
+}
+
+pub fn bind_child_lifetime(child: &Child) -> ChildGuard {
+    let create = || -> Option<OwnedHandle> {
+        let process = HANDLE(child.raw_handle()?);
+        // SAFETY: the job handle is owned immediately, and the structure matches its class.
+        unsafe {
+            let job = OwnedHandle::from_raw_handle(CreateJobObjectW(None, PCWSTR::null()).ok()?.0);
+            let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let handle = HANDLE(job.as_raw_handle());
+            SetInformationJobObject(
+                handle,
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            )
+            .ok()?;
+            AssignProcessToJobObject(handle, process).ok()?;
+            Some(job)
+        }
+    };
+    ChildGuard { _job: create() }
+}
+
+pub fn spawn_detached(program: &Path) -> io::Result<()> {
+    let spawn = |flags| {
+        std::process::Command::new(program)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(flags)
+            .spawn()
+            .map(|_| ())
+    };
+    // Chrome may end everything in the host's job, so the application has to leave it.
+    spawn(CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(CREATE_NEW_PROCESS_GROUP))
+}
+
+fn registry_path(name: &str) -> String {
+    format!(r"Software\Google\Chrome\NativeMessagingHosts\{name}")
+}
+
+pub fn install_host_manifest(name: &str, data_dir: &Path, json: &[u8]) -> io::Result<PathBuf> {
+    let file = data_dir.join(format!("{name}.json"));
+    crate::store::write_atomic(&file, json)?;
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(registry_path(name))?;
+    key.set_value("", &file.as_os_str())?;
+    Ok(file)
+}
+
+pub fn remove_host_manifest(name: &str, data_dir: &Path) -> io::Result<()> {
+    let _ = std::fs::remove_file(data_dir.join(format!("{name}.json")));
+    match RegKey::predef(HKEY_CURRENT_USER).delete_subkey(registry_path(name)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// System-wide use of dedicated memory on the GPU that has the most of it. The
+/// performance counter is the one Task Manager shows and works for every vendor.
+pub struct GpuMemory {
+    counter: Mutex<Counter>,
+    total: u64,
+    /// Counter instances start with the identifier of their adapter.
+    instance: String,
+}
+
+struct Counter {
+    query: PDH_HQUERY,
+    counter: PDH_HCOUNTER,
+}
+
+// SAFETY: PDH handles may be used from any thread; the mutex prevents parallel use.
+unsafe impl Send for Counter {}
+
+impl Drop for Counter {
+    fn drop(&mut self) {
+        // SAFETY: the query was opened in `GpuMemory::open` and is closed once.
+        unsafe { PdhCloseQuery(self.query) };
+    }
+}
+
+impl GpuMemory {
+    pub fn open() -> Option<Self> {
+        // SAFETY: plain COM and PDH calls with valid output pointers.
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+            let adapter = (0..)
+                .map_while(|index| factory.EnumAdapters1(index).ok())
+                .filter_map(|adapter| adapter.GetDesc1().ok())
+                .max_by_key(|description| description.DedicatedVideoMemory)
+                // Integrated GPUs reserve little memory; RAM is what matters for them.
+                .filter(|description| description.DedicatedVideoMemory >= 1 << 30)?;
+            let mut query = PDH_HQUERY::default();
+            if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
+                return None;
+            }
+            let mut holder = Counter { query, counter: PDH_HCOUNTER::default() };
+            let path = w!("\\GPU Adapter Memory(*)\\Dedicated Usage");
+            if PdhAddEnglishCounterW(holder.query, path, 0, &mut holder.counter) != 0 {
+                return None;
+            }
+            let id = adapter.AdapterLuid;
+            Some(Self {
+                counter: Mutex::new(holder),
+                total: adapter.DedicatedVideoMemory as u64,
+                instance: format!("luid_0x{:08x}_0x{:08x}_", id.HighPart, id.LowPart),
+            })
+        }
+    }
+
+    /// Total and used bytes.
+    pub fn sample(&self) -> Option<(u64, u64)> {
+        let holder = self.counter.lock().ok()?;
+        // SAFETY: the buffer has the size and alignment PDH asked for, and the names
+        // in it are read before it is freed.
+        unsafe {
+            if PdhCollectQueryData(holder.query) != 0 {
+                return None;
+            }
+            let (mut size, mut count) = (0u32, 0u32);
+            let first = PdhGetFormattedCounterArrayW(holder.counter, PDH_FMT_LARGE, &mut size, &mut count, None);
+            if first != PDH_MORE_DATA {
+                return None;
+            }
+            let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+            let items = buffer.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+            if PdhGetFormattedCounterArrayW(holder.counter, PDH_FMT_LARGE, &mut size, &mut count, Some(items)) != 0 {
+                return None;
+            }
+            let used = std::slice::from_raw_parts(items, count as usize)
+                .iter()
+                .filter(|item| {
+                    item.szName.to_string().is_ok_and(|name| name.to_lowercase().starts_with(&self.instance))
+                })
+                .map(|item| item.FmtValue.Anonymous.largeValue.max(0) as u64)
+                .sum();
+            Some((self.total, used))
+        }
+    }
+}
