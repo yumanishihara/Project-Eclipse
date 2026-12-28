@@ -7,27 +7,34 @@ const root = new URL("../../apps/chrome-extension/", import.meta.url);
 
 test("manifest declares only authorized permissions, packaged resources and scoped blocking access", async () => {
   const manifest = JSON.parse(await readFile(new URL("manifest.json", root), "utf8"));
-  const matches = ["youtube.com", "instagram.com", "x.com", "tiktok.com", "facebook.com"].map((domain) => `*://*.${domain}/*`);
+  // Strict rules redirect any website the user lists, which Chrome allows only with host access.
+  const matches = ["http://*/*", "https://*/*"];
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.version, "0.4.1");
   assert.equal(manifest.minimum_chrome_version, "116");
-  assert.deepEqual(manifest.permissions, ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "sidePanel"]);
+  assert.deepEqual(manifest.permissions, ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "sidePanel", "nativeMessaging", "alarms"]);
   assert.deepEqual(manifest.host_permissions, matches);
   assert.deepEqual(manifest.background, { service_worker: "background.js", type: "module" });
   assert.deepEqual(manifest.action, { default_title: "Project Eclipse", default_popup: "popup/popup.html" });
   assert.deepEqual(manifest.side_panel, { default_path: "sidepanel/sidepanel.html" });
   assert.deepEqual(manifest.content_scripts, [{
+    matches,
+    js: ["extraction/page-text.js", "extraction/search-query.js", "assessment/page-content.js", "assessment/overlay.js", "assessment/content.js"],
+    run_at: "document_start", all_frames: false, world: "ISOLATED"
+  }, {
     matches: ["http://*/*", "https://*/*"],
     js: ["extraction/page-text.js", "extraction/search-query.js", "content.js"],
     run_at: "document_idle", all_frames: false, world: "ISOLATED"
   }]);
   assert.deepEqual(manifest.web_accessible_resources, [{
-    resources: ["pages/blocked.html", "pages/blocked.css"], matches
+    resources: ["pages/blocked.html", "pages/blocked.css", "pages/blocked.js"], matches
   }]);
   for (const path of [manifest.background.service_worker, manifest.action.default_popup,
     "popup/popup.js", "popup/extraction-control.js", "popup/popup.css", "popup/panel-open.js",
     "blocking/rules.js", "blocking/state.js", manifest.side_panel.default_path,
-    "sidepanel/sidepanel.js", "sidepanel/sidepanel.css", ...manifest.content_scripts[0].js,
+    "sidepanel/sidepanel.js", "sidepanel/sidepanel.css", "popup/desktop-status.js",
+    "desktop/connection.js", "desktop/enforcement.js", "assessment/worker.js",
+    ...manifest.content_scripts.flatMap(({ js }) => js),
     ...manifest.web_accessible_resources[0].resources]) {
     assert.ok((await readFile(new URL(path, root), "utf8")).length > 0);
   }
@@ -41,12 +48,15 @@ test("manifest declares only authorized permissions, packaged resources and scop
 test("worker dispatches panel reads once, preserves popup controls, and registers lifecycle listeners synchronously", async (t) => {
   const panelURL = "chrome-extension://eclipse/sidepanel/sidepanel.html?windowId=42&panelInstance=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const events = {};
+  const port = { onMessage: { addListener() {} }, onDisconnect: { addListener() {} }, postMessage() {} };
   const event = (name) => ({ addListener(callback) { events[name] = callback; } });
   const local = { extractionEnabled: false, blockingEnabled: false };
   globalThis.chrome = {
     runtime: { id: "eclipse", getURL: (path) => `chrome-extension://eclipse/${path}`,
       onInstalled: event("installed"), onStartup: event("startup"), onMessage: event("message"),
-      async getContexts() { return [{ contextType: "SIDE_PANEL", documentId: "panel-doc", documentUrl: panelURL, windowId: 42 }]; } },
+      async getContexts() { return [{ contextType: "SIDE_PANEL", documentId: "panel-doc", documentUrl: panelURL, windowId: 42 }]; },
+      connectNative(name) { assert.equal(name, "com.project_eclipse.host"); return port; } },
+    alarms: { onAlarm: event("alarm"), async create() {}, async clear() {} },
     storage: { local: { async get() { return { ...local }; }, async set(values) { Object.assign(local, values); } },
       session: { async get() { return {}; }, async setAccessLevel() {}, async remove() {} } },
     declarativeNetRequest: { async getDynamicRules() { return []; } },
@@ -58,7 +68,7 @@ test("worker dispatches panel reads once, preserves popup controls, and register
   };
   t.after(() => { delete globalThis.chrome; });
   await import(new URL("background.js?extension-contract", root));
-  for (const name of ["installed", "startup", "message", "removed", "replaced", "activated", "attached", "detached", "permission-added", "permission-removed",
+  for (const name of ["installed", "startup", "message", "removed", "replaced", "activated", "attached", "detached", "permission-added", "permission-removed", "alarm",
     "onBeforeNavigate", "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onErrorOccurred"]) {
     assert.equal(typeof events[name], "function");
   }
@@ -78,6 +88,11 @@ test("worker dispatches panel reads once, preserves popup controls, and register
   assert.deepEqual(await send({ type: "GET_BLOCKING_STATE" }, popup), { ok: true, blockingEnabled: false });
   assert.deepEqual(await send({ type: "GET_EXTRACTION_STATE" }, popup), { ok: true, extractionEnabled: false });
   assert.deepEqual(await send({ type: "GET_ACTIVE_TAB_EXTRACTION", windowId: 42 }, popup), { ok: false, error: "VIEW_UNAVAILABLE" });
+  assert.deepEqual(await send({ type: "GET_DESKTOP_STATUS" }, popup), {
+    ok: true, connection: "connecting", strictHeld: false, sessionActive: false, sessionEndsAt: null, hasTasks: false, ai: null
+  });
+  assert.deepEqual(await send({ type: "GET_DESKTOP_STATUS" }, { id: "eclipse", url: "https://example.com/", tab: { id: 1 }, frameId: 0 }),
+    { ok: false, code: "invalid", message: "Unauthorized request." });
   assert.equal(events.message({ type: "UNKNOWN" }, panel, () => assert.fail()), undefined);
   assert.equal(events.message(null, panel, () => assert.fail()), undefined);
   assert.deepEqual(local, { extractionEnabled: false, blockingEnabled: false });

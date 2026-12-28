@@ -1,0 +1,58 @@
+[package]
+name = "eclipse-core"
+description = "Platform-independent decision, storage, inference and messaging logic for Project Eclipse"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# Development and tests only. The desktop application never enables this feature,
+# so a shipped build contains no simulated classifier.
+mock-provider = []
+
+[dependencies]
+async-trait = "0.1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+getrandom = "0.3"
+hmac = "0.12"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+sysinfo = { version = "0.36", default-features = false, features = ["system"] }
+tokio.workspace = true
+tokio-util = "0.7"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dxgi",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_JobObjects",
+  "Win32_System_Performance",
+  "Win32_System_Threading",
+] }
+winreg = "0.55"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util", "io-std"] }
+
+[[example]]
+name = "headless"
+required-features = ["mock-provider"]
+
+[[test]]
+name = "engine"
+required-features = ["mock-provider"]
+
+[[test]]
+name = "ipc"
+required-features = ["mock-provider"]

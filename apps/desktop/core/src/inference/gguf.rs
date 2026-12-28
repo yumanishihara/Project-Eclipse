@@ -1,0 +1,260 @@
+//! Reads the header of a GGUF file to reject wrong files before starting llama.cpp.
+
+use super::{Layout, ModelInfo};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
+
+const MAX_KEYS: u64 = 4096;
+const MAX_TENSORS: u64 = 1 << 16;
+const MAX_STRING: u64 = 1 << 20;
+const MAX_ARRAY: u64 = 1 << 24;
+
+pub fn inspect(path: &Path) -> Result<ModelInfo, String> {
+    let metadata = std::fs::metadata(path).map_err(|_| "The model file was not found.")?;
+    if !metadata.is_file() {
+        return Err("The model path is not a file.".into());
+    }
+    let (header, layout) = File::open(path)
+        .map_err(|_| "The model file could not be opened.".to_string())
+        .and_then(|file| read_header(BufReader::new(file), metadata.len()))?;
+    let architecture = header.get("general.architecture").cloned().ok_or("The model file names no architecture.")?;
+    let kind = header.get("general.type").map(String::as_str).unwrap_or("model");
+    if architecture == "clip" || kind == "mmproj" {
+        return Err("This is the vision part of a model. Select the main model file.".into());
+    }
+    if matches!(kind, "adapter" | "imatrix" | "vocab") {
+        return Err("This file is not a complete model.".into());
+    }
+    let file_name = path.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_secs());
+    Ok(ModelInfo {
+        name: file_name.clone(),
+        size_mib: metadata.len() / (1024 * 1024),
+        fingerprint: crate::util::sha256_hex(
+            format!("{file_name}|{architecture}|{}|{modified}", metadata.len()).as_bytes(),
+        ),
+        architecture,
+        layout,
+    })
+}
+
+/// Returns the string values and what the list of tensors says about memory.
+fn read_header(mut reader: impl Read + Seek, file_size: u64) -> Result<(HashMap<String, String>, Layout), String> {
+    let damaged = |_| "The model file is damaged or incomplete.".to_string();
+    let mut magic = [0u8; 4];
+    reader.read_exact(&mut magic).map_err(damaged)?;
+    if &magic != b"GGUF" {
+        return Err("This is not a GGUF model file.".into());
+    }
+    let version = u32(&mut reader).map_err(damaged)?;
+    if !(2..=3).contains(&version) {
+        return Err(format!("GGUF version {version} is not supported."));
+    }
+    let tensors = u64(&mut reader).map_err(damaged)?;
+    let keys = u64(&mut reader).map_err(damaged)?;
+    if keys > MAX_KEYS || tensors > MAX_TENSORS {
+        return Err("The model file is damaged or incomplete.".into());
+    }
+    let mut values = HashMap::new();
+    let mut layout = Layout::default();
+    for _ in 0..keys {
+        let key = string(&mut reader).map_err(damaged)?;
+        let kind = u32(&mut reader).map_err(damaged)?;
+        if kind == 8 {
+            values.insert(key, string(&mut reader).map_err(damaged)?);
+        } else if kind == 4 && key.ends_with(".block_count") {
+            layout.layers = u32(&mut reader).map_err(damaged)?;
+        } else {
+            skip(&mut reader, kind, 0).map_err(damaged)?;
+        }
+    }
+    read_tensors(&mut reader, tensors, file_size, &mut layout).map_err(damaged)?;
+    Ok((values, layout))
+}
+
+/// The size of a tensor is the distance to the next one.
+fn read_tensors(reader: &mut (impl Read + Seek), count: u64, file_size: u64, layout: &mut Layout) -> io::Result<()> {
+    let mut offsets = Vec::new();
+    let (mut embedding, mut ram_only, mut output) = (None, None, false);
+    for _ in 0..count {
+        let name = string(reader)?;
+        let dimensions = u32(reader)?;
+        if dimensions > 8 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        for _ in 0..dimensions {
+            u64(reader)?;
+        }
+        let _kind = u32(reader)?;
+        let offset = u64(reader)?;
+        offsets.push(offset);
+        match name.as_str() {
+            "token_embd.weight" => embedding = Some(offset),
+            "per_layer_token_embd.weight" => ram_only = Some(offset),
+            "output.weight" => output = true,
+            _ => {}
+        }
+    }
+    offsets.push(file_size.saturating_sub(reader.stream_position()?));
+    offsets.sort_unstable();
+    let size = |offset: Option<u64>| {
+        let next = offset.and_then(|offset| offsets.iter().find(|other| **other > offset).map(|next| next - offset));
+        next.unwrap_or(0).div_ceil(1024 * 1024)
+    };
+    layout.embedding_mib = size(embedding);
+    layout.ram_only_mib = size(ram_only);
+    layout.tied = embedding.is_some() && !output;
+    Ok(())
+}
+
+fn u32(reader: &mut impl Read) -> io::Result<u32> {
+    let mut buffer = [0; 4];
+    reader.read_exact(&mut buffer)?;
+    Ok(u32::from_le_bytes(buffer))
+}
+
+fn u64(reader: &mut impl Read) -> io::Result<u64> {
+    let mut buffer = [0; 8];
+    reader.read_exact(&mut buffer)?;
+    Ok(u64::from_le_bytes(buffer))
+}
+
+fn string(reader: &mut impl Read) -> io::Result<String> {
+    let length = u64(reader)?;
+    if length > MAX_STRING {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut buffer = vec![0; length as usize];
+    reader.read_exact(&mut buffer)?;
+    Ok(String::from_utf8_lossy(&buffer).into_owned())
+}
+
+fn skip(reader: &mut (impl Read + Seek), kind: u32, depth: u8) -> io::Result<()> {
+    let size = match kind {
+        0 | 1 | 7 => 1,
+        2 | 3 => 2,
+        4..=6 => 4,
+        10..=12 => 8,
+        8 => {
+            let length = u64(reader)?;
+            if length > MAX_STRING {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            length as i64
+        }
+        9 if depth < 4 => {
+            let element = u32(reader)?;
+            let count = u64(reader)?;
+            if count > MAX_ARRAY {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            let fixed = match element {
+                0 | 1 | 7 => Some(1),
+                2 | 3 => Some(2),
+                4..=6 => Some(4),
+                10..=12 => Some(8),
+                _ => None,
+            };
+            if let Some(size) = fixed {
+                reader.seek(SeekFrom::Current(size * count as i64))?;
+            } else {
+                for _ in 0..count {
+                    skip(reader, element, depth + 1)?;
+                }
+            }
+            return Ok(());
+        }
+        _ => return Err(io::ErrorKind::InvalidData.into()),
+    };
+    // `seek` would accept a position after the end of the file; the next read fails then.
+    if size <= 16 {
+        let mut buffer = [0; 16];
+        reader.read_exact(&mut buffer[..size as usize])
+    } else {
+        reader.seek(SeekFrom::Current(size)).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn sample(entries: &[(&str, &str)]) -> Vec<u8> {
+    let mut data = b"GGUF".to_vec();
+    data.extend(3u32.to_le_bytes());
+    data.extend(2u64.to_le_bytes());
+    data.extend((entries.len() as u64 + 3).to_le_bytes());
+    let text = |data: &mut Vec<u8>, value: &str| {
+        data.extend((value.len() as u64).to_le_bytes());
+        data.extend(value.as_bytes());
+    };
+    // One number and one array of strings, which must be skipped correctly.
+    text(&mut data, "general.count");
+    data.extend(4u32.to_le_bytes());
+    data.extend(7u32.to_le_bytes());
+    text(&mut data, "tokenizer.ggml.tokens");
+    data.extend(9u32.to_le_bytes());
+    data.extend(8u32.to_le_bytes());
+    data.extend(2u64.to_le_bytes());
+    text(&mut data, "a");
+    text(&mut data, "a much longer token than sixteen bytes");
+    for (key, value) in entries {
+        text(&mut data, key);
+        data.extend(8u32.to_le_bytes());
+        text(&mut data, value);
+    }
+    text(&mut data, "test.block_count");
+    data.extend(4u32.to_le_bytes());
+    data.extend(32u32.to_le_bytes());
+    // Two tensors, of which only the list exists. The second one starts after 3 MiB.
+    for (name, offset) in [("token_embd.weight", 0u64), ("blk.0.attn_q.weight", 3 << 20)] {
+        text(&mut data, name);
+        data.extend(2u32.to_le_bytes());
+        data.extend([1u64.to_le_bytes(), 1u64.to_le_bytes()].concat());
+        data.extend(0u32.to_le_bytes());
+        data.extend(offset.to_le_bytes());
+    }
+    data
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(data: &[u8]) -> Result<ModelInfo, String> {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("Test-Q4_K_M.gguf");
+        std::fs::write(&file, data).unwrap();
+        inspect(&file)
+    }
+
+    #[test]
+    fn valid_header_is_read() {
+        let info = check(&sample(&[("general.architecture", "qwen35")])).unwrap();
+        assert_eq!(info.architecture, "qwen35");
+        assert_eq!(info.name, "Test-Q4_K_M");
+        assert_eq!(info.layout, Layout { embedding_mib: 3, ram_only_mib: 0, tied: true, layers: 32 });
+    }
+
+    #[test]
+    fn wrong_files_are_rejected() {
+        let good = sample(&[("general.architecture", "qwen35")]);
+        assert!(check(b"MZ not a model").unwrap_err().contains("not a GGUF"));
+        assert!(check(b"").is_err());
+        assert!(check(&sample(&[])).unwrap_err().contains("architecture"));
+        assert!(check(&sample(&[("general.architecture", "clip")])).unwrap_err().contains("vision"));
+        for length in 4..good.len() {
+            assert!(check(&good[..length]).is_err(), "truncated at {length}");
+        }
+        let mut version = good.clone();
+        version[4] = 9;
+        assert!(check(&version).unwrap_err().contains("version 9"));
+        let mut huge = good;
+        huge[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(check(&huge).is_err());
+        assert!(inspect(Path::new("/nonexistent/model.gguf")).is_err());
+    }
+}

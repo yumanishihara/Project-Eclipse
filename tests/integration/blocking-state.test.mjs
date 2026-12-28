@@ -267,6 +267,8 @@ test("worker registers synchronous listeners, dispatches async once, and ignores
     .map((name) => [name, { addListener(callback) { permissionListeners[name] = callback; } }]));
   chrome.runtime.getContexts = async () => [{ contextType: "SIDE_PANEL", documentId: "panel-doc",
     documentUrl: "chrome-extension://eclipse/sidepanel/sidepanel.html", windowId: 42 }];
+  chrome.alarms = { onAlarm: { addListener() {} }, async create() {}, async clear() {} };
+  chrome.runtime.connectNative = () => ({ onMessage: { addListener() {} }, onDisconnect: { addListener() {} } });
   const listeners = {};
   for (const name of ["onInstalled", "onStartup", "onMessage"]) {
     chrome.runtime[name] = { addListener(callback) { listeners[name] = callback; } };

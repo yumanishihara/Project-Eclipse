@@ -1,8 +1,22 @@
 import { createBlockingController } from "./blocking/state.js";
 import { createExtractionController } from "./extraction/cache.js";
+import { createConnection } from "./desktop/connection.js";
+import { createEnforcement } from "./desktop/enforcement.js";
+import { createAssessmentController } from "./assessment/worker.js";
 
 const blocking = createBlockingController();
 const extraction = createExtractionController();
+
+// The desktop application decides; this worker only forwards requests and enforces.
+const connection = createConnection({
+  onPolicy: (policy) => enforcement.setPolicy(policy),
+  onStatus: (status) => { if (status !== "connected") enforcement.setConnected(false); }
+});
+const enforcement = createEnforcement({
+  onChange: () => { void assessment.changed(); },
+  reconnect: () => connection.connect()
+});
+const assessment = createAssessmentController({ connection, enforcement });
 
 function initialize(freshInstall = false) {
   blocking.initialize(freshInstall).then((result) => {
@@ -19,11 +33,12 @@ chrome.runtime.onStartup.addListener(() => initialize());
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const blockingRequest = ["GET_BLOCKING_STATE", "SET_BLOCKING_ENABLED"].includes(message?.type);
   const extractionRequest = ["GET_EXTRACTION_STATE", "SET_EXTRACTION_ENABLED", "PAGE_EXTRACTED", "GET_ACTIVE_TAB_EXTRACTION"].includes(message?.type);
-  if (!blockingRequest && !extractionRequest) return;
+  const assessmentRequest = assessment.handles(message?.type);
+  if (!blockingRequest && !extractionRequest && !assessmentRequest) return;
   const respond = (response) => {
     try { sendResponse(response); } catch { /* The popup may have closed; do not send twice. */ }
   };
-  const controller = blockingRequest ? blocking : extraction;
+  const controller = blockingRequest ? blocking : extractionRequest ? extraction : assessment;
   controller.handle(message, sender).then(respond, () => {
     respond({ ok: false, error: "Unable to process extension request." });
   });
@@ -35,7 +50,10 @@ for (const [event, kind] of [
   ["onHistoryStateUpdated", "route"], ["onReferenceFragmentUpdated", "route"],
   ["onErrorOccurred", "error"]
 ]) {
-  chrome.webNavigation[event].addListener((details) => { extraction.navigate(kind, details); });
+  chrome.webNavigation[event].addListener((details) => {
+    extraction.navigate(kind, details);
+    if (kind === "route") assessment.route(details);
+  });
 }
 chrome.tabs.onRemoved.addListener((tabId) => { extraction.removeTab(tabId); });
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
@@ -47,3 +65,8 @@ chrome.tabs.onAttached.addListener((tabId) => { extraction.invalidateTabView(tab
 chrome.tabs.onDetached.addListener((tabId) => { extraction.invalidateTabView(tabId); });
 chrome.permissions.onAdded.addListener(() => { extraction.invalidateAccess(); });
 chrome.permissions.onRemoved.addListener(() => { extraction.invalidateAccess(); });
+chrome.alarms.onAlarm.addListener(({ name }) => { void enforcement.onAlarm(name); });
+
+// Every start of the worker: release outdated strict rules, then connect.
+void enforcement.start();
+connection.connect();

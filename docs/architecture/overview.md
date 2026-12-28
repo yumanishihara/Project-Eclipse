@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Project Eclipse currently implements a local-only Chrome Manifest V3 focus-management prototype: voluntary website blocking, independently opt-in page metadata capture, and a native read-only side panel. It is not the complete Eclipse product. AI classification, desktop integration and anti-circumvention are not implemented.
+Project Eclipse consists of a Windows application, which manages focus sessions and checks pages with a local AI model, and a Chrome Manifest V3 extension, which enforces the result. The extension also works alone: voluntary website blocking, independently opt-in page metadata capture, and a native read-only side panel. Monitoring of desktop applications is not implemented, and anti-circumvention is not a goal.
 
 ## Document Responsibilities
 
@@ -8,12 +8,16 @@ Project Eclipse currently implements a local-only Chrome Manifest V3 focus-manag
 | --- | --- |
 | [Overview](overview.md) | Product boundary, component relationships and repository map |
 | [Chrome extension](chrome-extension.md) | Implemented architecture, data/API contracts, security boundaries and decision rationale |
+| [Desktop](desktop.md) | Decision rules, protocol, AI runtime, privacy and security of the application |
+| [Desktop guide](../desktop-guide.md) | Installation, use, building and troubleshooting |
 | [Requirements](../requirements.md) | Stable requirement IDs, implementation status, acceptance expectations and unresolved review items |
 | [Roadmap](../roadmap.md) | Current maintenance target, verification gaps and unassigned future direction |
 
-Manual acceptance procedures live in [blocking](../../tests/manual/blocking.md), [metadata](../../tests/manual/metadata.md) and [side panel](../../tests/manual/sidepanel.md). These are procedures, not evidence that Chrome checks passed.
+Manual acceptance procedures live in [desktop](../../tests/manual/desktop-acceptance.md), [blocking](../../tests/manual/blocking.md), [metadata](../../tests/manual/metadata.md) and [side panel](../../tests/manual/sidepanel.md). These are procedures, not evidence that Chrome checks passed.
 
 ## Components
+
+This diagram shows the extension without the application. [Desktop](desktop.md) shows how both work together.
 
 ```mermaid
 flowchart TD
@@ -42,13 +46,17 @@ The only supported unpacked extension root is `apps/chrome-extension/`. Load tha
 | `apps/chrome-extension/blocking/` | Canonical DNR rules and serialized preference reconciliation |
 | `apps/chrome-extension/content.js` | Authorized capture orchestration and bounded refresh |
 | `apps/chrome-extension/extraction/` | Metadata, URL/search helpers and private session cache/lifecycle controller |
+| `apps/chrome-extension/desktop/` | Connection to the application, blocklist rules |
+| `apps/chrome-extension/assessment/` | Page checks and overlay |
+| `apps/desktop/` | Windows application, messaging host and installer |
 | `apps/chrome-extension/popup/` | Verified independent switches and gesture-based panel opener |
 | `apps/chrome-extension/sidepanel/` | Own-window read controller and inert metadata presentation |
 | `apps/chrome-extension/pages/` | Static local redirect destination |
+| `tests/integration/browser/` | Tests in Chromium with the messaging host and engine; need Playwright |
 | `tests/` | Dependency-free automated tests, synthetic fixtures and manual procedures |
 | `tests/fixture-server.mjs` | Manual-only loopback fixture server |
 
-There is no build step, framework, remote service or dependency requirement for the extension. Do not create desktop/shared-package scaffolding until an authorized task actually needs it.
+There is no build step, framework, remote service or dependency requirement for the extension.
 
 ## Architecture Validation And Governance
 
@@ -64,7 +72,7 @@ Structural success is not authorization. [AGENTS.md](../../AGENTS.md) still requ
 
 Declared scripts cover all accessible HTTP(S) websites, including ordinary sensitive sites, not an allowlist. Chrome site-access settings and browser restrictions still govern injection. Broad access can expose sensitive titles, descriptions, headings and submitted searches even without body excerpts. Filters and URL redaction are not exhaustive secret detection.
 
-Captured metadata stays in the local extension context and temporary session cache; it is not durable browsing history. Use only synthetic data in diagnostics, prompts and test artifacts. Blocking is voluntary, affects eligible new main-frame requests, and can be bypassed by disabling/uninstalling the extension or withholding access.
+Metadata captured for the side panel stays in the local extension context and temporary session cache; it is not durable browsing history. Page checks send a text sample to the local application, see [desktop](desktop.md#privacy-and-security). Use only synthetic data in diagnostics, prompts and test artifacts. Blocking is voluntary, affects eligible new main-frame requests, and can be bypassed by disabling/uninstalling the extension or withholding access.
 
 ## Historical Provenance
 

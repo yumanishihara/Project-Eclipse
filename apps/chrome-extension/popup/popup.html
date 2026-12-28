@@ -8,10 +8,18 @@
     <script src="popup.js" defer></script>
     <script src="extraction-control.js" defer></script>
     <script src="panel-open.js" defer></script>
+    <script src="desktop-status.js" defer></script>
   </head>
   <body>
     <main>
       <h1>Project Eclipse</h1>
+      <section class="desktop-section" aria-labelledby="desktop-heading">
+        <h2 id="desktop-heading">Focus session</h2>
+        <p id="desktop-session" role="status" aria-live="polite">Loading...</p>
+        <p id="desktop-detail" class="note"></p>
+        <button id="desktop-open" type="button">Open Eclipse</button>
+        <p id="desktop-error" role="alert" hidden></p>
+      </section>
       <label class="control" for="blocking">
         <span>Website blocking</span>
         <input id="blocking" type="checkbox" role="switch" aria-describedby="status" disabled>
@@ -19,7 +27,7 @@
       <p id="status" role="status" aria-live="polite">Loading...</p>
       <p id="error" role="alert" hidden></p>
       <button id="retry" type="button" hidden>Retry</button>
-      <p class="note">Blocks new navigations to YouTube, Instagram, X, TikTok, and Facebook, including subdomains. Already-open pages are not closed or refreshed.</p>
+      <p class="note">Works without the desktop application. Blocks new navigations to YouTube, Instagram, X, TikTok, and Facebook, including subdomains. Already-open pages are not closed or refreshed.</p>
       <p class="note">Turning off does not return a blocked tab to its original site. Navigate there again.</p>
       <section class="extraction-section" aria-labelledby="extraction-heading">
         <h2 id="extraction-heading">Local page inspection</h2>

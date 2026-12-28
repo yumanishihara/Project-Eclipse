@@ -1,0 +1,8 @@
+# Keep Rust output in the repository's already ignored "build" directory. The
+# repository structure tests scan apps/ and skip "build".
+[build]
+target-dir = "build"
+
+# The programs must also start on computers without the Visual C++ runtime.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
