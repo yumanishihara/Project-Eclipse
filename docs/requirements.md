@@ -46,7 +46,7 @@ Status vocabulary: **implemented** means present in inspected source, not proven
 | ECL-045 | implemented | Pages stay usable when AI is off, missing, slow, paused or failing. Eclipse says that the page was not checked and never simulates a result. |
 | ECL-046 | implemented | An accepted explanation covers one page, the current tasks and the current session, for a limited time. |
 | ECL-047 | implemented | Quitting Eclipse ends all of its blocking. After a lost connection, AI blocks end at once and blocklist rules after at most 30 minutes. |
-| ECL-048 | implemented | Any GGUF chat model supported by llama.cpp can be selected. Loading respects free RAM and GPU memory, and falls back from CUDA to Vulkan to the CPU, with every setting that allows the GPU. Eclipse shows why a GPU is not used. |
+| ECL-048 | implemented | Any GGUF chat model supported by llama.cpp can be selected. System RAM and dedicated GPU memory are estimated and checked separately for each way to run it. Loading falls back from CUDA to Vulkan and, with the automatic setting only, to the CPU. Eclipse shows why a GPU is not used. A local log without page data records these decisions. |
 | ECL-049 | implemented | Page text, full addresses and explanations are not written to disk or logs. No telemetry or remote inference exists. |
 | ECL-050 | implemented | The local connection is restricted to the same user and authenticated on both sides. All messages are validated and bounded. |
 | ECL-051 | unverified | Behavior on real Windows with Google Chrome, WebView2, GPU inference and Qwen3.5-4B. See [desktop acceptance](../tests/manual/desktop-acceptance.md). |

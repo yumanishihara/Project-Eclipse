@@ -4,6 +4,7 @@
 //! specialized or distilled model needs a new implementation of it (or only another
 //! GGUF file) and no change to the engine.
 
+pub mod diagnostics;
 pub mod gguf;
 pub mod llama;
 pub mod manager;
@@ -62,6 +63,10 @@ pub trait Classifier: Send + Sync {
     async fn is_alive(&self) -> bool;
     /// Human-readable description, for example "GPU: NVIDIA GeForce RTX 5050 (CUDA)".
     fn backend(&self) -> String;
+    /// Technical facts for the diagnostic log. Must not contain anything about pages.
+    fn details(&self) -> String {
+        String::new()
+    }
     async fn shutdown(&self);
 }
 
@@ -81,6 +86,21 @@ pub struct ModelInfo {
     pub size_mib: u64,
     /// Changes when the file changes; part of the decision cache key.
     pub fingerprint: String,
+    #[serde(skip)]
+    pub layout: Layout,
+}
+
+/// Facts from the file that decide how much memory the model needs, and where.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Layout {
+    /// The token embeddings. llama.cpp keeps them in RAM unless it is told otherwise.
+    pub embedding_mib: u64,
+    /// Weights that always stay in RAM.
+    pub ram_only_mib: u64,
+    /// The output layer uses the token embeddings, which can need a second copy of them.
+    pub tied: bool,
+    /// Layers without the output layer, or 0 if unknown.
+    pub layers: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -103,20 +123,42 @@ impl Device {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DeviceReport {
     pub devices: Vec<Device>,
-    /// Why the list is empty, if more is known than that there is no GPU.
+    /// Why a GPU is missing, if more is known than that there is none.
     pub problem: Option<String>,
+}
+
+/// One way to start the model, with an estimate of the free memory it takes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attempt {
+    /// `None` stands for the CPU alone.
+    pub device: Option<Device>,
+    /// Everything on the GPU. Otherwise llama.cpp shares the layers between GPU and CPU.
+    pub whole: bool,
+    pub ram_mib: u64,
+    pub vram_mib: u64,
+}
+
+impl Attempt {
+    pub fn label(&self) -> String {
+        match &self.device {
+            None => "CPU".into(),
+            Some(device) if self.whole => format!("{}, whole model", device.label()),
+            Some(device) => format!("{}, shared with the CPU", device.label()),
+        }
+    }
 }
 
 #[async_trait]
 pub trait RuntimeFactory: Send + Sync {
     fn check(&self, config: &ModelConfig) -> Result<ModelInfo, ConfigProblem>;
     async fn devices(&self, config: &ModelConfig) -> DeviceReport;
-    /// Starts the model on one GPU, or on the CPU alone without a device.
+    /// Whether a model can be placed on the GPU completely, including the embeddings.
+    fn can_place_whole_model(&self, config: &ModelConfig) -> bool;
     async fn start(
         &self,
         config: &ModelConfig,
         resources: &ResourceConfig,
-        device: Option<&Device>,
+        attempt: &Attempt,
     ) -> Result<Arc<dyn Classifier>, String>;
 }
 

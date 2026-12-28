@@ -19,7 +19,7 @@ Eclipse does not include or download a model.
 1. Download a GGUF chat model. Recommended: Qwen3.5-4B as `Q4_K_M`, about 3 GB. **Settings → AI → Find models online** opens a search. Check the publisher and license.
 2. Choose **Choose GGUF file**.
 
-Plan about 4 GB of free GPU memory, or 4.5 GB of free RAM without a GPU. NVIDIA GPUs from the RTX 20 series on need driver 580 or newer for CUDA; other GPUs use Vulkan. Without a model, the blocklist still works.
+With a GPU, plan about 5.5 GB of free dedicated GPU memory and 1.5 GB of free system RAM for this model. With less GPU memory, the rest of the model needs RAM. Without a GPU, plan 4.5 GB of free RAM. NVIDIA GPUs from the RTX 20 series on need driver 580 or newer for CUDA; other GPUs use Vulkan. Without a model, the blocklist still works.
 
 ## Use
 
@@ -67,8 +67,8 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 | Choose an AI model | Select a GGUF file. If it was moved, select it again. |
 | llama.cpp is missing | Install Eclipse again, or choose your own `llama-server.exe` under **Advanced**. |
 | AI error | Read the message under **Settings → AI** and choose **Try again**. Update the GPU driver, or choose **CPU only**. |
-| AI runs on the CPU although there is a GPU | The reason is shown under **Settings → AI**. Update the GPU driver, close programs that use much GPU memory, then choose **Try again**. "No GPU support" means that a CPU-only `llama-server` is in use: install Eclipse again, or choose **Use the included version** under **Advanced**. |
-| AI paused to free memory | Close other programs, choose a smaller model or lower the limits under **Advanced**. |
+| AI runs on the CPU although there is a GPU, or **GPU only** shows an error | The reason is shown under **Settings → AI**, with details in `ai.log` (**Settings → Privacy → Open data folder**). Update the GPU driver, close programs that use much GPU memory, then choose **Try again**. "No GPU support" means that a CPU-only `llama-server` is in use: install Eclipse again, or choose **Use the included version** under **Advanced**. |
+| AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, choose a smaller model or lower the limits under **Advanced**. |
 | Page checks take too long | Use the GPU, a smaller model, or a longer limit. |
 | A page is not checked | It needs a session, an active task and consent. Private sites, login pages and the whitelist are not checked. Reload pages that were open before the extension was installed. |
 | A website stays blocked without a session | Check **Website blocking** in the extension popup and **Also block outside sessions** in Eclipse. |

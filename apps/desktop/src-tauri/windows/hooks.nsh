@@ -31,6 +31,7 @@
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
     Delete "$LOCALAPPDATA\ProjectEclipse\*.json"
+    Delete "$LOCALAPPDATA\ProjectEclipse\ai.log"
     Delete "$LOCALAPPDATA\ProjectEclipse\ipc.key"
     Delete "$LOCALAPPDATA\ProjectEclipse\instance.lock"
     RMDir "$LOCALAPPDATA\ProjectEclipse"

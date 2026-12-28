@@ -76,17 +76,33 @@ Version 1. JSON messages of at most 256 KiB, each with a 4-byte length, both bet
 
 The installer contains one llama.cpp release with several backends: CUDA for NVIDIA GPUs from the RTX 20 series on, Vulkan for other GPUs, and the CPU. `ggml-cuda.dll` is compiled in CI by `scripts/build-cuda.ps1` with native code for the RTX 30, 40 and 50 series; the rest is the official Windows release. A backend whose driver is missing is skipped.
 
-Before loading, the manager asks llama.cpp for its GPUs and compares free RAM and GPU memory with the size of the model. It then tries, in this order:
+Before loading, the manager asks llama.cpp for its GPUs and estimates system RAM and dedicated GPU memory separately for each way to run the model. It skips those that do not fit and tries the others in this order:
 
-1. The best GPU: dedicated before integrated, CUDA before Vulkan. If the model does not fit completely, llama.cpp shares the layers between GPU and CPU.
-2. The next one, usually Vulkan on the same GPU.
-3. The CPU alone, if the model fits into RAM. **GPU if possible** includes this fallback too.
+| Way | System RAM | Dedicated GPU memory |
+| --- | --- | --- |
+| Whole model on a GPU | 640 MiB for llama.cpp and the driver | Weights, a second copy of the embeddings if the output layer shares them, 1 GiB for working buffers |
+| Shared between GPU and CPU | 640 MiB, the embeddings and the layers that do not fit | The other layers, 1 GiB for working buffers |
+| CPU alone | Weights and 896 MiB | None |
 
-The settings show the device in use and why the GPU was not used. After two crashes on the GPU, only the CPU is used until the user tries again.
+The 640 MiB follow from the runs of Qwen3.5-4B on an RTX 5050 in `evaluations/results`: 907 to 1,011 MiB, of which 515 MiB were embeddings. In addition, 768 MiB of RAM and of GPU memory stay free. Dedicated GPUs come before integrated ones, whose memory is ordinary RAM and counts as such, and CUDA before Vulkan. Shared GPU memory is never counted as GPU memory.
 
-llama.cpp reads the model file in small pieces instead of mapping it, so that no second copy occupies RAM. With a synthetic model of the size of Qwen3.5-4B `Q4_K_M` on the CPU, this lowered its memory from 5.2 to 3.2 GiB. The RAM prompt cache is off.
+**Automatic** includes the CPU. **GPU only** never uses the CPU alone; it shows an error instead. The settings show the device in use and why the GPU was not used. After two crashes on the GPU, **Automatic** uses only the CPU and **GPU only** stops, until the user tries again.
 
-The manager pauses when memory stays below the limits, waits before it resumes, and unloads the model after a session. Repeated failures lead to longer waits and finally to an error that the user can retry.
+Memory options of the included llama.cpp:
+
+| Option | Reason |
+| --- | --- |
+| `--gpu-layers all`, `--override-tensor` for `token_embd` | Used if the whole model fits. llama.cpp otherwise keeps the embeddings in RAM |
+| `--fit on` | Used if it does not fit: llama.cpp chooses the number of layers |
+| `--load-mode none` on a GPU, `dio` on the CPU | No mapping, so no second copy of the weights in RAM (5.2 to 3.2 GiB with a synthetic 4B model on the CPU). `none` needs 4 MiB for transfers to the GPU, `dio` 256 MiB |
+| `--ctx-checkpoints 2` | Copies of the model state in RAM, 50 MiB each with Qwen3.5-4B. Two are enough to reuse the instructions between pages |
+| `--cache-ram 0`, `--parallel 1` | One request at a time, no prompt cache in RAM |
+
+The context cache is on the GPU by default. Memory is never locked. The batch size stays at the default: with a 4B model, a quarter of it saves less than 50 MiB of GPU memory and almost no RAM.
+
+`ai.log` in the data folder records the setting, the GPUs found, free and estimated memory, the layers and buffers on each device and every failure. It is limited to about 128 KB and contains nothing about pages, tasks or folders.
+
+While a model is loading, the manager stops it if RAM is almost used up. Later it pauses when memory stays below the limits; for a model that is completely on the GPU, half of the RAM limit counts, because unloading it frees little RAM. It waits before it resumes, and unloads the model after a session. Repeated failures lead to longer waits and finally to an error that the user can retry.
 
 Any GGUF chat model that llama.cpp supports can be used. Results depend on the model; Eclipse makes no accuracy claim.
 
@@ -102,7 +118,7 @@ Any GGUF chat model that llama.cpp supports can be used. Results depend on the m
 - Pages are read only during a session, after consent, with an active task. Private windows are never read.
 - Not read: form fields, editable text, hidden text, frames, pages with a visible password field.
 - Addresses lose credentials, query and fragment before they leave the extension.
-- Page text is never written to disk or logs. Saved decisions are keyed digests with a label. The state file holds tasks, lists, schedules, settings, and the host names of temporarily allowed pages.
+- Page text is never written to disk or logs, including `ai.log`. Saved decisions are keyed digests with a label. The state file holds tasks, lists, schedules, settings, and the host names of temporarily allowed pages.
 - The named pipe accepts only the same Windows user and no remote clients. Both sides prove that they know a key from the private data folder. Other programs of the same user are not a boundary: they could also read that key.
 - Chrome starts the host only for the extension IDs in its registration, and the application checks the ID again.
 - The web view has a strict content security policy and can call only the commands in `src-tauri/src/main.rs`. File paths come from native dialogs.

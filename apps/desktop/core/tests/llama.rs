@@ -11,7 +11,7 @@
 use eclipse_core::inference::llama::LlamaFactory;
 use eclipse_core::inference::manager::{AiPhase, InferenceManager};
 use eclipse_core::inference::resources::{MemorySample, ResourceMonitor};
-use eclipse_core::inference::{ClassificationInput, InferenceError, PageContent, RuntimeFactory};
+use eclipse_core::inference::{Attempt, ClassificationInput, InferenceError, PageContent, RuntimeFactory};
 use eclipse_core::model::{BackendMode, Label, ModelConfig, ResourceConfig};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -46,22 +46,27 @@ fn input(task: &str, title: &str) -> ClassificationInput {
     }
 }
 
-async fn ready(runtime: PathBuf, model: String, backend: BackendMode) -> Arc<InferenceManager> {
-    let manager = Arc::new(InferenceManager::new(Arc::new(LlamaFactory { bundled: Some(runtime) }), Arc::new(Plenty)));
+async fn ready(runtime: PathBuf, model: String, backend: BackendMode, possible: bool) -> Arc<InferenceManager> {
+    let manager = InferenceManager::new(Arc::new(LlamaFactory { bundled: Some(runtime) }), Arc::new(Plenty));
+    let log = std::env::temp_dir().join(format!("eclipse-test-{}.log", eclipse_core::util::new_id()));
+    let manager = Arc::new(manager.with_log(log.clone()));
     manager.set_demand(|demand| {
         demand.enabled = true;
         demand.wanted = true;
         demand.model = ModelConfig { model_path: Some(model), backend, ..Default::default() };
     });
     manager.step().await;
-    assert_eq!(manager.status().phase, AiPhase::Ready, "{:?}", manager.status());
+    println!("{}", std::fs::read_to_string(&log).unwrap_or_default());
+    let _ = std::fs::remove_file(&log);
+    let phase = if possible { AiPhase::Ready } else { AiPhase::Failed };
+    assert_eq!(manager.status().phase, phase, "{:?}", manager.status());
     manager
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_model_is_loaded_answers_and_is_unloaded() {
     let Some((runtime, model)) = environment() else { return };
-    let manager = ready(runtime, model, BackendMode::Auto).await;
+    let manager = ready(runtime, model, BackendMode::Auto, true).await;
     println!("backend: {:?}", manager.status().backend);
     let limit = Duration::from_secs(60);
 
@@ -94,20 +99,23 @@ async fn a_model_is_loaded_answers_and_is_unloaded() {
 
 /// `ECLIPSE_TEST_GPU=1` states that the computer has a usable GPU.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_gpu_is_used_if_there_is_one_and_the_cpu_otherwise() {
+async fn the_gpu_is_used_if_there_is_one() {
     let Some((runtime, model)) = environment() else { return };
     let config = ModelConfig { model_path: Some(model.clone()), ..Default::default() };
     let report = LlamaFactory { bundled: Some(runtime.clone()) }.devices(&config).await;
     println!("{report:?}");
     let expected = std::env::var_os("ECLIPSE_TEST_GPU").is_some();
     assert_eq!(!report.devices.is_empty(), expected);
-    for (mode, gpu) in [(BackendMode::Gpu, expected), (BackendMode::Cpu, false)] {
-        let manager = ready(runtime.clone(), model.clone(), mode).await;
+    for (mode, gpu) in [(BackendMode::Gpu, expected), (BackendMode::Auto, expected), (BackendMode::Cpu, false)] {
+        let possible = mode != BackendMode::Gpu || expected;
+        let manager = ready(runtime.clone(), model.clone(), mode, possible).await;
         let status = manager.status();
         println!("{mode:?}: {:?}, {:?}", status.backend, status.message);
-        assert_eq!(status.backend.unwrap().starts_with("GPU"), gpu);
-        assert_eq!(status.message.is_some(), mode == BackendMode::Gpu && !gpu);
-        assert!(manager.classify("t", &input("a", "b"), Duration::from_secs(60)).await.is_ok());
+        assert_eq!(status.message.is_some(), !possible);
+        if possible {
+            assert_eq!(status.backend.unwrap().starts_with("GPU: "), gpu);
+            assert!(manager.classify("t", &input("a", "b"), Duration::from_secs(60)).await.is_ok());
+        }
         manager.shutdown().await;
     }
 }
@@ -123,7 +131,8 @@ async fn damaged_models_are_reported() {
     let factory = LlamaFactory { bundled: Some(runtime) };
     let config = ModelConfig { model_path: Some(cut.to_string_lossy().into_owned()), ..Default::default() };
     assert!(factory.check(&config).is_ok(), "the header itself is intact");
-    let error = factory.start(&config, &ResourceConfig::default(), None).await.err();
+    let cpu = Attempt { device: None, whole: false, ram_mib: 0, vram_mib: 0 };
+    let error = factory.start(&config, &ResourceConfig::default(), &cpu).await.err();
     println!("error: {error:?}");
     assert!(error.is_some());
 }

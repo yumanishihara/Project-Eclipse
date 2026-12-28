@@ -187,10 +187,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let directory = platform::data_dir().ok_or("The data folder could not be determined.")?;
     let runtime = app.path().resource_dir()?.join("runtime").join(runtime_file_name());
-    let manager = Arc::new(InferenceManager::new(
+    let manager = InferenceManager::new(
         Arc::new(LlamaFactory { bundled: Some(runtime) }),
         Arc::new(platform::SystemMonitor::default()),
-    ));
+    );
+    let manager = Arc::new(manager.with_log(directory.join("ai.log")));
     let engine = Engine::open(&directory, manager)?;
     app.manage(engine.clone());
 

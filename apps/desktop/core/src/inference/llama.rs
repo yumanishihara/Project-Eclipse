@@ -8,13 +8,14 @@
 
 use super::prompt;
 use super::{
-    gguf, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
+    gguf, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
     RuntimeFactory,
 };
 use crate::model::{ModelConfig, ResourceConfig};
 use crate::platform;
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -91,13 +92,18 @@ impl RuntimeFactory for LlamaFactory {
         Ok(info)
     }
 
+    fn can_place_whole_model(&self, config: &ModelConfig) -> bool {
+        // Other versions may not know the options, or lack the GPU code for the embeddings.
+        config.runtime_path.is_none()
+    }
+
     async fn devices(&self, config: &ModelConfig) -> DeviceReport {
         let problem = |text: &str| DeviceReport { devices: Vec::new(), problem: Some(text.into()) };
         let runtime = match self.runtime(config) {
             Ok(runtime) => runtime,
             Err(message) => return problem(&message),
         };
-        let run = command(&runtime).arg("--list-devices").output();
+        let run = command(&runtime).args(["--log-verbosity", "4", "--list-devices"]).output();
         // The first start after an installation reads several hundred megabytes of GPU libraries.
         let output = match tokio::time::timeout(Duration::from_secs(60), run).await {
             Ok(Ok(output)) => output,
@@ -111,21 +117,24 @@ impl RuntimeFactory for LlamaFactory {
         if devices.is_empty() && !has_gpu_backend(&runtime) {
             return problem("The llama.cpp version in use has no GPU support.");
         }
-        DeviceReport { devices, problem: None }
+        let log = String::from_utf8_lossy(&output.stderr);
+        DeviceReport { devices, problem: log.lines().find_map(gpu_start_problem) }
     }
 
     async fn start(
         &self,
         config: &ModelConfig,
         resources: &ResourceConfig,
-        device: Option<&Device>,
+        attempt: &Attempt,
     ) -> Result<Arc<dyn Classifier>, String> {
+        let device = attempt.device.as_ref();
+        let begin = std::time::Instant::now();
         let runtime = self.runtime(config)?;
         let model = config.model_path.as_ref().ok_or("No model is selected.")?;
         let port = free_port().map_err(|_| "No local port is available.")?;
         let key = crate::util::random_hex(32);
         let mut command = command(&runtime);
-        command.env("LLAMA_API_KEY", &key).args(arguments(config, resources, device, model, port));
+        command.env("LLAMA_API_KEY", &key).args(arguments(config, resources, attempt, model, port));
         let mut child = command.spawn().map_err(|error| format!("llama.cpp could not be started: {error}."))?;
         let guard = platform::bind_child_lifetime(&child);
 
@@ -160,18 +169,23 @@ impl RuntimeFactory for LlamaFactory {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let layers = log.lock().unwrap().layers;
-        if device.is_some() && config.gpu_layers.is_none() && matches!(layers, Some((0, _))) {
+        let (layers, buffers) = {
+            let log = log.lock().unwrap();
+            (log.layers, log.buffers())
+        };
+        if device.is_some() && matches!(layers, Some((0, _))) {
             let _ = child.kill().await;
-            return Err("No part of the model fits into the free GPU memory.".into());
+            return Err("Not enough GPU memory: llama.cpp put no part of the model on the GPU.".into());
         }
-        let server = LlamaServer {
+        let loaded = begin.elapsed();
+        let mut server = LlamaServer {
             child: tokio::sync::Mutex::new(child),
             _guard: guard,
             client,
             base,
             key,
             backend: describe(layers, device),
+            details: String::new(),
             context_tokens: config.context_tokens,
             output_tokens: config.max_output_tokens,
         };
@@ -184,8 +198,19 @@ impl RuntimeFactory for LlamaFactory {
             explanation: None,
         };
         match tokio::time::timeout_at(deadline, server.classify(&warm_up)).await {
-            Ok(Ok(_)) => Ok(Arc::new(server)),
-            Ok(Err(InferenceError::Runtime(message))) => Err(message),
+            Ok(Ok(_)) => {
+                server.details = format!(
+                    "layers on the GPU: {}; memory: {buffers}; context {} tokens; batch: llama.cpp default; \
+                     loaded in {:.1} s; first answer in {:.1} s",
+                    layers.map_or("unknown".into(), |(used, total)| format!("{used} of {total}")),
+                    config.context_tokens,
+                    loaded.as_secs_f32(),
+                    (begin.elapsed() - loaded).as_secs_f32(),
+                );
+                Ok(Arc::new(server))
+            }
+            // The log explains a crash better than the lost connection.
+            Ok(Err(InferenceError::Runtime(message))) => Err(log.lock().unwrap().error.clone().unwrap_or(message)),
             _ => Err("The model did not answer a test question.".into()),
         }
     }
@@ -194,7 +219,7 @@ impl RuntimeFactory for LlamaFactory {
 fn arguments(
     config: &ModelConfig,
     resources: &ResourceConfig,
-    device: Option<&Device>,
+    attempt: &Attempt,
     model: &str,
     port: u16,
 ) -> Vec<String> {
@@ -211,7 +236,7 @@ fn arguments(
     option("--cache-ram", "0".into());
     // Level 4 reports how many layers are on the GPU. It does not contain prompts.
     option("--log-verbosity", "4".into());
-    match device {
+    match &attempt.device {
         None => {
             option("--device", "none".into());
             option("--gpu-layers", "0".into());
@@ -220,6 +245,12 @@ fn arguments(
             // Without this, llama.cpp could spread the model over several GPUs.
             option("--device", device.id.clone());
             match config.gpu_layers {
+                _ if attempt.whole => {
+                    option("--fit", "off".into());
+                    option("--gpu-layers", "all".into());
+                    // llama.cpp keeps the token embeddings in RAM otherwise, 515 MiB with Qwen3.5-4B.
+                    option("--override-tensor", format!("^token_embd\\.weight$={}", device.id));
+                }
                 Some(layers) => option("--gpu-layers", layers.to_string()),
                 None => {
                     option("--fit", "on".into());
@@ -229,9 +260,13 @@ fn arguments(
         }
     }
     if config.runtime_path.is_none() {
-        // Reads the file in small pieces. By default llama.cpp maps it, and then a second copy
-        // of the model occupies RAM besides the one in use. Other versions may not know this.
-        option("--load-mode", "dio".into());
+        // Other versions may not know these options. By default llama.cpp maps the file, and then
+        // a second copy of the model occupies RAM besides the one in use. "dio" also keeps it out
+        // of the file cache but needs 256 MiB for transfers to a GPU, where "none" needs 4 MiB.
+        option("--load-mode", if attempt.device.is_some() { "none" } else { "dio" }.into());
+        // Copies of the model state in RAM, 50 MiB each with Qwen3.5-4B. Two are enough to reuse
+        // the instructions, which are the same for every page.
+        option("--ctx-checkpoints", "2".into());
     }
     arguments
 }
@@ -249,7 +284,8 @@ fn free_port() -> std::io::Result<u16> {
 
 fn describe(layers: Option<(u32, u32)>, device: Option<&Device>) -> String {
     match (layers, device) {
-        (Some((0, _)) | None, _) | (_, None) => "CPU".into(),
+        (Some((0, _)), _) | (_, None) => "CPU".into(),
+        (None, Some(device)) => format!("GPU: {} (llama.cpp did not confirm the layers)", device.label()),
         (Some((used, total)), Some(device)) if used >= total => format!("GPU: {}", device.label()),
         (Some((used, total)), Some(device)) => {
             format!("GPU and CPU: {used} of {total} layers on {}", device.label())
@@ -273,7 +309,37 @@ fn has_gpu_backend(runtime: &Path) -> bool {
 #[derive(Default)]
 struct StartLog {
     layers: Option<(u32, u32)>,
+    /// Sizes in MiB by use, for example "CUDA0 model".
+    buffers: BTreeMap<String, f64>,
     error: Option<String>,
+}
+
+/// Why a GPU backend did not start. A computer without such a GPU is not a problem.
+fn gpu_start_problem(line: &str) -> Option<String> {
+    let (_, reason) = line.split_once("failed to initialize CUDA: ")?;
+    let expected = ["(null)", "no CUDA-capable device"].iter().any(|text| reason.contains(text));
+    (!expected).then(|| format!("CUDA could not be started: {}. Update the NVIDIA driver.", reason.trim()))
+}
+
+fn memory_problem(line: &str) -> Option<&'static str> {
+    let failed = [
+        "unable to allocate",
+        "failed to allocate",
+        "malloc failed",
+        "out of memory",
+        "bad_alloc",
+        "outofdevicememory",
+    ];
+    if !failed.iter().any(|text| line.contains(text)) {
+        return None;
+    }
+    let host = ["_host", "cpu", "bad_alloc", "pinned"].iter().any(|text| line.contains(text));
+    let gpu = ["cuda", "vulkan", "outofdevicememory", "vk::"].iter().any(|text| line.contains(text));
+    Some(match (host, gpu) {
+        (false, true) => "The GPU ran out of memory while the model was loading.",
+        (true, _) => "Not enough system RAM to load the model.",
+        (false, false) => "llama.cpp could not get the memory it needs.",
+    })
 }
 
 impl StartLog {
@@ -284,12 +350,20 @@ impl StartLog {
                 self.layers = Some((used, total));
             }
         }
+        // For example "load_tensors:  CUDA0 model buffer size =  2380.10 MiB". The first ones can
+        // belong to a trial run without real memory, so the last value counts.
+        if let Some((name, size)) = line.split_once(" buffer size = ") {
+            let name = name.rsplit_once(": ").map_or(name, |(_, name)| name).trim();
+            if let Some(size) = size.trim().strip_suffix(" MiB").and_then(|size| size.parse().ok()) {
+                self.buffers.insert(name.split_whitespace().collect::<Vec<_>>().join(" "), size);
+            }
+        }
         let lower = line.to_ascii_lowercase();
+        if self.error.is_none() {
+            self.error = gpu_start_problem(line).or_else(|| memory_problem(&lower).map(String::from));
+        }
         let known = [
             ("unknown model architecture", "This llama.cpp version does not support the model."),
-            ("unable to allocate", "There was not enough memory to load the model."),
-            ("failed to allocate", "There was not enough memory to load the model."),
-            ("out of memory", "There was not enough memory to load the model."),
             ("couldn't bind", "The local port was already in use."),
             ("failed to load model", "llama.cpp could not load the model."),
             ("invalid argument", "This llama.cpp version does not support an option Eclipse needs."),
@@ -297,6 +371,22 @@ impl StartLog {
         // The first problem is usually the cause of the later ones.
         if self.error.is_none() {
             self.error = known.iter().find(|(text, _)| lower.contains(text)).map(|(_, message)| message.to_string());
+        }
+    }
+}
+
+impl StartLog {
+    fn buffers(&self) -> String {
+        let list: Vec<String> = self
+            .buffers
+            .iter()
+            .filter(|(_, size)| **size >= 0.5)
+            .map(|(name, size)| format!("{name} {size:.0} MiB"))
+            .collect();
+        if list.is_empty() {
+            "not reported".into()
+        } else {
+            list.join(", ")
         }
     }
 }
@@ -337,6 +427,7 @@ struct LlamaServer {
     base: String,
     key: String,
     backend: String,
+    details: String,
     context_tokens: u32,
     output_tokens: u32,
 }
@@ -395,6 +486,10 @@ impl Classifier for LlamaServer {
         self.backend.clone()
     }
 
+    fn details(&self) -> String {
+        self.details.clone()
+    }
+
     async fn shutdown(&self) {
         let _ = self.child.lock().await.kill().await;
     }
@@ -434,11 +529,39 @@ mod tests {
         let device = Some(&device);
         assert_eq!(describe(log.layers, device), "GPU and CPU: 20 of 33 layers on NVIDIA GeForce RTX 5050 (CUDA)");
         assert_eq!(describe(Some((33, 33)), device), "GPU: NVIDIA GeForce RTX 5050 (CUDA)");
-        assert_eq!(describe(None, device), "CPU");
+        assert!(describe(None, device).contains("did not confirm"));
         assert_eq!(describe(Some((0, 33)), None), "CPU");
+        log.read("0.00.374 I load_tensors:        CUDA0 model buffer size =     0.00 MiB");
+        log.read("0.00.374 I load_tensors:        CUDA0 model buffer size =  2379.83 MiB");
+        log.read("0.00.374 I sched_reserve:  CUDA_Host compute buffer size =    22.02 MiB\r");
+        assert_eq!(log.buffers(), "CUDA0 model 2380 MiB, CUDA_Host compute 22 MiB");
+        assert_eq!(log.error, None);
         log.read("error loading model: unknown model architecture: 'future'");
         log.read("failed to load model");
         assert!(log.error.unwrap().contains("does not support the model"));
+    }
+
+    #[test]
+    fn memory_problems_are_told_apart() {
+        let error = |line: &str| {
+            let mut log = StartLog::default();
+            log.read(line);
+            log.error.unwrap_or_default()
+        };
+        for line in [
+            "alloc_buffer: allocating 2379.83 MiB on device 0: cudaMalloc failed: out of memory",
+            "error loading model: unable to allocate CUDA0 buffer",
+            "ggml_vulkan: Device memory allocation failed: vk::Device::allocateMemory: ErrorOutOfDeviceMemory",
+        ] {
+            assert!(error(line).contains("GPU ran out of memory"), "{line}: {}", error(line));
+        }
+        for line in ["unable to allocate CPU buffer", "std::bad_alloc", "unable to allocate CUDA_Host buffer"] {
+            assert!(error(line).contains("system RAM"), "{line}: {}", error(line));
+        }
+        assert!(error("failed to initialize CUDA: driver is insufficient").contains("Update the NVIDIA driver"));
+        for harmless in ["(null)", "no CUDA-capable device is detected"] {
+            assert_eq!(error(&format!("ggml_cuda_init: failed to initialize CUDA: {harmless}")), "");
+        }
     }
 
     #[test]
@@ -446,18 +569,25 @@ mod tests {
         let config = ModelConfig::default();
         let resources = ResourceConfig::default();
         let device = parse_devices("  CUDA0: NVIDIA GeForce RTX 5050 (8151 MiB, 7000 MiB free)").remove(0);
-        let gpu = arguments(&config, &resources, Some(&device), "m.gguf", 1234).join(" ");
-        assert!(gpu.contains("--device CUDA0") && gpu.contains("--load-mode dio"));
+        let line = |config: &ModelConfig, device: Option<&Device>, whole| {
+            let attempt = Attempt { device: device.cloned(), whole, ram_mib: 0, vram_mib: 0 };
+            arguments(config, &resources, &attempt, "m.gguf", 1234).join(" ")
+        };
+        let gpu = line(&config, Some(&device), false);
+        assert!(gpu.contains("--device CUDA0") && gpu.contains("--load-mode none") && !gpu.contains("override"));
         assert!(gpu.contains("--host 127.0.0.1") && gpu.contains("--fit on") && gpu.contains("--ctx-size 2048"));
         assert!(!gpu.contains("api-key"));
-        let cpu = arguments(&config, &resources, None, "m.gguf", 1234).join(" ");
+        let whole = line(&config, Some(&device), true);
+        assert!(whole.contains("--gpu-layers all") && whole.contains("--fit off"));
+        assert!(whole.contains(r"--override-tensor ^token_embd\.weight$=CUDA0"), "{whole}");
+        let cpu = line(&config, None, false);
         assert!(cpu.contains("--gpu-layers 0") && cpu.contains("--device none") && !cpu.contains("--fit"));
         assert!(cpu.contains("--load-mode dio"));
         let other = ModelConfig { runtime_path: Some("other".into()), ..config.clone() };
-        assert!(!arguments(&other, &resources, None, "m.gguf", 1234).join(" ").contains("--load-mode"));
+        let other = line(&other, None, false);
+        assert!(!other.contains("--load-mode") && !other.contains("--ctx-checkpoints"));
         let fixed = ModelConfig { gpu_layers: Some(12), ..config };
-        let fixed = arguments(&fixed, &resources, Some(&device), "m.gguf", 1234).join(" ");
-        assert!(fixed.contains("--gpu-layers 12"));
+        assert!(line(&fixed, Some(&device), false).contains("--gpu-layers 12"));
     }
 
     #[test]

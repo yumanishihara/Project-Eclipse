@@ -100,7 +100,7 @@ pub enum BackendMode {
     /// GPU, split between GPU and CPU, or CPU, whichever fits.
     #[default]
     Auto,
-    /// Like `Auto`, but the user is told whenever the GPU is not used.
+    /// Only a GPU, or a split if the model does not fit. Never the CPU alone.
     Gpu,
     /// Never the GPU.
     Cpu,
@@ -147,8 +147,9 @@ pub struct ResourceConfig {
     pub vram_floor_mib: u64,
     /// GPU memory left free when the model is loaded.
     pub vram_margin_mib: u64,
-    /// RAM needed besides the model file when the model is on the GPU.
-    pub gpu_ram_overhead_mib: u64,
+    /// RAM for llama.cpp and the GPU driver when the whole model is on the GPU. An earlier
+    /// version stored an estimate that was too high as `gpuRamOverheadMib`.
+    pub gpu_host_ram_mib: u64,
     /// How long a limit must be exceeded before AI is suspended.
     pub sustained_seconds: u32,
     /// How long AI stays suspended before memory is checked again.
@@ -164,7 +165,9 @@ impl Default for ResourceConfig {
             ram_floor_mib: 768,
             vram_floor_mib: 256,
             vram_margin_mib: 768,
-            gpu_ram_overhead_mib: 1536,
+            // Ollama on an RTX 5050 with Qwen3.5-4B Q4_K_M took 907 to 1011 MiB, of which 515 MiB
+            // were token embeddings, which Eclipse puts on the GPU (evaluations/results).
+            gpu_host_ram_mib: 640,
             sustained_seconds: 6,
             cooldown_seconds: 120,
             idle_unload_seconds: 60,
@@ -242,7 +245,7 @@ impl Settings {
         resources.ram_floor_mib = resources.ram_floor_mib.clamp(256, 65536);
         resources.vram_floor_mib = resources.vram_floor_mib.clamp(0, 65536);
         resources.vram_margin_mib = resources.vram_margin_mib.clamp(128, 65536);
-        resources.gpu_ram_overhead_mib = resources.gpu_ram_overhead_mib.clamp(256, 65536);
+        resources.gpu_host_ram_mib = resources.gpu_host_ram_mib.clamp(256, 65536);
         resources.sustained_seconds = resources.sustained_seconds.clamp(1, 120);
         resources.cooldown_seconds = resources.cooldown_seconds.clamp(10, 3600);
         resources.idle_unload_seconds = resources.idle_unload_seconds.clamp(0, 3600);
@@ -285,5 +288,17 @@ impl Default for Persisted {
 impl Persisted {
     pub fn active_tasks(&self) -> Vec<String> {
         self.tasks.iter().filter(|task| task.active && !task.done).map(|task| task.title.clone()).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_memory_estimate_is_not_used_any_more() {
+        let old = r#"{"ramFloorMib":900,"gpuRamOverheadMib":1536}"#;
+        let resources: ResourceConfig = serde_json::from_str(old).unwrap();
+        assert_eq!((resources.ram_floor_mib, resources.gpu_host_ram_mib), (900, 640));
     }
 }

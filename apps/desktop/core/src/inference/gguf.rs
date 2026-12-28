@@ -1,12 +1,13 @@
 //! Reads the header of a GGUF file to reject wrong files before starting llama.cpp.
 
-use super::ModelInfo;
+use super::{Layout, ModelInfo};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 const MAX_KEYS: u64 = 4096;
+const MAX_TENSORS: u64 = 1 << 16;
 const MAX_STRING: u64 = 1 << 20;
 const MAX_ARRAY: u64 = 1 << 24;
 
@@ -15,9 +16,9 @@ pub fn inspect(path: &Path) -> Result<ModelInfo, String> {
     if !metadata.is_file() {
         return Err("The model path is not a file.".into());
     }
-    let header = File::open(path)
+    let (header, layout) = File::open(path)
         .map_err(|_| "The model file could not be opened.".to_string())
-        .and_then(|file| read_header(BufReader::new(file)))?;
+        .and_then(|file| read_header(BufReader::new(file), metadata.len()))?;
     let architecture = header.get("general.architecture").cloned().ok_or("The model file names no architecture.")?;
     let kind = header.get("general.type").map(String::as_str).unwrap_or("model");
     if architecture == "clip" || kind == "mmproj" {
@@ -39,11 +40,12 @@ pub fn inspect(path: &Path) -> Result<ModelInfo, String> {
             format!("{file_name}|{architecture}|{}|{modified}", metadata.len()).as_bytes(),
         ),
         architecture,
+        layout,
     })
 }
 
-/// Returns the string values that come before the tokenizer data.
-fn read_header(mut reader: impl Read + Seek) -> Result<HashMap<String, String>, String> {
+/// Returns the string values and what the list of tensors says about memory.
+fn read_header(mut reader: impl Read + Seek, file_size: u64) -> Result<(HashMap<String, String>, Layout), String> {
     let damaged = |_| "The model file is damaged or incomplete.".to_string();
     let mut magic = [0u8; 4];
     reader.read_exact(&mut magic).map_err(damaged)?;
@@ -54,22 +56,61 @@ fn read_header(mut reader: impl Read + Seek) -> Result<HashMap<String, String>, 
     if !(2..=3).contains(&version) {
         return Err(format!("GGUF version {version} is not supported."));
     }
-    let _tensors = u64(&mut reader).map_err(damaged)?;
+    let tensors = u64(&mut reader).map_err(damaged)?;
     let keys = u64(&mut reader).map_err(damaged)?;
-    if keys > MAX_KEYS {
+    if keys > MAX_KEYS || tensors > MAX_TENSORS {
         return Err("The model file is damaged or incomplete.".into());
     }
     let mut values = HashMap::new();
+    let mut layout = Layout::default();
     for _ in 0..keys {
         let key = string(&mut reader).map_err(damaged)?;
         let kind = u32(&mut reader).map_err(damaged)?;
         if kind == 8 {
             values.insert(key, string(&mut reader).map_err(damaged)?);
+        } else if kind == 4 && key.ends_with(".block_count") {
+            layout.layers = u32(&mut reader).map_err(damaged)?;
         } else {
             skip(&mut reader, kind, 0).map_err(damaged)?;
         }
     }
-    Ok(values)
+    read_tensors(&mut reader, tensors, file_size, &mut layout).map_err(damaged)?;
+    Ok((values, layout))
+}
+
+/// The size of a tensor is the distance to the next one.
+fn read_tensors(reader: &mut (impl Read + Seek), count: u64, file_size: u64, layout: &mut Layout) -> io::Result<()> {
+    let mut offsets = Vec::new();
+    let (mut embedding, mut ram_only, mut output) = (None, None, false);
+    for _ in 0..count {
+        let name = string(reader)?;
+        let dimensions = u32(reader)?;
+        if dimensions > 8 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        for _ in 0..dimensions {
+            u64(reader)?;
+        }
+        let _kind = u32(reader)?;
+        let offset = u64(reader)?;
+        offsets.push(offset);
+        match name.as_str() {
+            "token_embd.weight" => embedding = Some(offset),
+            "per_layer_token_embd.weight" => ram_only = Some(offset),
+            "output.weight" => output = true,
+            _ => {}
+        }
+    }
+    offsets.push(file_size.saturating_sub(reader.stream_position()?));
+    offsets.sort_unstable();
+    let size = |offset: Option<u64>| {
+        let next = offset.and_then(|offset| offsets.iter().find(|other| **other > offset).map(|next| next - offset));
+        next.unwrap_or(0).div_ceil(1024 * 1024)
+    };
+    layout.embedding_mib = size(embedding);
+    layout.ram_only_mib = size(ram_only);
+    layout.tied = embedding.is_some() && !output;
+    Ok(())
 }
 
 fn u32(reader: &mut impl Read) -> io::Result<u32> {
@@ -144,8 +185,8 @@ fn skip(reader: &mut (impl Read + Seek), kind: u32, depth: u8) -> io::Result<()>
 pub(crate) fn sample(entries: &[(&str, &str)]) -> Vec<u8> {
     let mut data = b"GGUF".to_vec();
     data.extend(3u32.to_le_bytes());
-    data.extend(0u64.to_le_bytes());
-    data.extend((entries.len() as u64 + 2).to_le_bytes());
+    data.extend(2u64.to_le_bytes());
+    data.extend((entries.len() as u64 + 3).to_le_bytes());
     let text = |data: &mut Vec<u8>, value: &str| {
         data.extend((value.len() as u64).to_le_bytes());
         data.extend(value.as_bytes());
@@ -164,6 +205,17 @@ pub(crate) fn sample(entries: &[(&str, &str)]) -> Vec<u8> {
         text(&mut data, key);
         data.extend(8u32.to_le_bytes());
         text(&mut data, value);
+    }
+    text(&mut data, "test.block_count");
+    data.extend(4u32.to_le_bytes());
+    data.extend(32u32.to_le_bytes());
+    // Two tensors, of which only the list exists. The second one starts after 3 MiB.
+    for (name, offset) in [("token_embd.weight", 0u64), ("blk.0.attn_q.weight", 3 << 20)] {
+        text(&mut data, name);
+        data.extend(2u32.to_le_bytes());
+        data.extend([1u64.to_le_bytes(), 1u64.to_le_bytes()].concat());
+        data.extend(0u32.to_le_bytes());
+        data.extend(offset.to_le_bytes());
     }
     data
 }
@@ -184,6 +236,7 @@ mod tests {
         let info = check(&sample(&[("general.architecture", "qwen35")])).unwrap();
         assert_eq!(info.architecture, "qwen35");
         assert_eq!(info.name, "Test-Q4_K_M");
+        assert_eq!(info.layout, Layout { embedding_mib: 3, ram_only_mib: 0, tied: true, layers: 32 });
     }
 
     #[test]

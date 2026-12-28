@@ -5,8 +5,8 @@
 
 use super::resources::{MemorySample, ResourceMonitor};
 use super::{
-    ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo, PageContent,
-    RuntimeFactory,
+    Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
+    PageContent, RuntimeFactory,
 };
 use crate::model::{BackendMode, ModelConfig, ResourceConfig};
 use async_trait::async_trait;
@@ -34,18 +34,41 @@ struct Shared {
     last: Mutex<Option<ClassificationInput>>,
 }
 
-#[derive(Default)]
 pub struct MockFactory {
     shared: Arc<Shared>,
     problem: Mutex<Option<ConfigProblem>>,
     failing: Mutex<Vec<BackendMode>>,
     gpu: AtomicBool,
+    gpu_problem: Mutex<Option<String>>,
+    model_mib: AtomicU64,
     load_time: Mutex<Duration>,
     starts: AtomicUsize,
     current: Mutex<Option<Arc<AtomicBool>>>,
 }
 
+impl Default for MockFactory {
+    fn default() -> Self {
+        Self {
+            shared: Default::default(),
+            problem: Default::default(),
+            failing: Default::default(),
+            gpu: Default::default(),
+            gpu_problem: Default::default(),
+            model_mib: AtomicU64::new(1000),
+            load_time: Default::default(),
+            starts: Default::default(),
+            current: Default::default(),
+        }
+    }
+}
+
 impl MockFactory {
+    pub fn set_model_size(&self, mib: u64) {
+        self.model_mib.store(mib, Ordering::SeqCst);
+    }
+    pub fn set_gpu_problem(&self, problem: &str) {
+        *self.gpu_problem.lock().unwrap() = Some(problem.into());
+    }
     pub fn script(&self, script: Script) {
         self.shared.script.lock().unwrap().push_back(script);
     }
@@ -99,24 +122,29 @@ impl RuntimeFactory for MockFactory {
         Ok(ModelInfo {
             name: "Simulated model (testing only)".into(),
             architecture: "mock".into(),
-            size_mib: 1000,
+            size_mib: self.model_mib.load(Ordering::SeqCst),
+            layout: Default::default(),
             fingerprint: format!("mock:{path}"),
         })
     }
 
     async fn devices(&self, _: &ModelConfig) -> DeviceReport {
-        let device = Device { id: "Mock0".into(), name: "Mock GPU".into(), total_mib: 8000, free_mib: 8000 };
+        let device = Device { id: "Mock0".into(), name: "Mock GPU".into(), total_mib: 8192, free_mib: 8192 };
         let devices = if self.gpu.load(Ordering::SeqCst) { vec![device] } else { Vec::new() };
-        DeviceReport { devices, problem: None }
+        DeviceReport { devices, problem: self.gpu_problem.lock().unwrap().clone() }
+    }
+
+    fn can_place_whole_model(&self, _: &ModelConfig) -> bool {
+        true
     }
 
     async fn start(
         &self,
         _: &ModelConfig,
         _: &ResourceConfig,
-        device: Option<&Device>,
+        attempt: &Attempt,
     ) -> Result<Arc<dyn Classifier>, String> {
-        let backend = if device.is_some() { BackendMode::Gpu } else { BackendMode::Cpu };
+        let backend = if attempt.device.is_some() { BackendMode::Gpu } else { BackendMode::Cpu };
         self.starts.fetch_add(1, Ordering::SeqCst);
         let load_time = *self.load_time.lock().unwrap();
         tokio::time::sleep(load_time).await;
@@ -179,7 +207,7 @@ impl Classifier for MockClassifier {
     }
 
     fn backend(&self) -> String {
-        if self.backend == BackendMode::Cpu { "CPU" } else { "GPU" }.into()
+        if self.backend == BackendMode::Cpu { "CPU" } else { "GPU: Mock GPU (Mock)" }.into()
     }
 
     async fn shutdown(&self) {

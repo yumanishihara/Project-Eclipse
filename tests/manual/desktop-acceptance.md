@@ -32,7 +32,10 @@ These checks need Windows 11, Chrome, and for part 4 a real model. Nobody has pe
 
 - [ ] Qwen3.5-4B `Q4_K_M` loads. Note the backend shown, the loading time and the memory used.
 - [ ] On a computer with an NVIDIA GPU, **Settings → AI** shows `Runs on: GPU: <name> (CUDA)`. Compare the RAM and GPU memory of `llama-server.exe` in Task Manager: with a 4B model, most of it should be GPU memory.
-- [ ] With **GPU if possible** and the GPU disabled in Device Manager, the model runs on the CPU and Eclipse says why.
+- [ ] With about 1.7 GB of free system RAM and **GPU only**, the model loads. In `ai.log`, `Ready` names all layers (for example 33 of 33) and a `CUDA0 model` buffer about as large as the file, and `Free RAM` falls by far less than the file size. Note all numbers.
+- [ ] During a page check, Task Manager → Performance → GPU shows activity (choose **Cuda** or **Compute** in one of the graphs), and dedicated GPU memory is high while shared GPU memory is low.
+- [ ] Ending the session frees the RAM and GPU memory after a minute. Five sessions in a row do not increase the memory in use.
+- [ ] With the GPU disabled in Device Manager, **GPU only** shows an error, and **Automatic** uses the CPU if there is enough RAM.
 - [ ] A game that fills the GPU memory: AI pauses, then resumes.
 - [ ] Ten pages that fit a task and ten that do not: note every label and the time per page.
 - [ ] A sensible explanation is accepted and a meaningless one is rejected.
