@@ -1,9 +1,12 @@
 // The worker side of assessments: checks who asks, adds a trustworthy page identity,
 // forwards the request and drops answers that no longer fit the page or the policy.
 import "../extraction/search-query.js";
+import { matchesPattern } from "../desktop/matching.js";
 
-const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_DISPUTE"];
+const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_DISPUTE", "ECLIPSE_CANCEL"];
 const EXTENSION_PAGES = ["GET_DESKTOP_STATUS", "OPEN_DESKTOP"];
+// The same reason for not checking pages is shown again only after this time.
+const ANNOUNCE_MS = 10 * 60 * 1000;
 const TRACKING = /^(?:utm_\w+|fbclid|gclid|msclkid|mc_[ce]id|igshid|si|feature|t)$/i;
 
 // Identifies a page without sending its raw address: a digest of the address without
@@ -41,41 +44,93 @@ export function createAssessmentController({ connection, enforcement }) {
     return frame?.documentId === sender.documentId && frame.url === sourceUrl;
   }
 
+  // The tab the user works with: selected, in a normal window that has the focus.
+  async function isInUse(sender) {
+    try {
+      const tab = await chrome.tabs.get(sender.tab.id);
+      if (!tab.active) return false;
+      const window = await chrome.windows.get(tab.windowId);
+      return window.focused && window.state !== "minimized";
+    } catch {
+      return false; // Closed meanwhile.
+    }
+  }
+
+  const contexts = new Map(); // Requests in progress: context -> tab ID
+
+  function cancel(context) {
+    if (!contexts.delete(context) || !enforcement.connected()) return;
+    connection.request("cancel", { context }).catch(() => {});
+  }
+
+  async function tracked(context, tabId, work) {
+    contexts.set(context, tabId);
+    try { return await work(); }
+    finally { contexts.delete(context); }
+  }
+
+  let announced = { message: null, at: 0 };
+
+  function announce(message) {
+    if (message === announced.message && Date.now() - announced.at < ANNOUNCE_MS) return false;
+    announced = { message, at: Date.now() };
+    return true;
+  }
+
   async function pageRequest(message, sender) {
     const { sanitizeURL, parseSearchQuery } = globalThis.EclipseExtraction;
     const { sourceUrl } = message;
-    if (!fromPage(sender) || typeof sourceUrl !== "string" || sourceUrl.length > 32768) return failure("invalid", "Invalid request.");
-    // Pages in private windows are never read or reported.
-    if (sender.tab.incognito) return allow("private");
+    if (!fromPage(sender)) return failure("invalid", "Invalid request.");
+    const context = `${sender.tab.id}:${sender.documentId}`.slice(0, 60);
+    if (message.type === "ECLIPSE_CANCEL") {
+      cancel(context);
+      return { ok: true };
+    }
+    if (typeof sourceUrl !== "string" || sourceUrl.length > 32768) return failure("invalid", "Invalid request.");
     await enforcement.load();
+    // Pages in private windows are never read or reported. The blocklist is known here.
+    if (sender.tab.incognito) {
+      const listed = enforcement.policy()?.strict.some((pattern) => matchesPattern(pattern, sourceUrl));
+      return listed && enforcement.strictHeld()
+        ? { ok: true, outcome: "decided", decision: { action: "block", source: "strict", message: "This website is on your blocklist." } }
+        : allow("private");
+    }
     connection.connect(); // Does nothing while a connection exists.
     if (!enforcement.connected()) return failure("desktop_unavailable", "Eclipse is not running.");
     const policy = enforcement.policy();
     if (!policy.sessionActive && !policy.strictAlways) return allow("inactive");
     const url = sanitizeURL(sourceUrl);
     if (!url || !await isCurrent(sender, sourceUrl)) return failure("superseded", "The page changed.");
-    const context = `${sender.tab.id}:${sender.documentId}`.slice(0, 64);
     const page = { url, pageKey: await pageKey(sourceUrl) };
 
     if (message.type === "ECLIPSE_PREFLIGHT") {
       const answer = await connection.request("preflight", { page });
       if (!await fits(answer.revision ?? answer.decision?.revision)) return failure("superseded", "The policy changed.");
+      // Rules apply to every visible page. Only the page in use is read.
+      if (answer.outcome === "assess" && !await isInUse(sender)) return failure("inactive", "The tab is not in use.");
       const { display, excerptChars, timeoutMs } = enforcement.policy();
-      return { ok: true, ...answer, display, excerptChars, timeoutMs };
+      const result = { ok: true, ...answer, display, excerptChars, timeoutMs };
+      if (answer.decision?.source === "fallback") result.announce = announce(answer.decision.message);
+      return result;
     }
     if (message.type === "ECLIPSE_ASSESS") {
       if (!validContent(message.content)) return failure("invalid", "Invalid content.");
+      if (!await isInUse(sender)) return failure("inactive", "The tab is not in use.");
       const { searchQuery } = parseSearchQuery(sourceUrl);
-      const decision = await connection.request("assess",
-        { context, page, content: { ...message.content, searchQuery } }, policy.timeoutMs + 2000);
-      return await fits(decision.revision) ? { ok: true, decision } : failure("superseded", "The page or policy changed.");
+      const decision = await tracked(context, sender.tab.id, () => connection.request("assess",
+        { context, page, content: { ...message.content, searchQuery } }, policy.timeoutMs + 2000));
+      if (!await fits(decision.revision)) return failure("superseded", "The page or policy changed.");
+      return await isInUse(sender) ? { ok: true, decision } : failure("inactive", "The tab is not in use.");
     }
     if (typeof message.assessmentId !== "string" || typeof message.explanation !== "string" || message.explanation.length > 500) {
       return failure("invalid", "Invalid explanation.");
     }
-    const result = await connection.request("dispute",
-      { context, assessmentId: message.assessmentId, explanation: message.explanation }, policy.timeoutMs + 2000);
-    return { ok: true, result };
+    if (!policy.sessionActive) return failure("superseded", "The session ended.");
+    // Not cancelled when the user looks at another tab: the answer belongs to this page only.
+    const own = `${context}:d`;
+    const result = await tracked(own, sender.tab.id, () => connection.request("dispute",
+      { context: own, assessmentId: message.assessmentId, explanation: message.explanation }, policy.timeoutMs + 2000));
+    return await fits(result.revision) ? { ok: true, result } : failure("superseded", "The page or policy changed.");
 
     // The page and the policy may have changed while the desktop application worked.
     async function fits(revision) {
@@ -87,11 +142,23 @@ export function createAssessmentController({ connection, enforcement }) {
     const policy = enforcement.policy();
     const connected = enforcement.connected();
     return {
-      ok: true, connection: connection.status(), strictHeld: enforcement.strictHeld(),
+      ok: true, connection: connection.status(), strictHeld: enforcement.strictHeld(), rulesOk: enforcement.healthy(),
       sessionActive: connected && policy.sessionActive, sessionEndsAt: connected ? policy.sessionEndsAt : null,
       hasTasks: connected && policy.hasTasks, ai: connected ? policy.ai : null
     };
   }
+
+  // What the page in the current tab knows about its assessment. Contains no page content.
+  async function pageState() {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+    // Chrome tells the address only for websites this extension may access.
+    if (!Number.isInteger(tab?.id) || !/^https?:/.test(tab.url ?? "")) return { state: "unsupported" };
+    if (tab.incognito) return { state: "private-window" };
+    const answer = await chrome.tabs.sendMessage(tab.id, { type: "ECLIPSE_PAGE_STATE" }, { frameId: 0 }).catch(() => null);
+    return typeof answer?.state === "string" ? { state: answer.state, blocked: answer.blocked === true, message: String(answer.message ?? "") } : { state: "unreachable" };
+  }
+
+  const privateAccess = async () => await chrome.extension?.isAllowedIncognitoAccess?.().catch(() => null) ?? null;
 
   async function handle(message, sender) {
     try {
@@ -103,7 +170,7 @@ export function createAssessmentController({ connection, enforcement }) {
       await enforcement.load();
       connection.connect();
       if (message.type === "OPEN_DESKTOP") await connection.request("open_app");
-      return status();
+      return { ...status(), page: await pageState(), privateAccess: await privateAccess() };
     } catch (error) {
       return failure(error?.code ?? "failed", error?.code === "rejected" || error?.code === "not_installed" ? error.message : "Eclipse could not answer.");
     }
@@ -121,9 +188,12 @@ export function createAssessmentController({ connection, enforcement }) {
     };
     const relevant = now.active !== last.active || now.revision !== last.revision
       || now.strictHeld !== last.strictHeld || (now.usable && !last.usable);
-    last = now;
+    // A lost connection is not the end of the session, so the user should know about it.
+    const interrupted = last.session && !enforcement.connected();
+    last = { ...now, session: enforcement.sessionActive() };
     if (!relevant) return;
     const message = { type: "ECLIPSE_POLICY_CHANGED", active: now.active, revision: now.revision, strictHeld: now.strictHeld };
+    if (interrupted) message.notice = "The connection to Eclipse was interrupted. Pages are not checked until it is back.";
     const tabs = await chrome.tabs.query({}).catch(() => []);
     for (const tab of tabs) {
       // Tabs without the content script reject the message. That is expected.
@@ -136,7 +206,36 @@ export function createAssessmentController({ connection, enforcement }) {
     return enforcement.connected() && Boolean(policy?.sessionActive || policy?.strictAlways);
   }
 
+  // Tells the tab that is now in use, and the one that was. Several events arrive for one
+  // change, and between two windows no window has the focus for a moment.
+  let inUse = null;
+  let focusTimer = null;
+
+  function focusChanged() {
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => { void updateFocus(); }, 100);
+  }
+
+  async function updateFocus() {
+    await enforcement.load();
+    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+    const window = tab && await chrome.windows.get(tab.windowId).catch(() => null);
+    const now = window?.focused ? tab.id : null;
+    if (inUse !== null && inUse !== now) chrome.tabs.sendMessage(inUse, { type: "ECLIPSE_INACTIVE" }, { frameId: 0 }).catch(() => {});
+    inUse = now;
+    if (now === null) return;
+    const message = { type: "ECLIPSE_ACTIVE", active: enforcementActive(), revision: enforcement.policy()?.revision ?? null };
+    chrome.tabs.sendMessage(now, message, { frameId: 0 }).catch(() => {});
+  }
+
   return {
+    focusChanged,
+    updateFocus,
+    // A closed tab or a new document does not need its answers any more.
+    leaveTab(tabId) {
+      for (const [context, tab] of [...contexts]) if (tab === tabId) cancel(context);
+      if (inUse === tabId) inUse = null;
+    },
     handles: (type) => REQUESTS.includes(type) || EXTENSION_PAGES.includes(type),
     handle,
     changed,

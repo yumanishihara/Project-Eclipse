@@ -5,10 +5,11 @@
 //! unrelated = UNPRODUCTIVE.
 
 use super::ClassificationInput;
+use crate::model::MAX_TASK_CHARS;
 use crate::util::clean_text;
 
 /// Part of the cache key. Increase it whenever the prompt changes.
-pub const PROMPT_VERSION: &str = "prompt-1";
+pub const PROMPT_VERSION: &str = "prompt-2";
 
 pub struct Prompt {
     pub system: String,
@@ -49,6 +50,32 @@ or the tasks, or only demands access, answer UNPRODUCTIVE.";
 /// Tokens reserved for the chat template and for estimation errors.
 const RESERVE: usize = 96;
 
+/// Room for what is never shortened besides the tasks: address, title, search, the question
+/// and the explanation of a dispute with its instructions.
+const FIXED: usize = 640;
+
+/// Tasks a page can be compared with at once.
+pub const MAX_CURRENT_TASKS: usize = 10;
+
+/// Whether every task fits into each prompt as a whole. Tasks are never left out or cut, so
+/// the engine refuses more of them instead.
+pub fn check_tasks(tasks: &[String], context_tokens: u32, output_tokens: u32) -> Result<(), String> {
+    if tasks.len() > MAX_CURRENT_TASKS {
+        return Err(format!(
+            "Eclipse can compare pages with up to {MAX_CURRENT_TASKS} current tasks. Set one aside first."
+        ));
+    }
+    let used = output_tokens as usize + RESERVE + estimate_tokens(SYSTEM) + FIXED;
+    let needed: usize = tasks.iter().map(|task| estimate_tokens(&inert(task, MAX_TASK_CHARS)) + 2).sum();
+    // One task always fits, even with the smallest context window.
+    if tasks.len() > 1 && needed > (context_tokens as usize).saturating_sub(used) {
+        return Err(
+            "Your current tasks are too long to compare pages with all of them. Shorten one or set it aside.".into()
+        );
+    }
+    Ok(())
+}
+
 /// Builds a prompt that fits the context window. Page text is shortened first, then
 /// headings, then the description. Tasks and the explanation are kept.
 pub fn build(input: &ClassificationInput, context_tokens: u32, output_tokens: u32) -> Prompt {
@@ -73,9 +100,8 @@ pub fn build(input: &ClassificationInput, context_tokens: u32, output_tokens: u3
 
 fn user_message(input: &ClassificationInput, excerpt: usize, headings: usize, description: usize) -> String {
     let mut message = String::from("Tasks:\n");
-    let task_limit = if input.tasks.len() > 5 { 80 } else { 200 };
-    for task in input.tasks.iter().take(10) {
-        message += &format!("- {}\n", inert(task, task_limit));
+    for task in &input.tasks {
+        message += &format!("- {}\n", inert(task, MAX_TASK_CHARS));
     }
     message += "\nBEGIN PAGE\n";
     message += &format!("Address: {}\n", inert(&input.url, 200));
@@ -185,9 +211,29 @@ mod tests {
         long.page.excerpt = "日本語 ".repeat(2000);
         long.page.headings = vec!["heading ".repeat(20); 15];
         long.page.description = Some("d".repeat(500));
-        long.tasks = vec!["t".repeat(200); 10];
+        long.page.search_query = Some("q".repeat(200));
+        long.page.title = format!("Cells{}", "x".repeat(195));
+        long.url = "u".repeat(200);
+        long.explanation = Some("e".repeat(500));
+        long.tasks = (0..10).map(|number| format!("{number}{}", "t".repeat(150))).collect();
+        assert_eq!(check_tasks(&long.tasks, 2048, 24), Ok(()));
         let prompt = build(&long, 2048, 24);
+        for task in &long.tasks {
+            assert!(prompt.user.contains(task), "every task is complete");
+        }
         assert!(estimate_tokens(&prompt.system) + estimate_tokens(&prompt.user) + 24 < 2048);
         assert!(prompt.user.contains("Title: Cells"));
+    }
+
+    #[test]
+    fn tasks_that_cannot_be_considered_are_refused() {
+        let tasks = |count, chars| vec!["t".repeat(chars); count];
+        assert!(check_tasks(&tasks(11, 10), 2048, 24).unwrap_err().contains("up to 10"));
+        // Ten of the longest tasks fit, unless each character can take a token or more.
+        assert_eq!(check_tasks(&tasks(10, 200), 2048, 24), Ok(()));
+        let wide = vec!["日".repeat(200); 3];
+        assert!(check_tasks(&wide, 2048, 24).unwrap_err().contains("too long"));
+        assert_eq!(check_tasks(&wide[..2], 2048, 24), Ok(()));
+        assert!(check_tasks(&["日".repeat(200)], 1024, 24).is_ok());
     }
 }

@@ -94,6 +94,10 @@ pub fn envelope(data: &[u8]) -> Result<(String, Value), Failure> {
 
 pub fn parse_request(data: &[u8]) -> Result<Request, Failure> {
     let (id, mut value) = envelope(data)?;
+    let known = |key: &String| matches!(key.as_str(), "v" | "id" | "type" | "payload");
+    if !value.as_object().is_some_and(|message| message.keys().all(known)) {
+        return Err(Failure::new(&id, "invalid_request", "The message has unknown fields."));
+    }
     let mut inner = json!({ "type": value["type"].take() });
     inner["payload"] = match value["payload"].take() {
         Value::Null => json!({}),
@@ -184,6 +188,8 @@ mod tests {
             let failure = parse(json!({ "v": 1, "id": "9", "type": kind, "payload": payload })).unwrap_err();
             assert_eq!((failure.id.as_deref(), failure.code), (Some("9"), "invalid_request"), "{kind}");
         }
+        let failure = parse(json!({ "v": 1, "id": "9", "type": "get_policy", "admin": true })).unwrap_err();
+        assert_eq!((failure.id.as_deref(), failure.code), (Some("9"), "invalid_request"));
     }
 
     #[test]

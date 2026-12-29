@@ -8,19 +8,23 @@ const sourceUrl = "https://example.com/a?q=1";
 
 function setup(t, { connected = true, active = true } = {}) {
   const state = {
-    frame: { documentId: "doc", url: sourceUrl }, sent: [], messages: [], connected,
-    policy: { revision: 5, sessionActive: active, strictAlways: false, sessionEndsAt: null, hasTasks: true, ai: { phase: "ready" }, display: "indicator", excerptChars: 1000, timeoutMs: 20000 },
+    frame: { documentId: "doc", url: sourceUrl }, sent: [], messages: [], connected, strictHeld: false,
+    tab: { id: 7, windowId: 1, active: true }, window: { focused: true, state: "normal" },
+    policy: { revision: 5, strict: [], sessionActive: active, strictAlways: false, sessionEndsAt: null, hasTasks: true, ai: { phase: "ready" }, display: "indicator", excerptChars: 1000, timeoutMs: 20000 },
     answer: () => ({ outcome: "assess", revision: 5 })
   };
   globalThis.chrome = {
     runtime: { id: "eclipse", getURL: (path) => `chrome-extension://eclipse/${path}` },
     webNavigation: { async getFrame() { return state.frame; } },
-    tabs: { async query() { return [{ id: 7 }, { id: 8 }]; }, async sendMessage(tab, message, options) { state.messages.push({ tab, message, options }); throw new Error("no receiver"); } }
+    windows: { async get() { return state.window; } },
+    tabs: { async get() { if (!state.tab) throw new Error("closed"); return state.tab; },
+      async query(filter) { return filter.active ? [state.tab].filter(Boolean) : [{ id: 7 }, { id: 8 }]; }, async sendMessage(tab, message, options) { state.messages.push({ tab, message, options }); throw new Error("no receiver"); } }
   };
   t.after(() => { delete globalThis.chrome; });
   state.controller = createAssessmentController({
     connection: { connect() {}, status: () => "connected", async request(type, payload) { state.sent.push({ type, payload }); return state.answer(type); } },
-    enforcement: { async load() {}, connected: () => state.connected, policy: () => state.policy, strictHeld: () => false }
+    enforcement: { async load() {}, connected: () => state.connected, policy: () => state.policy, strictHeld: () => state.strictHeld,
+      healthy: () => true, sessionActive: () => state.connected && state.policy.sessionActive }
   });
   return state;
 }
@@ -51,6 +55,11 @@ test("private windows are answered without any request", async (t) => {
   const state = setup(t);
   const answer = await state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender({ tab: { id: 7, incognito: true } }));
   assert.equal(answer.decision.action, "allow");
+  // The blocklist still applies, without telling the desktop application about the page.
+  state.strictHeld = true;
+  state.policy.strict = ["example.com"];
+  const listed = await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender({ tab: { id: 7, incognito: true } }));
+  assert.deepEqual([listed.decision.action, listed.decision.source], ["block", "strict"]);
   assert.deepEqual(state.sent, []);
 });
 
@@ -75,20 +84,102 @@ test("other frames, extensions, prerendered and outdated documents are refused",
 
 test("a decision is dropped if the page, policy or connection changed meanwhile", async (t) => {
   const decision = { action: "block", source: "ai", message: "", revision: 5 };
-  for (const [label, change] of [
+  for (const [label, change, code = "superseded"] of [
     ["none", () => {}],
     ["route", (state) => { state.frame = { documentId: "doc", url: "https://example.com/b" }; }],
     ["document", (state) => { state.frame = { documentId: "new", url: sourceUrl }; }],
     ["closed tab", (state) => { state.frame = null; }],
     ["policy", (state) => { state.policy = { ...state.policy, revision: 6 }; }],
-    ["connection", (state) => { state.connected = false; }]
+    ["connection", (state) => { state.connected = false; }],
+    ["other tab", (state) => { state.tab.active = false; }, "inactive"],
+    ["other window", (state) => { state.window.focused = false; }, "inactive"],
+    ["closed", (state) => { state.tab = null; }, "inactive"]
   ]) {
     const state = setup(t);
     state.answer = () => { change(state); return decision; };
     const answer = await state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender());
     if (label === "none") assert.deepEqual(answer, { ok: true, decision });
+    else assert.equal(answer.code, code, label);
+  }
+});
+
+test("only the page in use is read, but rules cover every page", async (t) => {
+  for (const change of [(state) => { state.tab.active = false; }, (state) => { state.window.focused = false; }, (state) => { state.window.state = "minimized"; }]) {
+    const state = setup(t);
+    change(state);
+    assert.equal((await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender())).code, "inactive");
+    assert.equal((await state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender())).code, "inactive");
+    assert.deepEqual(state.sent.map(({ type }) => type), ["preflight"]);
+    const decision = { action: "block", source: "strict", message: "", revision: 5 };
+    state.answer = () => ({ outcome: "decided", decision });
+    assert.equal((await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender())).decision, decision);
+  }
+});
+
+test("the answer to a dispute is dropped if anything it depends on changed", async (t) => {
+  const result = { outcome: "accepted", message: "", expiresAt: 1, revision: 5 };
+  const message = { type: "ECLIPSE_DISPUTE", sourceUrl, assessmentId: "a", explanation: "because" };
+  for (const [label, change] of [
+    ["none", () => {}],
+    ["tab switch", (state) => { state.tab.active = false; }],
+    ["route", (state) => { state.frame = { documentId: "doc", url: "https://example.com/b" }; }],
+    ["document", (state) => { state.frame = { documentId: "new", url: sourceUrl }; }],
+    ["policy", (state) => { state.policy = { ...state.policy, revision: 6 }; }],
+    ["A-B-A", (state) => { state.policy = { ...state.policy, revision: 7 }; }],
+    ["connection", (state) => { state.connected = false; }]
+  ]) {
+    const state = setup(t);
+    state.answer = () => { change(state); return result; };
+    const answer = await state.controller.handle(message, sender());
+    if (["none", "tab switch"].includes(label)) assert.deepEqual(answer, { ok: true, result }, label);
     else assert.equal(answer.code, "superseded", label);
   }
+  const state = setup(t);
+  state.policy = { ...state.policy, sessionActive: false, strictAlways: true };
+  assert.equal((await state.controller.handle(message, sender())).code, "superseded", "no disputes without a session");
+  assert.deepEqual(state.sent, []);
+});
+
+test("requests of a page that is left are cancelled in the desktop application", async (t) => {
+  for (const [label, leave] of [
+    ["page", (state) => state.controller.handle({ type: "ECLIPSE_CANCEL" }, sender())],
+    ["tab", (state) => state.controller.leaveTab(7)]
+  ]) {
+    const state = setup(t);
+    let finish;
+    state.answer = (type) => type === "assess" ? new Promise((resolve) => { finish = resolve; }) : null;
+    const running = state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender());
+    while (!finish) await new Promise((resolve) => setTimeout(resolve, 1));
+    await leave(state);
+    const [assess, cancel] = state.sent;
+    assert.deepEqual([cancel?.type, cancel?.payload.context], ["cancel", assess.payload.context], label);
+    finish({ action: "allow", revision: 5 });
+    await running;
+    await leave(state);
+    assert.equal(state.sent.length, 2, "nothing is left to cancel");
+  }
+});
+
+test("the tab in use and the one before learn about a switch", async (t) => {
+  const state = setup(t);
+  const log = () => state.messages.splice(0).map(({ tab, message }) => `${tab} ${message.type} ${message.revision ?? ""}`.trim());
+  await state.controller.updateFocus();
+  assert.deepEqual(log(), ["7 ECLIPSE_ACTIVE 5"]);
+  state.tab = { id: 8, windowId: 1, active: true };
+  await state.controller.updateFocus();
+  assert.deepEqual(log(), ["7 ECLIPSE_INACTIVE", "8 ECLIPSE_ACTIVE 5"]);
+  state.window.focused = false;
+  await state.controller.updateFocus();
+  assert.deepEqual(log(), ["8 ECLIPSE_INACTIVE"]);
+  await state.controller.updateFocus();
+  assert.deepEqual(log(), []);
+});
+
+test("the reason for not checking pages is announced once", async (t) => {
+  const state = setup(t);
+  state.answer = () => ({ outcome: "decided", decision: { action: "allow", source: "fallback", message: "AI is off.", revision: 5 } });
+  const ask = async () => (await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender())).announce;
+  assert.deepEqual([await ask(), await ask()], [true, false]);
 });
 
 test("internal errors are not passed to the page", async (t) => {
@@ -115,6 +206,7 @@ test("tabs hear about relevant changes only", async (t) => {
   state.connected = false;
   await state.controller.changed();
   assert.equal(state.messages[0].message.active, false);
+  assert.match(state.messages[0].message.notice, /interrupted/);
   state.controller.route({ tabId: 7, frameId: 0, documentId: "doc" });
   assert.equal(state.messages.length, 2, "no route messages without enforcement");
 });

@@ -7,7 +7,7 @@
 
 use crate::cache::{DecisionCache, POLICY_VERSION};
 use crate::inference::manager::{AiPhase, InferenceManager};
-use crate::inference::prompt::PROMPT_VERSION;
+use crate::inference::prompt::{check_tasks, PROMPT_VERSION};
 use crate::inference::{ClassificationInput, InferenceError, PageContent};
 use crate::model::*;
 use crate::protocol::PageRef;
@@ -28,6 +28,8 @@ use tokio::sync::watch;
 const MAX_BLOCKED_PAGES: usize = 30;
 const PROVISIONAL_MINUTES: i64 = 10;
 const MINUTE: Millis = 60_000;
+/// How often a change that could not be saved is tried again.
+const SAVE_RETRY: Millis = 10_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -90,6 +92,8 @@ pub struct DisputeResult {
     pub outcome: DisputeOutcome,
     pub message: String,
     pub expires_at: Option<Millis>,
+    /// The policy the answer is based on. The browser drops outdated answers.
+    pub revision: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +159,17 @@ struct Inner {
     connections: usize,
     /// Set while Eclipse exits: nothing is enforced any more.
     closing: bool,
+    /// The file is older than the state in memory. The time of the next attempt.
+    unsaved: Option<Millis>,
+}
+
+/// What a change of the state needs besides being saved.
+#[derive(Default)]
+struct Change {
+    /// The browser has to check its pages again.
+    reassess: bool,
+    /// The user deleted something, so it must not remain in the backup file either.
+    erase: bool,
 }
 
 pub struct Engine {
@@ -181,7 +196,7 @@ impl Engine {
     pub fn open(directory: &Path, manager: Arc<InferenceManager>) -> io::Result<Arc<Self>> {
         let store = Store::open(directory)?;
         let loaded = store.load();
-        let inner = Inner {
+        let mut inner = Inner {
             cache: DecisionCache::open(directory.join("decisions.json")),
             // Time-based, so that revisions keep increasing across restarts.
             revision: now_ms() as u64,
@@ -191,7 +206,9 @@ impl Engine {
             retry: 0,
             connections: 0,
             closing: false,
+            unsaved: None,
         };
+        set_aside_excess_tasks(&mut inner);
         let policy = watch::Sender::new(build_policy(&inner, &manager));
         let engine =
             Arc::new(Self { store, manager, inner: Mutex::new(inner), policy, changes: watch::Sender::new(0) });
@@ -271,15 +288,66 @@ impl Engine {
         self.changes.send_modify(|count| *count += 1);
     }
 
-    /// Saves and publishes a change. `reassess` makes the browser check its pages again.
-    fn commit(&self, inner: &mut Inner, reassess: bool) {
+    /// Publishes a change. `reassess` makes the browser check its pages again, and nobody
+    /// waits for answers about the old situation any more.
+    fn announce(&self, inner: &mut Inner, reassess: bool) {
         if reassess {
             inner.revision += 1;
-        }
-        if self.store.save(&inner.state).is_err() {
-            inner.notice = Some("Eclipse could not save its settings. Check the free disk space.".into());
+            self.manager.cancel_prefix("");
         }
         self.publish(inner);
+    }
+
+    /// Saves and publishes a change that takes effect in any case, such as the end of a
+    /// session. Saving is repeated until it succeeds.
+    fn commit(&self, inner: &mut Inner, reassess: bool) {
+        self.save(inner);
+        self.announce(inner, reassess);
+    }
+
+    fn save(&self, inner: &mut Inner) {
+        if self.store.save(&inner.state).is_ok() {
+            inner.unsaved = None;
+        } else {
+            inner.unsaved = Some(now_ms() + SAVE_RETRY);
+            inner.notice = Some(
+                "Eclipse could not save its data and will try again. Until then, a restart restores the previous state. \
+                 Check the free disk space."
+                    .into(),
+            );
+        }
+    }
+
+    /// Finishes a change by the user. If it cannot be saved, the state goes back to `before`,
+    /// except for changes that end a restriction or withdraw a permission: those must work
+    /// even with a full disk.
+    fn settle(&self, inner: &mut Inner, before: Persisted, change: Change) -> Result<(), String> {
+        let (old, new) = (&before.settings, &inner.state.settings);
+        let frees = (before.session.is_some() && inner.state.session.is_none())
+            || (old.page_reading_consent && !new.page_reading_consent)
+            || (old.ai_enabled && !new.ai_enabled);
+        let saved = self.store.save(&inner.state).is_ok();
+        if !saved && !frees {
+            inner.state = before;
+            return Err("Eclipse could not save this change, so nothing was changed. Check the free disk space.".into());
+        }
+        let erased = !saved || !change.erase || self.store.erase_previous(&inner.state).is_ok();
+        inner.unsaved = (!saved).then(|| now_ms() + SAVE_RETRY);
+        if old.page_reading_consent && !inner.state.settings.page_reading_consent {
+            inner.blocked.clear(); // Contains page titles and texts.
+        }
+        self.announce(inner, change.reassess);
+        if !saved {
+            return Err("The change is in effect, but Eclipse could not save it and will try again. Until then, a \
+                        restart restores the previous state. Check the free disk space."
+                .into());
+        }
+        if !erased {
+            return Err("It was removed, but an older copy remains in the file state.backup.json, because the file \
+                        could not be changed."
+                .into());
+        }
+        Ok(())
     }
 
     // ----- Decisions -----
@@ -401,13 +469,13 @@ impl Engine {
             return Err(EngineError::Invalid("Please explain how the page helps with your task.".into()));
         }
         let expired = || EngineError::Invalid("This decision is no longer current. Reload the page.".into());
-        let (mut input, page, timeout) = {
+        let (mut input, page, timeout, revision) = {
             let inner = self.lock();
             let blocked =
                 inner.blocked.iter().find(|entry| entry.page.assessment_id == assessment_id).ok_or_else(expired)?;
             check_disputable(&inner, blocked)?;
             let timeout = Duration::from_secs(inner.state.settings.assessment_timeout_seconds.into());
-            (blocked.input.clone(), blocked.page_ref.clone(), timeout)
+            (blocked.input.clone(), blocked.page_ref.clone(), timeout, inner.revision)
         };
         input.explanation = Some(explanation);
         let result = self.manager.classify(request_context, &input, timeout).await;
@@ -416,7 +484,11 @@ impl Engine {
         }
 
         let mut inner = self.lock();
-        // Tasks, session or rules may have changed while the model was working.
+        // Tasks, session, rules or permissions may have changed while the model was working. The
+        // revision also covers changes that were undone meanwhile.
+        if inner.revision != revision {
+            return Err(EngineError::Superseded);
+        }
         let index =
             inner.blocked.iter().position(|entry| entry.page.assessment_id == assessment_id).ok_or_else(expired)?;
         check_disputable(&inner, &inner.blocked[index])?;
@@ -429,6 +501,7 @@ impl Engine {
                               change your tasks or end the session."
                         .into(),
                     expires_at: None,
+                    revision,
                 });
             }
             Ok(_) => (DisputeOutcome::Accepted, i64::from(inner.state.settings.override_minutes)),
@@ -468,6 +541,7 @@ impl Engine {
             },
             outcome,
             expires_at: Some(expires_at),
+            revision: inner.revision,
         })
     }
 
@@ -518,6 +592,9 @@ impl Engine {
                 inner.blocked.clear();
             }
             self.commit(&mut inner, true);
+        } else if inner.unsaved.is_some_and(|time| time <= now) {
+            self.save(&mut inner);
+            self.publish(&inner);
         }
     }
 
@@ -552,10 +629,33 @@ impl Engine {
         }
     }
 
+    /// Success means that the change is on disk. After an error nothing changed, unless the
+    /// message says otherwise.
     pub fn apply(&self, action: UiAction) -> Result<(), String> {
         let mut inner = self.lock();
+        let before = inner.state.clone();
+        let result = match self.change(&mut inner, action) {
+            Ok(change) => self.settle(&mut inner, before, change),
+            Err(message) => {
+                inner.state = before;
+                Err(message)
+            }
+        };
+        drop(inner);
+        self.tick_at(now_ms());
+        result
+    }
+
+    fn change(&self, inner: &mut Inner, action: UiAction) -> Result<Change, String> {
         let now = now_ms();
-        // Errors return before anything is changed.
+        let tasks = inner.state.active_tasks();
+        let erase = matches!(
+            action,
+            UiAction::RemoveTask { .. }
+                | UiAction::RemoveSchedule { .. }
+                | UiAction::RemoveSite { .. }
+                | UiAction::RemoveOverride { .. }
+        );
         let reassess = match action {
             UiAction::AddTask { title } => {
                 let title = task_title(&title)?;
@@ -703,7 +803,10 @@ impl Engine {
                 false
             }
             UiAction::ClearCache {} => {
-                inner.cache.clear();
+                inner
+                    .cache
+                    .clear()
+                    .map_err(|_| "Eclipse could not delete the saved decisions. Nothing was deleted.")?;
                 true
             }
             UiAction::DismissNotice {} => {
@@ -716,29 +819,32 @@ impl Engine {
                 true
             }
         };
-        self.commit(&mut inner, reassess);
-        drop(inner);
-        self.tick_at(now_ms());
-        Ok(())
+        // Also after a change of the context window. Fewer tasks are always possible.
+        let active = inner.state.active_tasks();
+        if active.len() > tasks.len() || active != tasks || !erase {
+            let model = &inner.state.settings.model;
+            check_tasks(&active, model.context_tokens, model.max_output_tokens)?;
+        }
+        Ok(Change { reassess, erase })
     }
 
     /// Paths come from a native file dialog, never from the web view.
     pub fn set_model_path(&self, path: &Path) -> Result<(), String> {
         crate::inference::gguf::inspect(path)?;
         let mut inner = self.lock();
+        let before = inner.state.clone();
         inner.state.settings.model.model_path = Some(path.to_string_lossy().into_owned());
         inner.retry += 1;
-        self.commit(&mut inner, true);
-        Ok(())
+        self.settle(&mut inner, before, Change { reassess: true, ..Default::default() })
     }
 
     pub fn set_runtime_path(&self, path: &Path) -> Result<(), String> {
         crate::inference::llama::validate_runtime(path)?;
         let mut inner = self.lock();
+        let before = inner.state.clone();
         inner.state.settings.model.runtime_path = Some(path.to_string_lossy().into_owned());
         inner.retry += 1;
-        self.commit(&mut inner, false);
-        Ok(())
+        self.settle(&mut inner, before, Change::default())
     }
 
     pub fn set_notice(&self, notice: String) {
@@ -898,6 +1004,10 @@ fn decide(
 /// Strict rules cannot be disputed, and old decisions do not apply to a new situation.
 fn check_disputable(inner: &Inner, blocked: &Blocked) -> Result<(), EngineError> {
     let context = context(inner);
+    let settings = &inner.state.settings;
+    if !settings.ai_enabled || !settings.page_reading_consent {
+        return Err(EngineError::Invalid("Page checks are turned off now. Reload the page.".into()));
+    }
     let address = parse_page(&blocked.page_ref)?;
     if rule_for(inner, &context, &blocked.page_ref, &address) == RuleMatch::Strict {
         return Err(EngineError::Invalid(
@@ -908,6 +1018,23 @@ fn check_disputable(inner: &Inner, blocked: &Blocked) -> Result<(), EngineError>
         return Err(EngineError::Invalid("Your session or tasks have changed. Reload the page.".into()));
     }
     Ok(())
+}
+
+/// Earlier versions compared pages with some of the tasks only. The rest stays in the list.
+fn set_aside_excess_tasks(inner: &mut Inner) {
+    let (context, output) = (inner.state.settings.model.context_tokens, inner.state.settings.model.max_output_tokens);
+    let mut count = 0;
+    while check_tasks(&inner.state.active_tasks(), context, output).is_err() {
+        let Some(task) = inner.state.tasks.iter_mut().rev().find(|task| task.active && !task.done) else { break };
+        task.active = false;
+        count += 1;
+    }
+    if count > 0 {
+        inner.notice = Some(format!(
+            "Eclipse cannot compare pages with all of your current tasks at once. {count} of them were set aside. You can \
+             choose the current ones in the task list."
+        ));
+    }
 }
 
 fn clean_content(content: &PageContent, excerpt_chars: usize) -> PageContent {

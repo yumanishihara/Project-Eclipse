@@ -64,10 +64,12 @@ impl DecisionCache {
         self.dirty |= self.entries.remove(key).is_some();
     }
 
-    pub fn clear(&mut self) {
+    /// The entries are gone only if this succeeds. Otherwise nothing changed.
+    pub fn clear(&mut self) -> std::io::Result<()> {
+        crate::store::write_atomic(&self.file, b"{}")?;
         self.entries.clear();
-        self.dirty = true;
-        self.flush();
+        self.dirty = false;
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -78,13 +80,12 @@ impl DecisionCache {
         self.entries.is_empty()
     }
 
-    /// Losing recent entries only costs another assessment, so failures are ignored.
+    /// Losing recent entries only costs another assessment, so nobody is told about a
+    /// failure. The next call tries again.
     pub fn flush(&mut self) {
         if self.dirty {
-            if let Ok(json) = serde_json::to_vec(&self.entries) {
-                let _ = crate::store::write_atomic(&self.file, &json);
-            }
-            self.dirty = false;
+            let json = serde_json::to_vec(&self.entries).unwrap_or_default();
+            self.dirty = crate::store::write_atomic(&self.file, &json).is_err();
         }
     }
 }
@@ -110,6 +111,25 @@ mod tests {
         assert!(cache.len() <= MAX_ENTRIES);
         std::fs::write(&file, "broken").unwrap();
         assert!(DecisionCache::open(file).is_empty());
+    }
+
+    #[test]
+    fn failed_writes_are_not_reported_as_success() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("cache.json");
+        let mut cache = DecisionCache::open(file.clone());
+        cache.put("a".into(), Label::Neutral, 0, 1000);
+        cache.flush();
+        cache.put("b".into(), Label::Neutral, 0, 1000);
+        std::fs::create_dir(directory.path().join("cache.tmp")).unwrap();
+        cache.flush();
+        assert!(cache.clear().is_err());
+        assert_eq!((cache.len(), DecisionCache::open(file.clone()).len()), (2, 1));
+        std::fs::remove_dir(directory.path().join("cache.tmp")).unwrap();
+        cache.flush();
+        assert_eq!(DecisionCache::open(file.clone()).len(), 2, "written by the next attempt");
+        cache.clear().unwrap();
+        assert!(cache.is_empty() && DecisionCache::open(file).is_empty());
     }
 
     #[test]

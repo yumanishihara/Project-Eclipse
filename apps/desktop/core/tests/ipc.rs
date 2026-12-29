@@ -229,3 +229,41 @@ async fn hosts_can_reconnect_to_a_restarted_application() {
     let mut browser = connect(&restarted).await;
     assert_eq!(read(&mut browser).await["payload"]["sessionActive"], true);
 }
+
+#[tokio::test]
+async fn identifiers_in_use_and_unknown_fields_are_refused() {
+    let desktop = start().await;
+    let mut browser = connect(&desktop).await;
+    desktop.factory.set_delay(Duration::from_millis(80));
+    send(&mut browser, "1", "assess", assess("a", "good")).await;
+    send(&mut browser, "1", "assess", assess("b", "bad")).await;
+    let request = json!({ "v": 1, "id": "2", "type": "get_policy", "token": "x" });
+    write_frame(&mut browser, request.to_string().as_bytes()).await.unwrap();
+    let mut answers = Vec::new();
+    while answers.len() < 3 {
+        let message = read(&mut browser).await;
+        if message["event"].is_null() {
+            answers.push(message);
+        }
+    }
+    assert_eq!((&answers[0]["error"]["code"], &answers[0]["replyTo"]), (&json!("duplicate"), &Value::Null));
+    assert_eq!((&answers[1]["error"]["code"], &answers[1]["replyTo"]), (&json!("invalid_request"), &json!("2")));
+    assert_eq!((&answers[2]["payload"]["action"], &answers[2]["replyTo"]), (&json!("allow"), &json!("1")));
+    // The identifier can be used again afterwards.
+    send(&mut browser, "1", "get_policy", json!({})).await;
+    assert_eq!(answer_to(&mut browser, "1").await["ok"], true);
+}
+
+/// The tab is not in use any more, so its page must not occupy the model.
+#[tokio::test]
+async fn a_cancelled_assessment_stops_at_once() {
+    let desktop = start().await;
+    let mut browser = connect(&desktop).await;
+    desktop.factory.script(Script::Hang);
+    send(&mut browser, "1", "assess", assess("t", "bad")).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    send(&mut browser, "2", "cancel", json!({ "context": "t" })).await;
+    let first = answer_to(&mut browser, "1").await;
+    assert_ne!(first["ok"], true, "{first}");
+    assert!(desktop.engine.snapshot().blocked.is_empty());
+}

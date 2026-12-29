@@ -5,8 +5,9 @@
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-/// Far above any valid message and below Chrome's limit of 1 MB for host messages.
-pub const MAX_FRAME: usize = 256 * 1024;
+/// Above the largest possible policy (a full blocklist of the longest entries has about
+/// 300 KB) and below Chrome's limit of 1 MB for host messages.
+pub const MAX_FRAME: usize = 512 * 1024;
 /// A longer announced length means that the stream is not made of frames.
 const MAX_SKIP: u64 = 64 * 1024 * 1024;
 

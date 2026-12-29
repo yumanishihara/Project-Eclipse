@@ -120,8 +120,8 @@
         else if (display === "indicator") note("Eclipse is checking this page…");
         else clear();
       },
-      blocked({ message, assessmentId, strict }) {
-        const { cover, inner } = card(strict ? "This website is blocked" : "This page is blocked", message);
+      blocked({ message, assessmentId, source }) {
+        const { cover, inner } = card(source === "strict" ? "This website is blocked" : "This page is blocked", message);
         const actions = element("div", undefined, "actions");
         const back = element("button", "Go back");
         back.type = "button";
@@ -167,7 +167,7 @@
           });
           actions.append(open);
           inner.append(form);
-        } else if (strict) {
+        } else if (source === "strict") {
           inner.append(element("p", "You can change your blocklist in the Eclipse application."));
         }
         mount("blocked", cover);

@@ -67,7 +67,7 @@ Disputes have narrower checks: current blocked record, task/session identity and
 
 ## Protocol
 
-Version 1. JSON messages of at most 256 KiB, each with a 4-byte length, both between Chrome and the host and between the host and the application.
+Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both between Chrome and the host and between the host and the application.
 
 | Request | Purpose |
 | --- | --- |

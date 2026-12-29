@@ -260,6 +260,7 @@ test("worker registers synchronous listeners, dispatches async once, and ignores
     "onBeforeNavigate", "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onErrorOccurred"
   ].map((name) => [name, { addListener(callback) { navigationListeners[name] = callback; } }]));
   const tabListeners = {};
+  chrome.windows = { onFocusChanged: { addListener() {} } };
   chrome.tabs = Object.fromEntries(["onRemoved", "onReplaced", "onActivated", "onAttached", "onDetached"]
     .map((name) => [name, { addListener(callback) { tabListeners[name] = callback; } }]));
   const permissionListeners = {};

@@ -1,6 +1,7 @@
 (() => {
   const session = document.getElementById("desktop-session");
   const detail = document.getElementById("desktop-detail");
+  const page = document.getElementById("desktop-page");
   const open = document.getElementById("desktop-open");
   const error = document.getElementById("desktop-error");
   const AI = {
@@ -14,6 +15,25 @@
     failed: "AI is unavailable because of an error. Open Eclipse for details."
   };
 
+  // Whether this page was really checked, and by what.
+  function describePage(value, status) {
+    const result = value?.blocked ? "blocked" : "allowed";
+    switch (value?.state) {
+      case "checked": return `This page: checked by AI and ${result}.`;
+      case "pending": return "This page: being checked.";
+      case "unchecked": return `This page: not checked. ${value.message}`;
+      case "failed": return `This page: the check failed, so it is allowed. ${value.message}`;
+      case "strict": return "This page: blocked by your blocklist, without AI.";
+      case "whitelist": return "This page: allowed by your whitelist, without AI.";
+      case "privacy": case "private": return "This page: private, so it is not read or checked.";
+      case "override": return "This page: allowed after your explanation.";
+      case "unreachable": return "This page: not checked. It was opened before Eclipse was ready, or Chrome does not allow access. Reload it.";
+      case "unsupported": return "This page: cannot be checked, because it is not a website.";
+      case "private-window": return "Private windows: only your blocklist applies. Pages are never read or sent to AI.";
+      default: return status.sessionActive ? "This page: not checked." : "";
+    }
+  }
+
   function remaining(end) {
     const minutes = Math.max(0, Math.ceil((end - Date.now()) / 60000));
     const hours = Math.floor(minutes / 60);
@@ -24,8 +44,12 @@
     if (status?.ok !== true) {
       session.textContent = "Status unavailable";
       detail.textContent = "";
+      page.textContent = "";
     } else if (status.connection !== "connected") {
-      session.textContent = { host_missing: "Desktop application not found", connecting: "Connecting to Eclipse..." }[status.connection] ?? "Eclipse is not running";
+      session.textContent = {
+        host_missing: "Desktop application not found", connecting: "Connecting to Eclipse...",
+        incompatible: "Eclipse and this extension have different versions", policy_invalid: "Eclipse sent settings this extension cannot use"
+      }[status.connection] ?? "Eclipse is not running";
       detail.textContent = status.strictHeld
         ? "The blocklist of your last session stays active for a limited time."
         : status.connection === "host_missing" ? "Install or start the Eclipse desktop application, then reopen this popup." : "Pages are not checked.";
@@ -34,6 +58,14 @@
         : status.sessionEndsAt === null ? "Session active, no end time" : `Session active, ${remaining(status.sessionEndsAt)} left`;
       const tasks = status.sessionActive && !status.hasTasks ? "Add a task in Eclipse to check pages. " : "";
       detail.textContent = `${tasks}${AI[status.ai?.phase] ?? "AI state unknown."}`;
+    }
+    if (status?.ok === true) {
+      const lines = [status.connection === "connected" || status.page?.state === "private-window" ? describePage(status.page, status) : ""];
+      if (status.rulesOk === false) lines.push("Chrome did not accept the blocklist rules. Eclipse keeps trying.");
+      if (status.sessionActive && status.privateAccess === false) {
+        lines.push("Private windows are not covered. To apply your blocklist there, open chrome://extensions, choose Details for Project Eclipse and turn on Allow in Incognito.");
+      }
+      page.textContent = lines.filter(Boolean).join(" ");
     }
     open.hidden = status?.connection === "host_missing";
   }

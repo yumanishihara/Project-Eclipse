@@ -11,7 +11,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use eclipse_core::framing::{read_frame, write_frame, FrameError};
-use eclipse_core::protocol::{self, Failure};
+use eclipse_core::protocol::{self, Body, Failure, Request};
 use eclipse_core::{ipc, platform, registration};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -214,11 +214,12 @@ fn answer_offline(input: Input) -> (Value, bool) {
     }
 }
 
-/// The answer without a desktop application, and whether the user asked to open it.
+/// The answer without a desktop application, and whether the user asked to open it. Requests
+/// are checked in the same way as by the application.
 fn offline_response(data: &[u8]) -> (Value, bool) {
-    match protocol::envelope(data) {
-        Ok((id, value)) if value["type"] == "open_app" => (protocol::success(&id, Value::Null), true),
-        Ok((id, _)) => {
+    match protocol::parse_request(data) {
+        Ok(Request { id, body: Body::OpenApp {} }) => (protocol::success(&id, Value::Null), true),
+        Ok(Request { id, .. }) => {
             (Failure::new(&id, "desktop_unavailable", "The Eclipse application is not running.").into_value(), false)
         }
         Err(failure) => (failure.into_value(), false),
@@ -270,6 +271,8 @@ mod tests {
         assert_eq!(read(&mut from_host).await["error"]["code"], "malformed");
         write_frame(&mut to_host, br#"{"v":7,"id":"6","type":"get_policy"}"#).await.unwrap();
         assert_eq!(read(&mut from_host).await["error"]["code"], "unsupported_version");
+        write_frame(&mut to_host, br#"{"v":1,"id":"8","type":"open_app","payload":{"program":"x"}}"#).await.unwrap();
+        assert_eq!(read(&mut from_host).await["error"]["code"], "invalid_request");
         write_frame(&mut to_host, br#"{"v":1,"id":"7","type":"open_app"}"#).await.unwrap();
         assert_eq!(read(&mut from_host).await["error"]["code"], "not_installed");
         drop(to_host);

@@ -1,32 +1,48 @@
 // Decides when a page needs an assessment and applies the result.
 //
 // Every navigation, content change or policy change starts a new "run". A run that
-// is no longer the newest one never changes the page.
+// is no longer the newest one never changes the page. Leaving the tab or the window
+// also ends a run, and the desktop application stops working on it.
+//
+// After an assessment the page is watched: changes of the document are only counted, and
+// the page is read again at limited intervals, each time after asking the desktop
+// application whether that is still allowed.
 (() => {
   if (globalThis.top !== globalThis.self || !/^https?:$/.test(location.protocol)) return;
-  const { excerpt, hasPasswordField, createOverlay } = globalThis.EclipseAssessment;
+  const { excerpt, hasPasswordField, stableTitle, changed, createOverlay } = globalThis.EclipseAssessment;
   // Dynamic pages set their title after the address. Wait for it, but not for long.
   const SETTLE_MS = 700;
   const LOAD_LIMIT_MS = 4000;
   const DEBOUNCE_MS = 150;
-  const MAX_CONTENT_RUNS = 5;
-  const MIN_CONTENT_INTERVAL_MS = 5000;
+  // Between two looks at the same address. The interval grows while nothing important
+  // changes and on pages that never stop changing.
+  const MIN_CHECK_MS = 5000;
+  const MAX_CHECK_MS = 60000;
+  const IDLE_CHECK_MS = 30000;
+  const QUICK_CHANGES = 5;
 
   let run = 0;
   let timer = null;
   let stale = true;
+  let inactive = false; // Another tab or window is in use.
+  let waiting = false; // The desktop application works on a request of this page.
   let lastURL = null;
-  let assessedTitle = null; // Set only while the title is worth watching.
-  let contentRuns = 0;
-  let retries = 0;
-  let lastContentRun = 0;
-  let blockedBy = null;
   let revision = null; // Of the policy that the current state is based on.
   let failed = false; // The AI gave no decision. Try again when it becomes available.
+  let retries = 0;
+  let blockedBy = null;
+  let state = { state: "none", message: "" }; // For the popup.
+
+  let sample = null; // What the last decision was based on. Set only while the page is watched.
+  let dirty = false;
+  let quiet = 0;
+  let changes = 0;
+  let lastCheck = 0;
 
   const overlay = createOverlay(document, { onDispute: dispute });
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const pageTitle = () => document.title.replace(/^\s*\(\d+\+?\)\s*/, "").trim(); // Without "(3)" counters.
+  const pageTitle = () => stableTitle(document.title);
+  const inView = () => document.visibilityState === "visible" && !inactive;
 
   async function send(message, limit) {
     try {
@@ -36,10 +52,18 @@
     }
   }
 
-  function schedule(delay = DEBOUNCE_MS) {
-    run += 1; // Invalidates a running assessment at once.
+  // Ends the current run. Its answer would be ignored, so nobody needs to work on it.
+  function invalidate() {
+    run += 1;
     stale = true;
     clearTimeout(timer);
+    if (!waiting) return;
+    waiting = false;
+    void send({ type: "ECLIPSE_CANCEL" }, 1000);
+  }
+
+  function schedule(delay = DEBOUNCE_MS) {
+    invalidate();
     timer = setTimeout(() => { void assess(); }, delay);
   }
 
@@ -49,9 +73,20 @@
   }
 
   function apply(decision) {
-    if (decision?.action !== "block") return release();
-    blockedBy = decision.source;
-    overlay.blocked({ message: decision.message, assessmentId: decision.assessmentId, strict: decision.source === "strict" });
+    const source = decision?.source ?? "none";
+    const blocked = decision?.action === "block";
+    state = { state: source === "ai" || source === "cache" ? "checked" : source === "fallback" ? "unchecked" : source, blocked, message: decision?.message ?? "" };
+    if (!blocked) return release();
+    blockedBy = source;
+    overlay.blocked({ message: decision.message, assessmentId: decision.assessmentId, source });
+  }
+
+  // The page stays open, and the user learns that it was not checked.
+  function unchecked(message, kind = "failed", show = true) {
+    release();
+    failed = true;
+    state = { state: kind, blocked: false, message };
+    if (show && message) overlay.note(message, 5000);
   }
 
   // Resolves when the document is parsed and its title stopped changing.
@@ -66,48 +101,75 @@
     while (!pageTitle() && Date.now() < limit && current()) await wait(100);
   }
 
-  async function assess() {
+  function read(excerptChars) {
+    const page = globalThis.EclipseExtraction.extractPage(document);
+    return { title: page.title, description: page.metaDescription, headings: page.headings, excerpt: excerpt(document, excerptChars) };
+  }
+
+  // With `previous`, the page is assessed only if its content differs from it.
+  async function assess(previous = null) {
+    clearTimeout(timer);
     const id = ++run;
     const url = location.href;
-    const current = () => id === run && location.href === url;
-    if (document.visibilityState !== "visible") return; // Assessed when the tab is shown.
+    const current = () => id === run && location.href === url && inView();
+    if (!inView()) { stale = true; return; } // Assessed when the tab is used.
     stale = false;
     const routeChanged = lastURL !== null && lastURL !== url;
-    if (lastURL !== url) contentRuns = retries = 0;
+    if (lastURL !== url) retries = quiet = changes = 0;
     lastURL = url;
-    assessedTitle = null;
-    failed = false;
+    lastCheck = Date.now();
+    dirty = false;
+    if (!previous) {
+      sample = null;
+      failed = false;
+      state = { state: "pending", message: "" };
+    }
 
     const first = await send({ type: "ECLIPSE_PREFLIGHT", sourceUrl: url }, 6000);
     if (!current()) return;
+    if (first?.code === "inactive") { stale = true; return; }
+    if (previous && first?.ok !== true) return; // The earlier decision stays until there is a new one.
     revision = first?.revision ?? first?.decision?.revision ?? null;
-    if (first?.ok !== true || first.outcome !== "assess") {
+    if (first?.ok !== true) {
       if (first?.code === "superseded" && again()) return;
-      failed = first?.decision?.source === "fallback";
-      return apply(first?.decision);
+      return unchecked(first?.message ?? "", "failed", false);
+    }
+    if (first.outcome !== "assess") {
+      sample = null;
+      if (first.decision?.source !== "fallback") return apply(first.decision);
+      return unchecked(first.decision.message, "unchecked", first.announce === true);
     }
 
     // An existing block stays until the new decision, so that content does not flash.
-    if (overlay.kind() !== "blocked") overlay.assessing(first.display);
-    await contentReady(current, routeChanged);
+    if (!previous && overlay.kind() !== "blocked") overlay.assessing(first.display);
+    if (!previous) await contentReady(current, routeChanged);
     if (!current()) return;
-    if (hasPasswordField(document)) return release();
-    const page = globalThis.EclipseExtraction.extractPage(document);
-    const content = {
-      title: page.title, description: page.metaDescription, headings: page.headings,
-      excerpt: excerpt(document, first.excerptChars)
-    };
+    if (hasPasswordField(document)) {
+      sample = { title: "", description: null, headings: [], excerpt: "" };
+      state = { state: "private", blocked: false, message: "" };
+      return release();
+    }
+    const content = read(first.excerptChars);
+    if (previous) {
+      if (!changed(previous, content)) { quiet += 1; return; }
+      quiet = 0;
+      changes += 1;
+      failed = false;
+      if (overlay.kind() !== "blocked") overlay.assessing(first.display);
+    }
+    waiting = true;
     const result = await send({ type: "ECLIPSE_ASSESS", sourceUrl: url, content }, first.timeoutMs + 3000);
+    if (id === run) waiting = false;
     if (!current()) return;
+    if (result === null) void send({ type: "ECLIPSE_CANCEL" }, 1000);
     if (result?.ok === true) {
-      apply(result.decision);
-      failed = result.decision.source === "fallback";
-      if (failed) overlay.note(result.decision.message, 5000);
-      assessedTitle = pageTitle();
+      sample = content;
+      if (result.decision.source === "fallback") unchecked(result.decision.message, "failed");
+      else apply(result.decision);
+    } else if (result?.code === "inactive") {
+      stale = true;
     } else if (result?.code !== "superseded" || !again()) {
-      failed = true;
-      release();
-      overlay.note("Eclipse could not check this page, so it is allowed.", 5000);
+      unchecked("Eclipse could not check this page, so it is allowed.");
     }
   }
 
@@ -121,49 +183,83 @@
 
   async function dispute(assessmentId, explanation) {
     const id = run;
-    const result = await send({ type: "ECLIPSE_DISPUTE", sourceUrl: location.href, assessmentId, explanation }, 130000);
-    if (result?.ok !== true) return { message: result?.message ?? "Eclipse could not check your explanation. Try again." };
-    if (result.result.outcome !== "rejected" && id === run) {
-      release();
-      overlay.note(result.result.message, 6000);
+    const url = location.href;
+    const result = await send({ type: "ECLIPSE_DISPUTE", sourceUrl: url, assessmentId, explanation }, 130000);
+    if (result?.ok !== true) {
+      return { message: result?.code === "superseded" ? "The page, your tasks or the session changed meanwhile. Reload the page."
+        : result?.message ?? "Eclipse could not check your explanation. Try again." };
+    }
+    if (result.result.outcome !== "rejected" && location.href === url) {
+      if (id === run) {
+        release();
+        state = { state: "override", blocked: false, message: result.result.message };
+        sample = null;
+        overlay.note(result.result.message, 6000);
+      } else schedule(); // The page is allowed now, but another run is in charge.
     }
     return result.result;
   }
 
   // Same address, new content: for example the next video in a playlist or a late title.
-  function checkContent() {
-    if (assessedTitle === null || pageTitle() === assessedTitle || !pageTitle()) return;
-    if (contentRuns >= MAX_CONTENT_RUNS || Date.now() - lastContentRun < MIN_CONTENT_INTERVAL_MS) return;
-    contentRuns += 1;
-    lastContentRun = Date.now();
-    schedule(SETTLE_MS);
+  function watch() {
+    if (!sample || stale || waiting || !inView()) return;
+    const elapsed = Date.now() - lastCheck;
+    const interval = Math.min(MIN_CHECK_MS * 2 ** Math.max(quiet, changes - QUICK_CHANGES, 0), MAX_CHECK_MS);
+    if (pageTitle() && pageTitle() !== stableTitle(sample.title) && changes < QUICK_CHANGES && elapsed >= MIN_CHECK_MS) {
+      // The other parts of the page follow the title.
+      const previous = sample;
+      lastCheck = Date.now();
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (sample === previous) void assess(previous); }, SETTLE_MS);
+    } else if ((dirty && elapsed >= interval) || elapsed >= Math.max(interval, IDLE_CHECK_MS)) {
+      void assess(sample);
+    }
   }
 
-  chrome.runtime.onMessage.addListener((message, sender) => {
+  function leave() {
+    if (waiting || state.state === "pending") {
+      invalidate();
+      if (overlay.kind() === "assessing" || overlay.kind() === "note") overlay.clear();
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender?.id !== chrome.runtime.id || sender.tab) return;
-    if (message?.type === "ECLIPSE_ROUTE") {
+    if (message?.type === "ECLIPSE_PAGE_STATE") {
+      respond(state);
+    } else if (message?.type === "ECLIPSE_ROUTE") {
       if (location.href !== lastURL) schedule();
+    } else if (message?.type === "ECLIPSE_INACTIVE") {
+      inactive = true;
+      leave();
+    } else if (message?.type === "ECLIPSE_ACTIVE") {
+      inactive = false;
+      if (!message.active) return;
+      if (stale || failed || message.revision !== revision || location.href !== lastURL) schedule(0);
+      else if (dirty && sample && !waiting) void assess(sample); // It may have changed in the background.
     } else if (message?.type === "ECLIPSE_POLICY_CHANGED") {
       if (message.active) {
         if (message.revision !== revision || failed) schedule();
         return;
       }
       // Nothing is enforced any more, or only strict rules during an interruption.
-      run += 1;
+      invalidate();
       revision = null;
-      stale = true;
-      clearTimeout(timer);
+      sample = null;
+      state = { state: "none", message: "" };
       if (!(message.strictHeld && blockedBy === "strict")) release();
+      if (message.notice && inView() && overlay.kind() === "none") overlay.note(message.notice, 8000);
     }
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && stale) schedule(0);
+    if (document.visibilityState !== "visible") leave();
+    else if (stale) schedule(0);
   });
   globalThis.addEventListener("pageshow", (event) => { if (event.persisted) schedule(0); });
+  globalThis.addEventListener("pagehide", leave);
   globalThis.addEventListener("popstate", () => { if (location.href !== lastURL) schedule(); });
-  document.addEventListener("DOMContentLoaded", () => {
-    if (document.head) new MutationObserver(checkContent).observe(document.head, { childList: true, subtree: true, characterData: true });
-  });
+  new MutationObserver(() => { dirty = true; }).observe(document, { childList: true, subtree: true, characterData: true });
+  setInterval(watch, 1000);
   void assess();
 })();

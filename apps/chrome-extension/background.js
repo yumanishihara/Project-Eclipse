@@ -53,14 +53,18 @@ for (const [event, kind] of [
   chrome.webNavigation[event].addListener((details) => {
     extraction.navigate(kind, details);
     if (kind === "route") assessment.route(details);
+    if (kind === "committed" && details.frameId === 0) assessment.leaveTab(details.tabId);
   });
 }
-chrome.tabs.onRemoved.addListener((tabId) => { extraction.removeTab(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { extraction.removeTab(tabId); assessment.leaveTab(tabId); });
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
+  assessment.leaveTab(removedTabId);
+  assessment.focusChanged();
   extraction.removeTab(removedTabId);
   extraction.removeTab(addedTabId);
 });
-chrome.tabs.onActivated.addListener(({ windowId }) => { extraction.invalidateWindow(windowId); });
+chrome.tabs.onActivated.addListener(({ windowId }) => { extraction.invalidateWindow(windowId); assessment.focusChanged(); });
+chrome.windows.onFocusChanged.addListener(() => { assessment.focusChanged(); });
 chrome.tabs.onAttached.addListener((tabId) => { extraction.invalidateTabView(tabId); });
 chrome.tabs.onDetached.addListener((tabId) => { extraction.invalidateTabView(tabId); });
 chrome.permissions.onAdded.addListener(() => { extraction.invalidateAccess(); });

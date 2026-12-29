@@ -11,16 +11,17 @@
 //! extension discards a decision whose revision is no longer current.
 
 use crate::engine::{Engine, EngineError};
-use crate::framing::{read_frame, write_frame, FrameError};
+use crate::framing::{read_frame, write_frame, FrameError, MAX_FRAME};
 use crate::platform::{self, Listener, Stream};
 use crate::protocol::{self, Body, Failure, Request};
 use crate::registration::origin_allowed;
 use crate::util::{constant_time_eq, keyed_digest, random_hex};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{mpsc, Semaphore};
@@ -171,6 +172,7 @@ impl Connection {
         let mut policy = self.engine.policy();
         policy.mark_changed();
         let slots = Arc::new(Semaphore::new(MAX_PARALLEL));
+        let running = Arc::new(Mutex::new(HashSet::<String>::new()));
 
         // The pump also ends when the browser stops reading and the write fails.
         let pump = async {
@@ -184,7 +186,14 @@ impl Connection {
                     },
                     Some(message) = queue.recv() => message,
                 };
-                let Ok(data) = serde_json::to_vec(&message) else { continue };
+                let Ok(mut data) = serde_json::to_vec(&message) else { continue };
+                if data.len() > MAX_FRAME {
+                    // Cannot happen with the limits of the settings. The browser keeps its last
+                    // valid policy, and the connection stays usable.
+                    let id = message["replyTo"].as_str().map(String::from);
+                    let failure = Failure { id, code: "too_large", message: "The answer is too long.".into() };
+                    data = serde_json::to_vec(&failure.into_value()).unwrap_or_default();
+                }
                 if write_frame(&mut writer, &data).await.is_err() {
                     return;
                 }
@@ -206,12 +215,21 @@ impl Connection {
                         continue;
                     }
                 };
+                // Two answers with one identifier could not be told apart.
+                if !running.lock().unwrap().insert(request.id.clone()) {
+                    let message = "A request with this identifier is still in progress.".into();
+                    let _ = outgoing.send(Failure { id: None, code: "duplicate", message }.into_value()).await;
+                    continue;
+                }
+                let running = running.clone();
                 let Ok(slot) = slots.clone().acquire_owned().await else { return };
                 let (engine, outgoing) = (self.engine.clone(), outgoing.clone());
                 let (open_window, prefix) = (self.open_window.clone(), self.prefix.clone());
                 tokio::spawn(async move {
                     let _slot = slot;
+                    let id = request.id.clone();
                     let response = answer(&engine, &*open_window, &prefix, request).await;
+                    running.lock().unwrap().remove(&id);
                     let _ = outgoing.send(response).await;
                 });
             }

@@ -33,7 +33,7 @@ test("manifest declares only authorized permissions, packaged resources and scop
     "popup/popup.js", "popup/extraction-control.js", "popup/popup.css", "popup/panel-open.js",
     "blocking/rules.js", "blocking/state.js", manifest.side_panel.default_path,
     "sidepanel/sidepanel.js", "sidepanel/sidepanel.css", "popup/desktop-status.js",
-    "desktop/connection.js", "desktop/enforcement.js", "assessment/worker.js",
+    "desktop/connection.js", "desktop/enforcement.js", "desktop/matching.js", "assessment/worker.js",
     ...manifest.content_scripts.flatMap(({ js }) => js),
     ...manifest.web_accessible_resources[0].resources]) {
     assert.ok((await readFile(new URL(path, root), "utf8")).length > 0);
@@ -61,14 +61,15 @@ test("worker dispatches panel reads once, preserves popup controls, and register
       session: { async get() { return {}; }, async setAccessLevel() {}, async remove() {} } },
     declarativeNetRequest: { async getDynamicRules() { return []; } },
     permissions: { onAdded: event("permission-added"), onRemoved: event("permission-removed") },
-    tabs: { onRemoved: event("removed"), onReplaced: event("replaced"), onActivated: event("activated"),
+    windows: { onFocusChanged: event("focus") },
+    tabs: { async query() { return []; }, onRemoved: event("removed"), onReplaced: event("replaced"), onActivated: event("activated"),
       onAttached: event("attached"), onDetached: event("detached") },
     webNavigation: Object.fromEntries(["onBeforeNavigate", "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onErrorOccurred"]
       .map((name) => [name, event(name)]))
   };
   t.after(() => { delete globalThis.chrome; });
   await import(new URL("background.js?extension-contract", root));
-  for (const name of ["installed", "startup", "message", "removed", "replaced", "activated", "attached", "detached", "permission-added", "permission-removed", "alarm",
+  for (const name of ["installed", "startup", "message", "removed", "replaced", "activated", "attached", "detached", "focus", "permission-added", "permission-removed", "alarm",
     "onBeforeNavigate", "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onErrorOccurred"]) {
     assert.equal(typeof events[name], "function");
   }
@@ -89,7 +90,8 @@ test("worker dispatches panel reads once, preserves popup controls, and register
   assert.deepEqual(await send({ type: "GET_EXTRACTION_STATE" }, popup), { ok: true, extractionEnabled: false });
   assert.deepEqual(await send({ type: "GET_ACTIVE_TAB_EXTRACTION", windowId: 42 }, popup), { ok: false, error: "VIEW_UNAVAILABLE" });
   assert.deepEqual(await send({ type: "GET_DESKTOP_STATUS" }, popup), {
-    ok: true, connection: "connecting", strictHeld: false, sessionActive: false, sessionEndsAt: null, hasTasks: false, ai: null
+    ok: true, connection: "connecting", strictHeld: false, rulesOk: true, sessionActive: false, sessionEndsAt: null, hasTasks: false, ai: null,
+    page: { state: "unsupported" }, privateAccess: null
   });
   assert.deepEqual(await send({ type: "GET_DESKTOP_STATUS" }, { id: "eclipse", url: "https://example.com/", tab: { id: 1 }, frameId: 0 }),
     { ok: false, code: "invalid", message: "Unauthorized request." });

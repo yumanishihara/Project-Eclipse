@@ -416,3 +416,218 @@ async fn state_survives_a_restart_without_page_contents() {
     assert_eq!(after.cached_decisions, 1);
     assert!(engine.policy().borrow().session_active);
 }
+
+/// Makes saving fail on every system, without changing any stored file.
+struct FullDisk(PathBuf);
+
+impl FullDisk {
+    fn new(fixture: &Fixture, name: &str) -> Self {
+        let path = fixture.directory.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for FullDisk {
+    fn drop(&mut self) {
+        std::fs::remove_dir(&self.0).unwrap();
+    }
+}
+
+fn reopen(fixture: &Fixture) -> Arc<Engine> {
+    let manager = Arc::new(InferenceManager::new(fixture.factory.clone(), fixture.monitor.clone()));
+    Engine::open(fixture.directory.path(), manager).unwrap()
+}
+
+#[tokio::test]
+async fn a_change_that_cannot_be_saved_is_refused_and_undone() {
+    let fixture = Fixture::ready().await;
+    fixture.act(UiAction::AddSite { list: SiteList::Strict, pattern: "kept.example".into() });
+    let before = fixture.engine.snapshot();
+    let revision = fixture.engine.policy().borrow().revision;
+    let disk = FullDisk::new(&fixture, "state.tmp");
+    for action in [
+        UiAction::AddTask { title: "New".into() },
+        UiAction::RemoveTask { id: before.tasks[0].id.clone() },
+        UiAction::RemoveSite { list: SiteList::Strict, pattern: "kept.example".into() },
+        UiAction::UpdateSettings { patch: json!({ "blockNeutral": true }) },
+        UiAction::ExtendSession { minutes: 30 },
+    ] {
+        let error = fixture.engine.apply(action).unwrap_err();
+        assert!(error.contains("nothing was changed"), "{error}");
+    }
+    let after = fixture.engine.snapshot();
+    assert_eq!((after.tasks, after.settings, after.session), (before.tasks, before.settings, before.session));
+    assert_eq!(fixture.engine.policy().borrow().revision, revision);
+    drop(disk);
+    fixture.act(UiAction::AddTask { title: "New".into() });
+    assert_eq!(reopen(&fixture).snapshot().tasks.len(), 2);
+}
+
+#[tokio::test]
+async fn ending_a_session_and_withdrawing_consent_work_without_the_disk() {
+    for action in [
+        UiAction::StopSession {},
+        UiAction::UpdateSettings { patch: json!({ "pageReadingConsent": false }) },
+        UiAction::UpdateSettings { patch: json!({ "aiEnabled": false }) },
+    ] {
+        let fixture = Fixture::ready().await;
+        fixture.assess(URL, "bad").await;
+        let disk = FullDisk::new(&fixture, "state.tmp");
+        let error = fixture.engine.apply(action.clone()).unwrap_err();
+        assert!(error.contains("in effect") && error.contains("try again"), "{error}");
+        assert_eq!(fixture.preflight(URL).unwrap().action, Action::Allow, "{action:?}");
+        // It is saved as soon as that is possible.
+        drop(disk);
+        fixture.engine.tick_at(now_ms() + 11_000);
+        let restarted = reopen(&fixture).snapshot();
+        let current = fixture.engine.snapshot();
+        assert_eq!((restarted.session, restarted.settings), (current.session, current.settings), "{action:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_cache_that_cannot_be_deleted_is_not_reported_as_deleted() {
+    let fixture = Fixture::ready().await;
+    fixture.assess(URL, "bad").await;
+    let disk = FullDisk::new(&fixture, "decisions.tmp");
+    assert!(fixture.engine.apply(UiAction::ClearCache {}).unwrap_err().contains("Nothing was deleted"));
+    assert_eq!(fixture.engine.snapshot().cached_decisions, 1);
+    drop(disk);
+    fixture.act(UiAction::ClearCache {});
+    assert_eq!(fixture.engine.snapshot().cached_decisions, 0);
+}
+
+#[tokio::test]
+async fn removed_entries_do_not_remain_in_any_file() {
+    let fixture = Fixture::ready().await;
+    fixture.act(UiAction::AddTask { title: "Confidential plan".into() });
+    let id = fixture.engine.snapshot().tasks[1].id.clone();
+    fixture.act(UiAction::RemoveTask { id });
+    for entry in std::fs::read_dir(fixture.directory.path()).unwrap() {
+        let path = entry.unwrap().path();
+        assert!(!String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains("Confidential"), "{path:?}");
+    }
+}
+
+/// The user's situation can change, and change back, while the model works on a dispute.
+#[tokio::test]
+async fn an_answer_to_a_dispute_never_applies_to_a_new_situation() {
+    let off = |key: &str| UiAction::UpdateSettings { patch: json!({ key: false }) };
+    let on = |key: &str| UiAction::UpdateSettings { patch: json!({ key: true }) };
+    for changes in [
+        vec![UiAction::StopSession {}],
+        vec![UiAction::StopSession {}, UiAction::StartSession { minutes: Some(60) }],
+        vec![UiAction::UpdateSettings { patch: json!({ "pageReadingConsent": false }) }],
+        vec![
+            UiAction::UpdateSettings { patch: json!({ "pageReadingConsent": false }) },
+            UiAction::UpdateSettings { patch: json!({ "pageReadingConsent": true }) },
+        ],
+        vec![off("aiEnabled")],
+        vec![off("aiEnabled"), on("aiEnabled")],
+        vec![UiAction::AddTask { title: "Another".into() }],
+        vec![UiAction::AddSite { list: SiteList::Strict, pattern: "example.org".into() }],
+        vec![
+            UiAction::AddSite { list: SiteList::Strict, pattern: "example.org".into() },
+            UiAction::RemoveSite { list: SiteList::Strict, pattern: "example.org".into() },
+        ],
+    ] {
+        let fixture = Fixture::ready().await;
+        let id = fixture.assess(URL, "bad").await.assessment_id.unwrap();
+        fixture.factory.set_delay(std::time::Duration::from_millis(60));
+        let engine = fixture.engine.clone();
+        let running = tokio::spawn(async move { engine.dispute("d", &id, "because").await });
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        for change in changes.clone() {
+            fixture.act(change);
+        }
+        let result = running.await.unwrap();
+        assert!(matches!(result, Err(EngineError::Superseded | EngineError::Invalid(_))), "{changes:?}: {result:?}");
+        assert!(fixture.engine.snapshot().overrides.is_empty(), "{changes:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_dispute_needs_consent_and_ai() {
+    for (key, change) in [
+        ("consent", UiAction::UpdateSettings { patch: json!({ "pageReadingConsent": false }) }),
+        ("ai", UiAction::UpdateSettings { patch: json!({ "aiEnabled": false }) }),
+    ] {
+        let fixture = Fixture::ready().await;
+        let id = fixture.assess(URL, "bad").await.assessment_id.unwrap();
+        fixture.act(change);
+        let requests = fixture.factory.requests();
+        assert!(matches!(fixture.engine.dispute("d", &id, "because").await, Err(EngineError::Invalid(_))), "{key}");
+        assert_eq!(fixture.factory.requests(), requests, "{key}: no stored page may reach the model");
+    }
+}
+
+#[tokio::test]
+async fn every_current_task_reaches_the_model_completely() {
+    let fixture = Fixture::ready().await;
+    let titles: Vec<String> = (0..9).map(|number| format!("{number} {}", "x".repeat(198))).collect();
+    for title in &titles {
+        fixture.act(UiAction::AddTask { title: title.clone() });
+    }
+    fixture.assess(URL, "good").await;
+    let input = fixture.factory.last_input().unwrap();
+    assert_eq!(input.tasks.len(), 10);
+    let prompt = eclipse_core::inference::prompt::build(&input, 2048, 24).user;
+    for title in &titles {
+        assert!(prompt.contains(title));
+    }
+    let error = fixture.engine.apply(UiAction::AddTask { title: "One more".into() }).unwrap_err();
+    assert!(error.contains("up to 10"), "{error}");
+    // A smaller context window would no longer hold them.
+    let patch = json!({ "model": { "contextTokens": 1024 } });
+    assert!(fixture.engine.apply(UiAction::UpdateSettings { patch }).is_err());
+    assert_eq!(fixture.engine.snapshot().tasks.len(), 10);
+}
+
+#[tokio::test]
+async fn tasks_from_an_earlier_version_are_set_aside_instead_of_ignored() {
+    let fixture = Fixture::empty();
+    fixture.act(UiAction::AddTask { title: "Task 0".into() });
+    let file = fixture.directory.path().join("state.json");
+    let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    let task = state["tasks"][0].clone();
+    state["tasks"] = (0..13)
+        .map(|number| {
+            let mut task = task.clone();
+            task["id"] = json!(format!("t{number}"));
+            task["title"] = json!(format!("Task {number}"));
+            task
+        })
+        .collect();
+    std::fs::write(&file, state.to_string()).unwrap();
+    let snapshot = reopen(&fixture).snapshot();
+    assert_eq!(snapshot.tasks.len(), 13, "nothing is deleted");
+    assert_eq!(snapshot.tasks.iter().filter(|task| task.active).count(), 10);
+    assert!(snapshot.notice.unwrap().contains("3 of them were set aside"));
+}
+
+/// The largest configuration the application accepts still reaches the browser.
+#[tokio::test]
+async fn the_largest_blocklist_fits_into_one_message() {
+    let fixture = Fixture::empty();
+    fixture.act(UiAction::AddTask { title: "Task".into() });
+    // Written directly, because a thousand separate changes would take long.
+    let (domain, limit) = ("a".repeat(60), eclipse_core::rules::MAX_PATTERN_CHARS);
+    let patterns: Vec<String> = (0..eclipse_core::model::MAX_LIST_ENTRIES)
+        .map(|number| {
+            let start = format!("{domain}.d{number}.com/");
+            let pattern = format!("{start}{}", "p".repeat(limit)).chars().take(limit).collect::<String>();
+            eclipse_core::rules::normalize_pattern(&pattern).unwrap()
+        })
+        .collect();
+    let file = fixture.directory.path().join("state.json");
+    let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    state["settings"]["strictList"] = json!(patterns);
+    std::fs::write(&file, state.to_string()).unwrap();
+    let engine = reopen(&fixture);
+    engine.apply(UiAction::StartSession { minutes: Some(5) }).unwrap();
+    let policy = engine.policy().borrow().clone();
+    assert_eq!(policy.strict.len(), patterns.len());
+    let size = serde_json::to_vec(&policy).unwrap().len();
+    assert!(size > 300_000 && size + 200 < eclipse_core::framing::MAX_FRAME, "{size}");
+}

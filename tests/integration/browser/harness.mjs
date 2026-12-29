@@ -98,7 +98,8 @@ export async function startBackend(dataDir) {
   };
 }
 
-export async function start() {
+// `incognito` stands for the switch "Allow in Incognito", which a test cannot click.
+export async function start({ incognito = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "eclipse-browser-"));
   const profile = join(directory, "profile");
   const dataDir = join(directory, "data");
@@ -110,6 +111,10 @@ export async function start() {
     path: join(desktop, "build/debug", `eclipse-native-host${suffix}`),
     allowed_origins: [`chrome-extension://${EXTENSION_ID}/`]
   }));
+  if (incognito) {
+    mkdirSync(join(profile, "Default"));
+    writeFileSync(join(profile, "Default/Preferences"), JSON.stringify({ extensions: { settings: { [EXTENSION_ID]: { incognito: true } } } }));
+  }
   const site = await startSite();
   const context = await chromium.launchPersistentContext(profile, {
     channel: "chromium", headless: true, viewport: { width: 1100, height: 800 },
