@@ -259,3 +259,49 @@ async fn a_server_with_problems_is_tried_a_few_times() {
     library.start(KEY).unwrap();
     until("offline", || failed(&library).is_some_and(|text| text.contains("internet connection"))).await;
 }
+
+/// Contacts Hugging Face, therefore only with `ECLIPSE_TEST_HUGGING_FACE=1`. Receives a few
+/// megabytes of each model on the list, stops and continues.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_server_offers_every_model() {
+    if std::env::var_os("ECLIPSE_TEST_HUGGING_FACE").is_none() {
+        eprintln!("skipped: ECLIPSE_TEST_HUGGING_FACE is not set");
+        return;
+    }
+    const PART: u64 = 3 << 20;
+    let folder = tempfile::tempdir().unwrap();
+    let library = Arc::new(Library::new(folder.path().into(), Box::new(|| {})));
+    let running = library.clone();
+    tokio::spawn(async move { running.run(|_, _| {}).await });
+    for model in eclipse_core::library::MODELS {
+        let mut before = 0;
+        for _ in 0..2 {
+            library.start(model.key).unwrap();
+            let begun = Instant::now();
+            loop {
+                let progress = library.progress().expect("the download runs");
+                assert_ne!(progress.phase, Phase::Failed, "{}: {:?}", model.key, progress.message);
+                if progress.total > 0 {
+                    let megabytes = progress.total as f64 / 1e6;
+                    assert!((megabytes - model.megabytes as f64).abs() <= 1.0, "{}: {megabytes} MB", model.key);
+                }
+                if library.stored(model).partial >= before + PART {
+                    break;
+                }
+                assert!(begun.elapsed() < Duration::from_secs(60), "{}: too slow", model.key);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            library.stop();
+            while library.progress().is_some() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let now = library.stored(model).partial;
+            assert!(now >= before + PART, "{}: nothing is kept", model.key);
+            before = now;
+        }
+        let start = std::fs::read(folder.path().join(format!("{}.part", model.key))).unwrap();
+        assert!(start.starts_with(b"GGUF"));
+        library.remove(model.key).unwrap();
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    }
+}

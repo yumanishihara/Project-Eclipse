@@ -227,7 +227,14 @@ jobs:
           Start-Process $setup.FullName /S -Wait
           $app = "$env:LOCALAPPDATA/Project Eclipse"
           $key = "HKCU:/Software/Google/Chrome/NativeMessagingHosts/com.project_eclipse.host"
-          if (-not (Test-Path (Get-ItemProperty $key).'(default)')) { throw "The messaging host is not registered." }
+          $edge = "HKCU:/Software/Microsoft/Edge/NativeMessagingHosts/com.project_eclipse.host"
+          $firefox = "HKCU:/Software/Mozilla/NativeMessagingHosts/com.project_eclipse.host"
+          foreach ($name in $key, $edge, $firefox) {
+            if (-not (Test-Path (Get-ItemProperty $name).'(default)')) { throw "The messaging host is not registered in $name." }
+          }
+          foreach ($file in "chrome-extension", "firefox-extension") {
+            if (-not (Test-Path "$app/$file/manifest.json")) { throw "The installer contains no $file." }
+          }
           foreach ($file in "ggml-cuda.dll", "cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll", "ggml-vulkan.dll", "ggml-cpu*.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
             if (-not (Test-Path "$app/runtime/$file")) { throw "The installer contains no $file." }
           }
@@ -261,7 +268,9 @@ jobs:
           Stop-Process $process
           Start-Process "$app/uninstall.exe" /S -Wait
           Start-Sleep 5
-          if (Test-Path $key) { throw "The messaging host is still registered." }
+          foreach ($name in $key, $edge, $firefox) {
+            if (Test-Path $name) { throw "The messaging host is still registered in $name." }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: project-eclipse-windows-installer

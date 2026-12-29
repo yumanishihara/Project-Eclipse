@@ -161,7 +161,8 @@ mod tests {
         };
         let rtx = "NVIDIA GeForce RTX 5050";
         assert_eq!(of("qwen3.5-4b", 8, &gpu(rtx, 8151)), Fit::Gpu, "little RAM does not exclude the GPU");
-        assert_eq!(of("qwen3.5-9b", 16, &gpu(rtx, 8151)), Fit::Shared);
+        assert_eq!(of("qwen3.5-9b", 16, &gpu(rtx, 8151)), Fit::Gpu);
+        assert_eq!(of("qwen3.5-9b", 16, &gpu(rtx, 6144)), Fit::Shared);
         assert_eq!(of("qwen3.5-4b", 16, &gpu(rtx, 4096)), Fit::Shared);
         assert_eq!(of("qwen3.5-4b", 16, &none), Fit::Cpu);
         assert_eq!(of("qwen3.5-9b", 8, &none), Fit::No);

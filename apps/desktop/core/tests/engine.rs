@@ -1766,4 +1766,12 @@ async fn an_answer_without_ai_or_from_a_private_page_cannot_be_kept() {
     let (granted, task) = (snapshot.overrides[0].clone(), snapshot.tasks[0].id.clone());
     assert!(granted.provisional);
     assert!(fixture.engine.apply(UiAction::KeepOverride { id: granted.id, task }).is_err());
+
+    let fixture = Fixture::ready().await;
+    let id = fixture.incognito("1:tab", URL, "bad").await.assessment_id.unwrap();
+    let before = fixture.engine.snapshot().tasks;
+    fixture.engine.dispute("1:tab:d", &id, "because").await.unwrap();
+    let task = before[0].id.clone();
+    assert!(fixture.engine.apply(UiAction::KeepOverride { id, task }).is_err());
+    assert_eq!(fixture.engine.snapshot().tasks, before, "the history of tasks knows nothing about it");
 }

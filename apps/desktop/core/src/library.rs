@@ -30,8 +30,8 @@ pub struct Model {
     pub license: &'static str,
     /// On Hugging Face.
     pub repository: &'static str,
-    /// Of the evaluated file. The one for llama.cpp can be smaller, because it leaves out parts
-    /// for images.
+    /// Of the file for llama.cpp, in December 2026. The evaluated files of Qwen3.5 are larger,
+    /// because they contain parts for images.
     pub megabytes: u64,
     /// Correct decisions among the 60 of the evaluation. Measured with Ollama, not in Eclipse.
     pub correct: u32,
@@ -48,7 +48,7 @@ pub const MODELS: &[Model] = &[
         quantization: "Q4_K_M",
         license: "Apache-2.0",
         repository: "unsloth/Qwen3.5-4B-GGUF",
-        megabytes: 3324,
+        megabytes: 2741,
         correct: 60,
     },
     Model {
@@ -58,7 +58,7 @@ pub const MODELS: &[Model] = &[
         quantization: "Q4_K_M",
         license: "Apache-2.0",
         repository: "unsloth/Qwen3.5-9B-GGUF",
-        megabytes: 6550,
+        megabytes: 5681,
         correct: 60,
     },
     Model {
@@ -78,7 +78,7 @@ pub const MODELS: &[Model] = &[
         quantization: "Q4_K_M",
         license: "Apache-2.0",
         repository: "ibm-granite/granite-4.1-8b-GGUF",
-        megabytes: 5347,
+        megabytes: 5348,
         correct: 57,
     },
     Model {
@@ -88,7 +88,7 @@ pub const MODELS: &[Model] = &[
         quantization: "Q4_K_M",
         license: "Apache-2.0",
         repository: "ibm-granite/granite-4.1-3b-GGUF",
-        megabytes: 2099,
+        megabytes: 2100,
         correct: 55,
     },
 ];
@@ -572,7 +572,10 @@ mod tests {
             assert_eq!(entry["license"], model.license);
             assert_eq!(entry["license_status"], "verified");
             assert_eq!(entry["gguf_source"], format!("{SOURCE}/{}", model.repository));
-            assert_eq!(entry["download_bytes"].as_u64().unwrap() / 1_000_000, model.megabytes);
+            // The same weights. Only the parts of Qwen3.5 for images can be missing.
+            let evaluated = entry["download_bytes"].as_u64().unwrap() / 1_000_000;
+            let smallest = if model.key.starts_with("qwen3.5") { evaluated * 8 / 10 } else { evaluated };
+            assert!((smallest..=evaluated + 1).contains(&model.megabytes), "{}", model.key);
         }
         assert_eq!(MODELS[0].key, RECOMMENDED);
         assert!(MODELS.windows(2).all(|pair| pair[0].correct >= pair[1].correct));
