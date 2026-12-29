@@ -14,7 +14,7 @@
 // file if runtime.json has none yet. Models are never downloaded.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -95,7 +95,7 @@ for (const entry of readdirSync(source, { recursive: true, withFileTypes: true }
   // On macOS every library has three names, two of them links. It is loaded by the one with a
   // single number, which is copied as a file, because not every tool keeps links.
   const library = mac ? /^[^.]+(\.\d+)?\.dylib$/.test(entry.name) && (entry.isFile() || /\.\d+\.dylib$/.test(entry.name)) : /\.dll$/i.test(entry.name);
-  if (library || (entry.isFile() && (isServer || /^LICENSE/i.test(entry.name)))) cpSync(join(entry.parentPath, entry.name), join(out, "runtime", entry.name), { dereference: true });
+  if (library || (entry.isFile() && (isServer || /^LICENSE/i.test(entry.name)))) copyFileSync(join(entry.parentPath, entry.name), join(out, "runtime", entry.name)); // Follows links.
 }
 if (!values.runtime) rmSync(source, { recursive: true, force: true });
 if (!server) throw new Error("The runtime contains no llama-server.");
