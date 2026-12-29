@@ -187,10 +187,21 @@ test("a schedule is created, edited, switched off and deleted", async () => {
   await settings.getByLabel("From").fill("08:30");
   await settings.getByRole("button", { name: "Add schedule" }).click();
   await settings.getByText("Mon, Tue, Wed, Thu, 08:30 to 12:00").waitFor();
-  assert.equal(await settings.getByLabel("Name").inputValue(), "");
+  // The list and the form are drawn again a moment after the click.
+  const name = (value) => until(async () => await settings.getByLabel("Name").inputValue() === value, `the name is "${value}"`);
+  await name("");
   assert.equal(await settings.getByLabel("Fri").isChecked(), true);
   await settings.getByRole("button", { name: "Edit" }).click();
-  assert.equal(await settings.getByLabel("Name").inputValue(), "Mornings");
+  await name("Mornings");
+  // Another field has the focus while the window is drawn again.
+  await settings.getByLabel("Name").fill("Early");
+  await settings.getByLabel("From").focus();
+  const old = await settings.getByLabel("Name").elementHandle();
+  await backend.action("addSite", { list: "strict", pattern: "drawn-again.com" });
+  await changed();
+  await until(() => old.evaluate((item) => !item.isConnected), "drawn again");
+  await backend.action("removeSite", { list: "strict", pattern: "drawn-again.com" });
+  assert.equal(await settings.getByLabel("Name").inputValue(), "Early");
   await settings.getByLabel("Name").fill("Early");
   await settings.getByRole("button", { name: "Save changes" }).click();
   await settings.getByText("Early").waitFor();
@@ -221,6 +232,30 @@ test("settings are saved and wrong numbers are refused", async () => {
   await settings.getByRole("switch", { name: /without a clear connection/ }).check();
   await until(async () => (await backend.snapshot()).settings.blockNeutral, "saved");
   await shot(settings, "ai");
+});
+
+test("a setting that is being typed while the window is drawn again is saved", async () => {
+  await settings.getByRole("button", { name: "AI", exact: true }).click();
+  const field = settings.getByLabel("Longest check in seconds");
+  for (const [value, key] of [["41", "Tab"], ["42", "Enter"]]) {
+    await field.fill(value);
+    const old = await field.elementHandle();
+    await backend.action("addSite", { list: "strict", pattern: `drawn-${value}.com` });
+    await changed();
+    await until(() => old.evaluate((item) => !item.isConnected), "drawn again");
+    assert.equal(await field.inputValue(), value);
+    assert.notEqual((await backend.snapshot()).settings.assessmentTimeoutSeconds, Number(value), "not before it is finished");
+    await field.press(key);
+    await until(async () => (await backend.snapshot()).settings.assessmentTimeoutSeconds === Number(value), `${value} is saved`);
+    await backend.action("removeSite", { list: "strict", pattern: `drawn-${value}.com` });
+  }
+  // Without typing, the field shows the present value.
+  await field.focus();
+  await backend.action("updateSettings", { patch: { assessmentTimeoutSeconds: 30 } });
+  await changed();
+  await until(async () => await field.inputValue() === "30", "the new value is shown");
+  await field.press("Tab");
+  assert.equal((await backend.snapshot()).settings.assessmentTimeoutSeconds, 30);
 });
 
 test("every section renders", async () => {

@@ -119,7 +119,7 @@ const minuteOf = (text: string) => { const [hours, minutes] = text.split(":").ma
 
 function schedules() {
   const source = editing ?? { id: "", name: "", days: [0, 1, 2, 3, 4], startMinute: 540, endMinute: 720, enabled: true };
-  const draft = editing ? {} : { "data-draft": true };
+  const draft = { "data-draft": source.id };
   const name = h("input", { id: "schedule-name", maxlength: 60, required: true, value: source.name, ...draft }) as HTMLInputElement;
   const start = h("input", { type: "time", id: "schedule-start", required: true, value: time(source.startMinute), ...draft }) as HTMLInputElement;
   const end = h("input", { type: "time", id: "schedule-end", required: true, value: time(source.endMinute), ...draft }) as HTMLInputElement;
