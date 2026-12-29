@@ -1,44 +1,77 @@
 # Roadmap
 
-## Current Development Baseline
+## Baseline And Authority
 
-**Development baseline: 0.4.1.** The approved package and extension manifest version is `0.4.1`. This patch corrects native side-panel identity compatibility; it is not a claim of publication or release tagging.
+The application/package/manifest development baseline remains **0.4.1**, with Chrome minimum **116**. No version change, release tag or publication is assigned by this roadmap. The native side-panel compatibility patch and desktop browser integration are present; their existence is not acceptance on Windows, Chrome, WebView2 or real GPUs.
 
-The desktop application for Windows and its page checks are implemented on top of this baseline and wait for acceptance on Windows. Its version stays `0.4.1` until a release is approved. See [desktop architecture](architecture/desktop.md).
+[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 is documentation-only. **Stages 2-5 remain pending and require separate implementation instruction.** Listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
 
-The implemented scope of the extension by itself is voluntary DNR blocking, independently opt-in seven-field metadata capture, and the native own-window read-only side panel. The supported extension root is `apps/chrome-extension/`; Chrome 116 or newer is required.
+## Current Capability Map
 
-Repository consolidation has established one source root, classified tests, four official documents, shared governance and dependency-free npm checks without changing application bytes. [Requirements](requirements.md) owns behavior/status; [architecture](architecture/chrome-extension.md) owns implementation contracts. No further feature implementation or future release is assigned.
-
-## Implemented Objectives
-
-| Descriptive objective | Current status |
+| Capability | Inspected baseline |
 | --- | --- |
-| Voluntary website blocking and persistent controls | Implemented; mock regression coverage, native acceptance remains separate |
-| Independently opt-in metadata capture and temporary lifecycle | Implemented; seven-field contract, no body/random sampling |
-| Native own-window active-tab metadata display | Implemented; read-only security and race regressions, Chrome verification still needed |
-| Desktop application with sessions, rules, local AI, disputes and installer | Implemented; tested on Linux and partly under Wine, Windows acceptance not performed |
-| Canonical repository and version-based governance | Structurally verified; approved private package baseline 0.4.0, no new release/tag |
+| Canonical applications | One extension in `apps/chrome-extension/`; Rust/Tauri desktop in `apps/desktop/`; no reorganization required |
+| Standalone extension | Manual DNR blocking, independent seven-field metadata capture and read-only own-window panel; native acceptance open |
+| Desktop browser integration | Tasks, manual/scheduled sessions, rules, local inference, disputes, tray and installer mechanisms exist; known defects mean several requirements are partial |
+| Session start contract | Task-declaration gates and required manual-duration flow are not enforced |
+| Background operation | Rust logic continues with the main window hidden; no separate UI-free service is shipped |
+| New functionality | Desktop monitoring, recreational time limits and redesigned UI are not implemented by Stage 1 |
+| Platforms | Windows 11 x64 target with incomplete native acceptance; Unix test groundwork is not supported macOS/Linux distribution |
 
-## Remaining Application Acceptance And Review
+## Sequential Stages
 
-The `0.4.1` patch replaces unsupported assumptions about mandatory native-panel sender document/window IDs with a unique initial-document binding. It preserves the metadata schema, extraction rules, Chrome minimum, permissions, read-only behavior and freshness/consent/access checks. Connected synthetic tests reproduce authorization rejection despite valid stored metadata, and exercise the corrected retrieval/rendering flow. Actual native query navigation, messaging context properties and two-window behavior remain Chrome verification items; mock success is not a native acceptance claim.
+### Stage 1 - Governance And Requirements Reconciliation
 
-- Preserve the verified canonical structure and run applicable automated checks after future approved changes. Consolidation evidence is in [repository validation](../tests/manual/repository-validation.md): 323 current checks passed versus the 332 historical baseline, with explicit case migration accounting. Neither count proves native-browser acceptance.
-- Execute [blocking](../tests/manual/blocking.md), [metadata](../tests/manual/metadata.md) and [side panel](../tests/manual/sidepanel.md) application acceptance with synthetic data in Chrome. These native checks have not been run by the coding agent; completed repository checks do not imply native-browser acceptance.
-- Perform the [desktop acceptance](../tests/manual/desktop-acceptance.md) on Windows with Chrome and a real model.
-- Review requirements ECL-035 and ECL-036, including API/non-atomicity limitations. A review item does not itself authorize a source change.
-- Preserve provenance in Git `73f44f0`. Superseded active specifications and the separate ADR have been retired after consolidating their applicable rationale and constraints; no archive tree or new ADR series is retained.
+Scope: reconcile governance, privacy/consent/data contracts, intended session/recreation behavior, status vocabulary, platform intent, setup instructions and later-stage priorities. Preserve requirement IDs, protected files and historical evidence. No production/test implementation, dependency, version or configuration changes.
 
-## Future Direction
+Exit gate: maintained documents distinguish implemented/partial/planned/unverified behavior, known defects and unresolved decisions; requirements own authoritative contracts; links/setup/manual expectations agree with source; final diff remains documentation-only. Stage 1 completion does not assert native acceptance or fix any recorded defect.
 
-Future priorities, order, dates and versions are **not assigned**. The following are separate evaluation possibilities, not a committed release plan or authorization:
+### Stage 2 - Core Stabilization
 
-- Measure the classification quality of the application with labeled data before claiming accuracy, and compare checks with and without the text sample.
-- Evaluate a signed installer and publication of the extension.
-- Evaluate monitoring of desktop applications, other browsers and macOS, with a security and privacy review first.
-- Consider additional providers, same-URL dynamic-content handling, user-configurable blocking or other browser capabilities only through separately scoped tasks. No extra schemes, frames, persistent history or permissions are implied.
+Suggested implementation order, subject to separate approval:
+
+1. Assessment hidden-text/password/traversal exclusions and asynchronous authorization/visibility (S2-01/S2-02).
+2. End-to-end dispute/current-policy binding and obsolete-request cancellation (S2-03/S2-08).
+3. Desktop DNR recovery, release, canonical verification, restart and matcher parity (S2-04).
+4. Truthful durable save/deletion outcomes and policy/protocol size/schema boundaries (S2-05/S2-06).
+5. Explicit effective task context and honest not-checked notices (S2-07/S2-09).
+
+Exit gate: focused regression coverage for each corrected invariant, applicable JS/Rust/browser checks with actual pass/fail/skip counts, documented remaining native limitations, and unchanged independent consent/rule ownership. Do not weaken tests to match defects. New monitoring and UI features remain outside this stage.
+
+### Stage 3 - AI Inference And Memory Optimization
+
+Complete focus-session-only classification across ordinary checks, disputes, expiry/opt-out and in-flight work (S3-01); retain existing gates rather than assuming none exist. Separately measure residency/loading/unloading/preloading and unnecessary model inspection. Fix backend/device identity, pressure handling, cancellation and process cleanup (S3-02 to S3-04).
+
+Retain llama.cpp and current user-selected model/recommendation absent a separately justified approval. Validate the production prompt/task context/disputes, not just historical Ollama scores. Keep evaluation data synthetic and preserve historical outputs; verify comparison/resume provenance before new experiments.
+
+Exit gate: measured RAM/dedicated-VRAM/unified-memory behavior and CPU/GPU/split selection, repeated lifecycle/pressure/cleanup evidence on available hardware, honest failures and scoped classification results. No invented numerical budget, fixed residency policy, accuracy claim or hardware guarantee. Unavailable hardware remains unverified.
+
+### Stage 4 - New Functionality And UI Redesign
+
+Implement remaining approved requirements, including task/duration start gates (ECL-052/ECL-053), safe desktop monitoring/enforcement, optional independent recreational limits and the UI redesign. Resolve D-01/D-02/D-03/D-05 through scoped review before selecting mechanisms. Do not add a recreational AI classifier or collect new monitoring data under browser consent.
+
+Exit gate: agreed behavior/UX and minimal data/OS permissions are explicit, essential functionality/accessibility/recovery are preserved, backend decision authority remains intact, and feature regressions/updated architecture match the approved scope. No framework/service replacement is automatic.
+
+### Stage 5 - Cross-Platform Compatibility And Acceptance
+
+Validate Windows 11 with installed Chrome/native host, WebView2, tray/autostart, sleep/recovery, runtime and resource tests. Implement and validate macOS packaging, lifecycle, inference/monitoring/enforcement and browser integration, prioritizing Apple Silicon and the intended MacBook Neo minimum target. Identify/test real hardware before claiming compatibility.
+
+Exit gate: platform-specific installation/browser/inference/resource/accessibility evidence, explicit supported versus unverified configurations, and recorded limitations. Additional browsers need separately scoped contracts and acceptance. Signing/publication/distribution choices remain D-05, not an assigned release.
+
+## Cross-Stage Rules
+
+- Review portability, essential access, independent consent and data minimization in every stage, not just Stage 5. Keep shared logic OS-independent and isolate necessary OS implementations.
+- Run relevant Windows/native checks earlier when fixes depend on them; Stage 5's comprehensive acceptance is not permission to defer all verification until the end.
+- Record command, revision, environment, counts/skips and manual expected/observed outcomes. Mock/source/CI configuration evidence is not deployed acceptance.
+- Preserve the canonical layout, shared agent configuration, all unrelated work and protected `design-journal/`. Do not clean worktrees or historical evaluation evidence as part of a feature stage.
+- Resolve design decisions in requirements, then update architecture with approved source changes; do not create parallel authoritative specifications.
+
+## Evidence And Remaining Acceptance
+
+The [repository-validation report](../tests/manual/repository-validation.md) records a historical 323-check consolidation run versus a 332-test pre-consolidation baseline, with migration accounting. Neither is a current total. Preserve these files unchanged as history.
+
+Execute and record [blocking](../tests/manual/blocking.md), [metadata](../tests/manual/metadata.md), [side-panel](../tests/manual/sidepanel.md) and [desktop acceptance](../tests/manual/desktop-acceptance.md) on appropriate native environments. Requirements ECL-031/ECL-032/ECL-033/ECL-036/ECL-051 remain verification gaps; known S2/S3 defects are not passing expectations. Stage 1 does not run resource-heavy AI evaluations or establish product acceptance.
 
 ## Historical Provenance
 
-The six original architecture specifications and accepted DNR rationale are available at Git `73f44f0`. Earlier body-text/sampling designs were replaced by metadata-only capture; native side-panel implementation superseded its earlier future-only status. Earlier reports of developer verification do not substitute for the current native acceptance checklist. No Web Store publication or future version completion is evidenced here.
+The six original architecture specifications and accepted DNR rationale remain at Git `73f44f0`. Earlier sampling designs were replaced by metadata-only panel capture; independently consented local assessment is distinct. Native panel implementation superseded its earlier future-only status. Historical verification does not substitute for current native acceptance. No Web Store publication or future stage completion is evidenced here.

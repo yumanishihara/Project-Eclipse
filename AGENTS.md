@@ -8,10 +8,13 @@ Before significant work, read this file and the relevant official documents:
 
 - [Architecture overview](docs/architecture/overview.md): system boundaries and implemented versus planned components.
 - [Chrome extension architecture](docs/architecture/chrome-extension.md): actual components, messages, state, permissions, and limitations.
+- [Desktop architecture](docs/architecture/desktop.md): engine, local inference, persistence, platform boundaries, and known gaps.
 - [Requirements](docs/requirements.md): approved functional, privacy, security, and performance obligations.
-- [Roadmap](docs/roadmap.md): descriptive development objectives and version conventions, not automatic implementation authorization.
+- [Roadmap](docs/roadmap.md): sequential stages, verification gates, and version conventions, not automatic implementation authorization.
 
 Do not maintain parallel authoritative specifications. Report conflicts between requirements, source behavior, or current Chrome APIs; do not silently resolve them or broaden scope.
+
+Requirements own intended product behavior, implementation status, known defects, and unresolved design decisions. Architecture documents describe the actual implementation and its boundaries; source is evidence of behavior, not automatic approval of that behavior. Stage 1 authorizes documentation reconciliation only. Later stages require their own implementation instruction; a planned requirement or backlog entry is not permission to implement it.
 
 README.md is a concise, human-facing introduction to Project Eclipse. It summarizes the project's purpose, current implementation status, repository organization, setup, and license. Detailed technical specifications, implementation requirements, and development procedures belong in the official documentation and AGENTS.md.
 
@@ -39,23 +42,35 @@ Never commit, merge, push, reset/rewrite history, publish, create release tags, 
 
 ## Testing
 
-- Every active automated test must target the canonical implementation.
-- Put isolated tests in `tests/unit/`, component/API workflows in `tests/integration/`, manual procedures in `tests/manual/`, and synthetic resources in `tests/fixtures/`.
+- Every active application test must target the canonical implementation; evaluation-tool tests target the tooling in `evaluations/`, not an alternative application.
+- Put JavaScript isolated tests in `tests/unit/`, component/API workflows in `tests/integration/`, browser workflows in `tests/integration/browser/`, manual procedures in `tests/manual/`, and shared synthetic resources in `tests/fixtures/`. Preserve conventional Rust inline/crate-local tests and Python evaluation-tool tests beside their tooling.
 - Preserve active regression coverage. Never weaken, bypass, or delete requirements to obtain passing results; report implementation defects instead.
-- Run applicable architecture and functional checks after significant changes. Use the dependency-free root npm scripts.
+- Run applicable architecture and functional checks after significant changes. Root `npm test` is dependency-free and runs JS unit/top-level integration tests, not Rust, Python, or nested browser suites. Use the [desktop guide](docs/desktop-guide.md#tests) for separate commands and prerequisites; do not install dependencies without authorization.
 - Distinguish executed unit/mock/syntax checks from real Chrome acceptance. Report actual counts, failures, unexecuted checks, limitations, and required manual verification.
-- Use synthetic data for fixtures and diagnostics. Never put real extracted browsing content into logs, tests, issue reports, or AI prompts.
+- Use synthetic data for fixtures, diagnostics, evaluation datasets, and coding-agent prompts. Never put real extracted content into logs, tests, issue reports, remote AI services, or coding-agent prompts. Only the separately consented local application assessment may use authorized live content in its local inference prompt.
 
 ## Privacy And Security
 
-- Extraction remains explicitly opt-in and independent of blocking. Broad HTTP(S) script matches are approved on all accessible sites, including ordinary sensitive sites; do not replace them with a domain allowlist. Disclose this access and avoid unnecessary permissions.
-- The current contract is metadata only: sanitized URL, title, publisher description, visible eligible headings, recognized submitted query/provider, and capture time. Do not restore body paragraphs, excerpts, word counts, or random sampling without separate approval.
-- Never read passwords, form values, editables, hidden body text, cookies, authentication tokens, keystrokes, page storage, or network responses. The narrow approved exception is description attributes in designated head meta tags; it is not permission to inspect arbitrary hidden content.
-- No browsing content may be transmitted externally or persisted as permanent history. Durable application data is limited to `blockingEnabled` and `extractionEnabled`; snapshots and navigation/recovery bookkeeping remain private session data.
-- Require consent before DOM inspection/query parsing. Preserve worker-derived tab/document/frame identity, route/generation verification, opt-out cancellation, cleanup, recovery, and restart safety.
-- Treat metadata as untrusted. Render with `textContent` and safe DOM creation, never HTML interpretation, remote assets, or automatic links.
+- Browser metadata extraction is explicitly opt-in through `extractionEnabled`, independent of blocking and desktop assessment consent. Its contract remains exactly seven fields: sanitized URL, title, publisher description, visible eligible headings, recognized submitted query/provider, and capture time. No body paragraphs, excerpts, word counts, or random sampling belong in that lane.
+- Desktop local AI assessment is separately opt-in through `pageReadingConsent`. Only during an active focus session, with a declared active task and current authorization, may it use necessary metadata and a bounded visible-main-text sample under ECL-042/ECL-043. This does not expand the side-panel schema. Neither consent substitutes for the other; metadata OFF does not disable separately authorized assessment, and assessment OFF does not disable metadata capture.
+- Broad HTTP(S) script matches remain approved, including ordinary sensitive sites; do not substitute a domain allowlist or add permissions. Disclose access. Loading scripts or displaying an overlay is not authorization to inspect page content or parse submitted queries. Require the relevant lane's consent and identity checks before collection; assessment must respect active-tab visibility and authorization across asynchronous work.
+- Never collect passwords, sensitive input/form values, editable text, hidden body text, cookies, authentication tokens, keystrokes, page storage, network responses, or iframe content. Detecting the presence of a password field without reading its value is permitted to skip assessment. The only non-rendered-content exception is designated head-description attributes, not arbitrary hidden content. Known sampler/visibility violations are Stage 2 defects, not exceptions to these rules.
+- No browsing/assessment content or explanations may be sent to external AI services or retained as permanent activity history. Temporary metadata snapshots/navigation and a desktop policy copy belong in trusted extension session storage. In-flight assessment text/explanations stay transient in local memory and must be canceled/cleared when no longer authorized or current.
+- Extension-owned durable settings are only `blockingEnabled` and `extractionEnabled`. Desktop durable state is distinct: authorized tasks, sessions/recovery state, schedules, lists, consent/settings, limited expiring overrides, keyed decision labels/timestamps, local connection credentials, and bounded content-free runtime diagnostics. The [requirements data inventory](docs/requirements.md#data-governance) governs purposes and limits; it does not authorize raw content/history storage.
+- Desktop activity monitoring is planned, not implemented or covered by browser consent. Collection fields, OS permissions, retention, and enforcement mechanisms require explicit design review before implementation; no screenshots, arbitrary window text, or additional sensors are implicitly authorized.
+- Preserve worker-derived identity, route/generation/policy verification, opt-out cancellation, cleanup, recovery, and restart safety. Treat captured content as untrusted; render with `textContent` and safe DOM creation, never HTML interpretation, remote assets, or automatic links.
 - Preserve own-window/active-tab viewer isolation, permission checks, read-only refresh, and immediate stale-data removal. Do not force extraction by opening the panel.
 - Chrome blocking is voluntary and bypassable. Explain API limitations; never claim unbypassable or system-level enforcement.
+
+## Product And Platform Boundaries
+
+AI productivity classification, including disputes, is focus-session-only and task-relative. Scheduled sessions must require a productive task before normal use proceeds; manual sessions require a task and selected duration. Those start gates are not yet implemented. Preserve essential OS functionality, accessibility, an accessible stop/recovery path, and fail-open behavior on assessment failure; do not infer permission for an unbypassable system lock.
+
+Optional recreational limits are independent of focus sessions, require no task declaration, and must never start AI classification outside focus sessions or require categorizing all activity. Identification/accounting mechanisms remain unresolved in requirements.
+
+Retain llama.cpp and the current model choice/recommendation unless a separately approved stage justifies a change. Runtime residency is separate from classification eligibility; loading/unloading/preloading strategies require measurement, not an invented fixed budget or immediate-unload mandate.
+
+Windows 11 is the current desktop target, with native acceptance incomplete. macOS, particularly Apple Silicon and the MacBook Neo minimum compatibility target, is intended but unverified. Preserve platform-independent core logic and explicit OS-specific inference, monitoring, enforcement, packaging, and lifecycle code. Distinguish RAM, dedicated VRAM, and unified memory; do not treat shared memory as an additional independent budget or claim hardware compatibility without evidence. Cross-platform review applies in every stage, not only acceptance.
 
 ## Versions And Documentation Maintenance
 

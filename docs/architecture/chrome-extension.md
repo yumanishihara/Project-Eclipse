@@ -1,6 +1,6 @@
 # Chrome Extension Architecture
 
-This document describes the extension in `apps/chrome-extension/`. Everything except [Desktop Integration](#desktop-integration) works without the desktop application. Application package version is `0.4.1`, Chrome manifest schema is `3`, and minimum Chrome is `116`. Requirements and unresolved review items are in [requirements](../requirements.md), not inferred from historical implementation instructions.
+This document describes the extension in `apps/chrome-extension/`. Standalone blocking, metadata capture and the panel work without the desktop application; assessment and desktop policy enforcement require it. Application package version is `0.4.1`, Chrome manifest schema is `3`, and minimum Chrome is `116`. Intended behavior, status, known defects and unresolved decisions are authoritative in [requirements](../requirements.md), not inferred from historical instructions or source alone.
 
 ## Manifest and Boundaries
 
@@ -13,7 +13,7 @@ This document describes the extension in `apps/chrome-extension/`. Everything ex
 | API permissions | `declarativeNetRequestWithHostAccess`, `storage`, `webNavigation`, `sidePanel`, `nativeMessaging`, `alarms` |
 | Host permissions | `http://*/*`, `https://*/*`; Chrome requires them to redirect any website on the user's blocklist |
 | Content matches | `http://*/*`, `https://*/*`, top frame only, isolated world |
-| Scripts at `document_start` | The two `extraction/` helpers, then `assessment/page-content.js`, `overlay.js`, `content.js` |
+| Scripts at `document_start` | `extraction/page-text.js`, `extraction/search-query.js`, `assessment/page-content.js`, `assessment/overlay.js`, `assessment/content.js` |
 | Scripts at `document_idle` | `extraction/page-text.js`, `extraction/search-query.js`, `content.js` |
 | Web-accessible resources | Only `pages/blocked.html`, `pages/blocked.css` and `pages/blocked.js`, because rules redirect to them |
 
@@ -39,15 +39,19 @@ The popup disables controls during requests, never displays a tentative change a
 
 ## Desktop Integration
 
-`desktop/connection.js` keeps one Native Messaging port open and reconnects with growing delays. `desktop/enforcement.js` validates each policy, keeps a copy in session storage and installs blocklist rules with IDs 10000-10999. While the connection is lost, an alarm releases these rules in time.
+`desktop/connection.js` keeps one Native Messaging port open and reconnects with growing delays. `desktop/enforcement.js` validates policy fields, keeps `desktopPolicy: {policy, contactAt}` in session storage and manages desktop-owned rule IDs 10000-10999, independently of manual IDs 1-5. Disconnection uses a logical lease and one-minute alarm checks, not a hard observed release guarantee. Reconciliation can fail before scheduling an alarm, lacks full canonical/post-write verification, and silently ignores policy-copy write errors; S2-04 owns remediation, including restart and Rust/DNR matching differences. Connected/held policy status is not proof of installed enforcement health.
 
-`assessment/worker.js` answers content scripts. It takes the tab, document and address from Chrome, refuses other frames, never forwards private windows, sanitizes the address, adds a digest of the full one, and drops answers for a page or policy that changed. `assessment/content.js` first asks for a decision without reading anything. Only if the answer is `assess` does it wait for the content, skip pages with a visible password field, and send the text. It repeats this after a route change, a new title, a policy change, or when a hidden tab is shown.
+`assessment/worker.js` takes tab/document/address identity from Chrome, refuses other frames and private windows, sanitizes the address and creates a normalized address digest. The page key strips credentials/tracking parameters/ordinary scroll fragments and sorts query parameters; it is not a hash of the exact raw address. Preflight/assessment replies revalidate page/policy; dispute replies lack equivalent final binding (S2-03).
+
+`assessment/content.js` requests preflight before assessment-content reading. An `assess` response follows desktop session/task/page-reading-consent/rule checks, independently of `extractionEnabled`. After content settling it reads metadata and a bounded sample. Current password detection only considers the first 20 inputs, descendant CSS visibility is incomplete, and hiding during asynchronous waits does not cancel/recheck collection (S2-01/S2-02). These are violations of required exclusions, not approved behavior. Overlay creation/listeners do not authorize content collection.
+
+Route/policy events and eligible title changes trigger reassessment; same-address title reruns are capped at five with at least five seconds between them. Becoming visible retries stale work, but same-address changes without a qualifying title trigger are not continuously monitored. Stale reply rejection is not native inference cancellation (S2-08). Preflight fallback notices can be lost (S2-09).
 
 `assessment/overlay.js` shows the notice and the overlay in a closed shadow root. Keys typed there do not reach the page. The protocol and the rules are in [desktop architecture](desktop.md).
 
 ## Metadata Contract
 
-This contract covers the side panel feature. An accepted `payload` has exactly these seven fields; no arbitrary extras, `excerpt` or `wordCount` are accepted.
+This contract covers only metadata capture for the side panel. An accepted `payload` has exactly these seven fields; no arbitrary extras, `excerpt` or `wordCount` are accepted. ECL-043 separately permits necessary consented local assessment content; it does not add fields or body-text processing to this lane.
 
 | Field | Type and bound |
 | --- | --- |
@@ -85,7 +89,7 @@ URL parsing decodes once. Empty, repeated, oversized (before normalization), mal
 
 ## Consent, Capture and Lifecycle
 
-The popup's extraction control is independent of blocking. Missing/invalid `extractionEnabled` defaults OFF; valid explicit choice is retained. Scripts can load while OFF but obtain a fresh authorized handshake before inspecting metadata or parsing search queries.
+The popup's extraction control is independent of blocking and desktop `pageReadingConsent`. Missing/invalid `extractionEnabled` defaults OFF; valid explicit choice is retained. Metadata scripts can load while OFF but must obtain a fresh authorized handshake before inspecting metadata or parsing search queries. Metadata OFF does not disable separately consented focus assessment; assessment OFF does not disable metadata. Neither control grants desktop activity-monitoring permission. All collection must follow the relevant lane's current authorization.
 
 The content script uses a 350 ms debounce for initial capture, authorized refresh and persisted `pageshow`. It compares exact bounded metadata excluding timestamp. Same-generation identical captures are suppressed; retries retain their bounded payload/time. New document/route generation is a new capture. It does not retain a body pool, sample text, continuously observe mutations or poll. Same-URL asynchronous/very late metadata is best effort.
 
@@ -100,11 +104,12 @@ OFF immediately invalidates pending reads, records session-only stop intent, sav
 | Area | Owned data |
 | --- | --- |
 | `storage.local` | `blockingEnabled`, `extractionEnabled` only; unrelated keys preserved |
-| `storage.session` | `pageSnapshot:<tabId>`, `pageNavigation:<tabId>`, temporary `extractionOptOutPending` |
+| `storage.session` | `pageSnapshot:<tabId>`, `pageNavigation:<tabId>`, temporary `extractionOptOutPending`, desktop-owned `desktopPolicy` |
 | Snapshot record | `{tabId, documentId, frameId: 0, generation, data}` |
 | Navigation record | `{documentId, generation, pending, routeKey, updatedAt}`; pending records can omit document/route identity |
+| Desktop policy record | `{policy, contactAt}` for connection/enforcement recovery; not purged by metadata opt-out |
 
-Session access is restricted to `TRUSTED_CONTEXTS`. There is at most one latest snapshot per retained tab identity, at most 100 navigation records, and a 48 KiB serialized UTF-8 record ceiling. Eviction uses least-recent `updatedAt` (refreshed on accepted captures), removing navigation and corresponding snapshot together. Chrome quotas/unrelated data can lower practical capacity. Cache failures yield no-data/error, not durable fallback or logged content.
+Session access is restricted to `TRUSTED_CONTEXTS`. Metadata has at most one latest snapshot per retained tab identity, at most 100 navigation records, and a 48 KiB serialized UTF-8 record ceiling; those are not a separate policy-record quota. Metadata eviction uses least-recent `updatedAt` (refreshed on accepted captures), removing navigation and corresponding snapshot together. Chrome quotas/unrelated data can lower practical capacity. Cache failures yield no-data/error, not durable fallback or logged content. DNR rules persist separately from session data and need reconciliation after restart. Desktop persistence and transient assessment data are specified in the [data inventory](../requirements.md#data-governance).
 
 Worker suspension retains session data. Browser restart/extension reload clears it while preserving settings. Legacy body-bearing or malformed snapshots are rejected; capture initialization removes obsolete content while retaining verified navigation bookkeeping when appropriate. Panel reads reject bad records without migrating or purging them. Never copy obsolete body text into descriptions.
 
@@ -152,7 +157,7 @@ The accepted DNR decision and its user-maintained rationale are consolidated her
 
 **Tradeoffs:** A redirect replaces the destination; it is not an overlay. Navigation, caching and website service-worker paths can behave differently. Host permissions and appropriate `web_accessible_resources` are required. Blocking is voluntary and disableable, not an anti-circumvention security boundary. Installed canonical rules mean configured ON, not guaranteed enforcement under all access/extension configurations. Existing documents are not automatically closed/refreshed; OFF and refreshing the local block page do not restore/retry the original destination. Enter the website URL again.
 
-Metadata-only capture deliberately replaces unreliable body/random excerpts with compact signals; descriptions remain publisher-controlled, potentially misleading or sensitive, not guaranteed summaries. Independent opt-in refines broad access without narrowing it to an allowlist. Session-only retention and read-only panel separation minimize data lifetime and avoid turning display into a second collection system.
+Metadata-only panel capture deliberately replaces that lane's historical body/random excerpts with compact signals; descriptions remain publisher-controlled, potentially misleading or sensitive, not guaranteed summaries. This does not prohibit separately consented local assessment under ECL-043 or authorize hidden-body reading. Independent opt-in refines broad access without narrowing it to an allowlist. Session-only retention and read-only panel separation minimize data lifetime and avoid turning display into a second collection system.
 
 ## Historical Provenance
 

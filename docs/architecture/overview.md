@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Project Eclipse consists of a Windows application, which manages focus sessions and checks pages with a local AI model, and a Chrome Manifest V3 extension, which enforces the result. The extension also works alone: voluntary website blocking, independently opt-in page metadata capture, and a native read-only side panel. Monitoring of desktop applications is not implemented, and anti-circumvention is not a goal.
+Project Eclipse consists of a desktop application targeting Windows 11 and a Chrome Manifest V3 extension. The application manages focus sessions and checks task relevance with local inference; the extension carries out browser decisions. Native Windows acceptance is incomplete. The extension also works alone: voluntary blocking, independently opt-in metadata capture, and a read-only side panel. Task-declaration start gates, desktop activity monitoring and optional recreational time limits are not implemented. macOS/Apple Silicon and the MacBook Neo minimum target are intended but unverified. Anti-circumvention is not a goal.
 
 ## Document Responsibilities
 
@@ -11,7 +11,7 @@ Project Eclipse consists of a Windows application, which manages focus sessions 
 | [Desktop](desktop.md) | Decision rules, protocol, AI runtime, privacy and security of the application |
 | [Desktop guide](../desktop-guide.md) | Installation, use, building and troubleshooting |
 | [Requirements](../requirements.md) | Stable requirement IDs, implementation status, acceptance expectations and unresolved review items |
-| [Roadmap](../roadmap.md) | Current maintenance target, verification gaps and unassigned future direction |
+| [Roadmap](../roadmap.md) | Sequential development stages, scope/verification gates and deferred work, not implementation authorization |
 
 Manual acceptance procedures live in [desktop](../../tests/manual/desktop-acceptance.md), [blocking](../../tests/manual/blocking.md), [metadata](../../tests/manual/metadata.md) and [side panel](../../tests/manual/sidepanel.md). These are procedures, not evidence that Chrome checks passed.
 
@@ -53,7 +53,9 @@ The only supported unpacked extension root is `apps/chrome-extension/`. Load tha
 | `apps/chrome-extension/sidepanel/` | Own-window read controller and inert metadata presentation |
 | `apps/chrome-extension/pages/` | Static local redirect destination |
 | `tests/integration/browser/` | Tests in Chromium with the messaging host and engine; need Playwright |
-| `tests/` | Dependency-free automated tests, synthetic fixtures and manual procedures |
+| `tests/` | Dependency-free JS unit/top-level integration tests, separately provisioned browser tests, fixtures and manual procedures |
+| `apps/desktop/core/tests/` | Rust integration tests; Rust unit tests also remain inline |
+| `evaluations/` | Synthetic model datasets, offline evaluation tooling/tests and historical outputs; not production inference |
 | `tests/fixture-server.mjs` | Manual-only loopback fixture server |
 
 There is no build step, framework, remote service or dependency requirement for the extension.
@@ -72,8 +74,8 @@ Structural success is not authorization. [AGENTS.md](../../AGENTS.md) still requ
 
 Declared scripts cover all accessible HTTP(S) websites, including ordinary sensitive sites, not an allowlist. Chrome site-access settings and browser restrictions still govern injection. Broad access can expose sensitive titles, descriptions, headings and submitted searches even without body excerpts. Filters and URL redaction are not exhaustive secret detection.
 
-Metadata captured for the side panel stays in the local extension context and temporary session cache; it is not durable browsing history. Page checks send a text sample to the local application, see [desktop](desktop.md#privacy-and-security). Use only synthetic data in diagnostics, prompts and test artifacts. Blocking is voluntary, affects eligible new main-frame requests, and can be bypassed by disabling/uninstalling the extension or withholding access.
+Metadata captured under `extractionEnabled` stays in the extension and temporary session cache; it is not durable browsing history. Independent `pageReadingConsent` authorizes necessary local assessment content only during a focus session with an active task; known visibility/sampler defects remain to be fixed. Neither lane grants desktop-monitoring permission. [Data governance](../requirements.md#data-governance) distinguishes transient content, policy copies and authorized desktop persistence. Only local application assessment may use consented live content in its prompt; coding-agent prompts, diagnostics and tests use synthetic data. Blocking remains voluntary and bypassable.
 
 ## Historical Provenance
 
-The six former architecture specifications and the accepted DNR decision are preserved in Git at `73f44f0`. Their chronological implementation instructions are design history, not the current development workflow. The metadata-only contract supersedes earlier body/excerpt/random-sampling designs; independent consent, lifecycle safety and blocking recovery remain requirements. The native side panel is implemented, not a future prerequisite. Consolidation does not create a new release or establish browser acceptance.
+The six former architecture specifications and the accepted DNR decision are preserved in Git at `73f44f0`. Their chronological instructions are history, not the current workflow. Metadata-only panel capture supersedes that lane's earlier body/random-sampling designs; separately authorized local assessment remains distinct. The native side panel is implemented, not a future prerequisite. Consolidation and Stage 1 documentation do not create a release or establish browser acceptance.

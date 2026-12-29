@@ -7,6 +7,7 @@
 1. Use Chrome 116+ and a disposable profile. Disable duplicate Eclipse extensions to prevent competing redirects.
 2. At `chrome://extensions`, enable Developer mode and load `apps/chrome-extension/`. Reload the same installation for persistence/migration tests; do not uninstall. A changed unpacked path can create a new identity with separate settings/rules, so consolidation is not automatic cross-ID migration.
 3. Grant appropriate site access, open the toolbar popup and use Website blocking. There is no supported worker-console toggle. Keep extraction independent; use only synthetic pages if it is enabled.
+   For this standalone suite, quit the desktop application and verify desktop-owned IDs 10000-10999 have been released; do not clear unrelated rules. Otherwise record desktop policy separately because turning OFF manual IDs 1-5 does not disable desktop blocking. Desktop release/recovery is covered by [desktop acceptance](desktop-acceptance.md), not inferred from this suite.
 4. For read-only inspection use the extension service worker console:
 
 ```js
@@ -62,4 +63,4 @@ await chrome.runtime.sendMessage({ type: "SET_BLOCKING_ENABLED", enabled: "true"
 
 Configured ON is not guaranteed enforcement under withheld access, competing extensions, caching or website service-worker paths. DNR/storage have no shared transaction; rollback is best effort. Blocking is voluntary, not system-level or retroactive DOM removal. Incognito acceptance is out of scope.
 
-The preserved block page contains obsolete developer-control wording; follow the popup instructions above and track ECL-034, rather than treating the note as a working API. This checklist adapts historical persistent-toggle and blocking regression scenarios preserved in Git `73f44f0`; previous reported results are not relabeled as current Chrome passes.
+The current block page names both the desktop blocklist and popup switch (ECL-034); there is no supported developer-only toggle. This checklist adapts historical persistent-toggle and blocking regression scenarios preserved in Git `73f44f0`; previous results are not relabeled as current Chrome passes. Stage 1 corrected this procedure only and did not execute it.

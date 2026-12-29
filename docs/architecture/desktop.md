@@ -1,6 +1,6 @@
 # Desktop Architecture
 
-The Windows application in `apps/desktop/` decides which pages a focus session allows. The Chrome extension reports pages and carries out the decisions. Everything runs on the user's computer.
+The desktop application in `apps/desktop/` decides which browser pages a focus session allows. The Chrome extension reports pages and carries out decisions locally. Windows 11 x64 is the current product target; native Windows acceptance remains incomplete. This document describes source behavior, not proof that intended requirements are satisfied. [Requirements](../requirements.md) owns requirement status, defects and unresolved designs; the [roadmap](../roadmap.md) assigns later stages. Desktop application monitoring and recreational time limits are not implemented.
 
 ## Components
 
@@ -27,10 +27,16 @@ flowchart LR
 | `core/src/store.rs`, `cache.rs` | Atomic state file with backup; decision cache |
 | `core/src/inference/` | Loading, memory limits, fallback, prompt, GGUF check, `llama-server` control |
 | `core/src/ipc.rs`, `protocol.rs`, `framing.rs` | Authenticated local connection and message validation |
-| `core/src/platform/` | Everything specific to an operating system. Windows is supported; Unix exists for development and tests |
+| `core/src/platform/` | OS transport, paths, resource samples and process primitives. Windows is the current target; Unix supports development/tests and portability groundwork, not accepted macOS support |
 | `native-host/` | Bridge started by Chrome. It has no rules, storage or logs |
 | `src-tauri/` | Windows, tray, dialogs, autostart, installer |
 | `ui/` | HTML, CSS and TypeScript without a framework |
+
+## Sessions And Background Operation
+
+`Engine::apply` accepts timed and open-ended manual starts without requiring a task. `tick_at` starts due schedules without a task-declaration gate; stopping dismisses currently due windows, and startup recovers eligible session/schedule state. Active unfinished tasks supply the classification context. The intended task/duration gates (ECL-052/ECL-053) and safe pending-task/recovery UX are not implemented; D-01 remains open. A taskless session can still apply deterministic blocking.
+
+The Tauri shell starts Rust engine/IPC tasks and hides the main window on close. Schedules and inference supervision do not rely on frontend timers. Hidden startup still creates a WebView. This is a tray application, not an independently managed OS service; the mock-provider headless example is test/development infrastructure. A UI redesign need not move policy into the frontend or create a service.
 
 ## Decisions
 
@@ -40,20 +46,24 @@ The first matching row wins:
 | --- | --- | --- |
 | 1 | No session (unless strict blocking also applies outside sessions) | Allow |
 | 2 | Blocklist | Block. No AI and no dispute |
-| 3 | Private website, or a login page with a password field | Allow without reading |
+| 3 | Private website | Allow without assessment content; password-page exclusion is a later content-script check, currently incomplete |
 | 4 | Whitelist | Allow |
 | 5 | Accepted explanation for this page, these tasks and this session | Allow until it expires |
 | 6 | Saved decision | As saved |
-| 7 | AI: `PRODUCTIVE`, `NEUTRAL`, `UNPRODUCTIVE` | Block `UNPRODUCTIVE`, and `NEUTRAL` if the user chose so |
+| 7 | Session/task/consent/model eligible AI: `PRODUCTIVE`, `NEUTRAL`, `UNPRODUCTIVE` | Block `UNPRODUCTIVE`, and `NEUTRAL` if the user chose so |
 | 8 | AI off, unavailable, too slow or invalid answer | Allow and say so |
 
 The model only assigns a label. It never decides about enforcement, and it cannot change rules or settings.
+
+Ordinary assessment applies deterministic rules first and requires AI enabled, page-reading consent and active tasks. No-session rules prevent ordinary classification outside focus sessions, even when strict blocking outside sessions is enabled. This is not yet proof of the complete session-only contract: pending work and disputes need cancellation/authorization hardening (S2-03/S2-08/S3-01). Runtime residency is a separate concern. The prompt currently includes only ten sorted task titles, an undisclosed context limitation recorded as S2-07.
 
 A dispute sends the explanation with the same page to the model. An accepted one allows that page for a limited time. If AI is unavailable, the page is allowed for 10 minutes and marked as not checked.
 
 ## Outdated Results
 
-Every change that can affect a page increases the policy `revision`. The engine drops a result if tasks, session or rules changed while the model worked. The service worker drops it if the revision, tab, document or address changed. The content script drops it if a newer check started. The extension asks again after such a change.
+Ordinary assessment captures a policy `revision`; the engine rejects applying a result if that revision changes or inference is canceled. The service worker revalidates preflight/assessment document, address, connection and revision; content-run IDs reject superseded replies. Old-context labels may still be cached under their old key, not applied as current decisions.
+
+Disputes have narrower checks: current blocked record, task/session identity and strict blocking are checked before/after inference, but a full revision/consent barrier and equivalent worker reply binding are missing (S2-03). Document/run checks do not cancel native work by themselves (S2-08). These are defects against ECL-044/ECL-055, not exceptions allowing stale results.
 
 ## Protocol
 
@@ -68,25 +78,17 @@ Version 1. JSON messages of at most 256 KiB, each with a 4-byte length, both bet
 | `dispute {context, assessmentId, explanation}` | Explain a blocked page |
 | `open_app` | Show or start the application |
 
-`page` has the sanitized address and a SHA-256 of the full one. `content` has title, description, headings, search query and text sample. Requests are `{v, id, type, payload}`, answers `{v, replyTo, ok, payload | error}`. The events `policy` and `host` are pushed. Unknown fields, wrong types and oversized values are rejected.
+`page` has the sanitized address and a SHA-256 page key derived from a normalized address (not a reversible copy of the full raw address). `content` has title, description, headings, recognized search and text sample. Requests are `{v, id, type, payload}`, answers `{v, replyTo, ok, payload | error}`. The events `policy` and `host` are pushed. Framing and typed-body validation reject malformed/oversized requests, but unknown envelope fields are discarded, offline `open_app` skips full body validation, and accepted large policies can exceed the frame limit (S2-06).
 
 ## AI Runtime
 
 `llama-server` is a separate process, so a crash does not end Eclipse. It listens on a random loopback port and requires a random key that is passed through its environment. A grammar allows only the three labels. The page is marked as untrusted data in the prompt, and characters that could form control tokens are replaced.
 
-The installer contains one llama.cpp release with several backends: CUDA for NVIDIA GPUs from the RTX 20 series on, Vulkan for other GPUs, and the CPU. `ggml-cuda.dll` is compiled in CI by `scripts/build-cuda.ps1` with native code for the RTX 30, 40 and 50 series; the rest is the official Windows release. A backend whose driver is missing is skipped.
+`runtime.json` pins the llama.cpp release/commit/checksum and Windows x64 Vulkan archive. `scripts/build-cuda.ps1` builds the additional CUDA backend; the bundle collector adds it when available, otherwise warns that CUDA is absent. The CPU backend remains available. Inclusion of a backend does not establish compatibility or measured inference on a GPU family. Models are user-selected files, not bundled or automatically downloaded. The current recommendation remains Qwen3.5-4B Q4_K_M; there is no default selected model path.
 
-Before loading, the manager asks llama.cpp for its GPUs and estimates system RAM and dedicated GPU memory separately for each way to run the model. It skips those that do not fit and tries the others in this order:
+Before loading, the manager discovers llama.cpp devices and estimates RAM and dedicated VRAM for whole-GPU, split GPU/CPU and CPU-only placement. Dedicated GPUs precede integrated GPUs and CUDA precedes Vulkan. Integrated/shared memory counts as ordinary system RAM, not an extra independent budget. The estimator uses model layout, configured margins and working-buffer estimates; it is not a guaranteed peak-memory cap or universal hardware minimum.
 
-| Way | System RAM | Dedicated GPU memory |
-| --- | --- | --- |
-| Whole model on a GPU | 640 MiB for llama.cpp and the driver | Weights, a second copy of the embeddings if the output layer shares them, 1 GiB for working buffers |
-| Shared between GPU and CPU | 640 MiB, the embeddings and the layers that do not fit | The other layers, 1 GiB for working buffers |
-| CPU alone | Weights and 896 MiB | None |
-
-The 640 MiB follow from the runs of Qwen3.5-4B on an RTX 5050 in `evaluations/results`: 907 to 1,011 MiB, of which 515 MiB were embeddings. In addition, 768 MiB of RAM and of GPU memory stay free. Dedicated GPUs come before integrated ones, whose memory is ordinary RAM and counts as such, and CUDA before Vulkan. Shared GPU memory is never counted as GPU memory.
-
-**Automatic** includes the CPU. **GPU only** never uses the CPU alone; it shows an error instead. The settings show the device in use and why the GPU was not used. After two crashes on the GPU, **Automatic** uses only the CPU and **GPU only** stops, until the user tries again.
+**Automatic** can fall back to CPU-only. **GPU only** is intended to require GPU participation, allowing a split but not CPU-only execution. Source currently violates this when advanced GPU layers is zero (S3-02). Status reports selected backend and fallback reasons; requested GPU execution is not itself confirmation of offloading. Repeated GPU failures trigger CPU fallback in Automatic or an error in GPU mode.
 
 Memory options of the included llama.cpp:
 
@@ -94,31 +96,31 @@ Memory options of the included llama.cpp:
 | --- | --- |
 | `--gpu-layers all`, `--override-tensor` for `token_embd` | Used if the whole model fits. llama.cpp otherwise keeps the embeddings in RAM |
 | `--fit on` | Used if it does not fit: llama.cpp chooses the number of layers |
-| `--load-mode none` on a GPU, `dio` on the CPU | No mapping, so no second copy of the weights in RAM (5.2 to 3.2 GiB with a synthetic 4B model on the CPU). `none` needs 4 MiB for transfers to the GPU, `dio` 256 MiB |
-| `--ctx-checkpoints 2` | Copies of the model state in RAM, 50 MiB each with Qwen3.5-4B. Two are enough to reuse the instructions between pages |
+| `--load-mode none` on a GPU, `dio` on the CPU | Avoid memory-mapped duplicate residency where supported; actual working memory depends on backend/model and needs measurement |
+| `--ctx-checkpoints 2` | Limits retained state checkpoints while enabling prompt reuse; memory impact is model/runtime-specific |
 | `--cache-ram 0`, `--parallel 1` | One request at a time, no prompt cache in RAM |
 
-The context cache is on the GPU by default. Memory is never locked. The batch size stays at the default: with a 4B model, a quarter of it saves less than 50 MiB of GPU memory and almost no RAM.
+KV offloading follows runtime/backend placement. Eclipse does not request memory locking and leaves batch size at runtime defaults. Flags and resource estimates are implementation choices to validate, not verified numerical requirements. Historical Ollama measurements under `evaluations/` are not measurements of this production runtime.
 
 `ai.log` in the data folder records the setting, the GPUs found, free and estimated memory, the layers and buffers on each device and every failure. It is limited to about 128 KB and contains nothing about pages, tasks or folders.
 
-While a model is loading, the manager stops it if RAM is almost used up. Later it pauses when memory stays below the limits; for a model that is completely on the GPU, half of the RAM limit counts, because unloading it frees little RAM. It waits before it resumes, and unloads the model after a session. Repeated failures lead to longer waits and finally to an error that the user can retry.
+While loading, RAM starvation can stop the attempt; loaded runtimes are supervised for sustained memory pressure and can pause/retry with backoff. Whole-GPU residency uses a reduced host-RAM threshold. Demand follows AI/consent plus session/task eligibility; the current configurable idle unload defaults to 60 seconds after demand ends, not immediate unload. Residency outside a session does not authorize classification. Stage 3 will measure loading, idle unloading and possible preloading rather than prescribing a new delay or memory budget.
 
-Any GGUF chat model that llama.cpp supports can be used. Results depend on the model; Eclipse makes no accuracy claim.
+GGUF use depends on application header validation and the selected llama.cpp runtime. No universal model compatibility, accuracy, latency or hardware claim is made. Repeated idle GGUF inspection, uncancellable device discovery, device/sample identity mismatches and best-effort child-lifetime attachment are S3-03/S3-04. See ECL-057 to ECL-060 for intended runtime obligations.
 
 ## Loss of the Connection
 
-- Eclipse is quit: it first sends an empty policy, so nothing stays blocked.
-- The connection is lost: AI blocks disappear at once. Blocklist rules stay until the planned end of the session, for at most 30 minutes, so that a crash does not end a session.
+- Eclipse is quit: it publishes an empty desktop policy before shutdown to release desktop-owned rules/overlays. Delivery and rule mutation must succeed; release failure is not silently acceptable. Independent popup rules remain unchanged.
+- The connection is lost: AI overlays are cleared; desktop strict rules use session end/a 30-minute logical lease and one-minute alarms. Chrome scheduling and S2-04 recovery defects mean this is not a verified hard wall-clock removal guarantee. Policy session storage and persistent DNR rules have different restart lifetimes.
 - Eclipse starts again: it continues a session that has not ended.
 
 ## Privacy and Security
 
 - There is no telemetry and no remote service. The application connects only to its own `llama-server`. The WebView2 installer may download the Microsoft runtime if it is missing.
-- Pages are read only during a session, after consent, with an active task. Private windows are never read.
-- Not read: form fields, editable text, hidden text, frames, pages with a visible password field.
+- Assessment requires a session, independent page-reading consent and an active task; private-window assessment is rejected. Separately opted-in metadata extraction has a different lane and can operate outside sessions, including ordinary sensitive sites.
+- Required exclusions include form/sensitive input values, editables, hidden body text and frames. The sampler's descendant visibility/password exclusions and asynchronous active-tab checks are incomplete (S2-01/S2-02); do not describe them as verified protections. No defect authorizes collecting those data.
 - Addresses lose credentials, query and fragment before they leave the extension.
-- Page text is never written to disk or logs, including `ai.log`. Saved decisions are keyed digests with a label. The state file holds tasks, lists, schedules, settings, and the host names of temporarily allowed pages.
+- Raw page text and explanations are transient, not written to disk/logs. Saved decisions contain keyed labels/timestamps; state/backup files hold tasks, lists, schedules, session recovery, settings and bounded temporary overrides. Connection credentials and content-free diagnostics have separate purposes. The authoritative [data inventory](../requirements.md#data-governance) specifies retention/boundaries; save/deletion reporting defects are S2-05.
 - The named pipe accepts only the same Windows user and no remote clients. Both sides prove that they know a key from the private data folder. Other programs of the same user are not a boundary: they could also read that key.
 - Chrome starts the host only for the extension IDs in its registration, and the application checks the ID again.
 - The web view has a strict content security policy and can call only the commands in `src-tauri/src/main.rs`. File paths come from native dialogs.
@@ -131,3 +133,9 @@ Any GGUF chat model that llama.cpp supports can be used. Results depend on the m
 - A page can remove or cover the overlay with enough effort. The overlay is an aid for the user, not a security boundary.
 - Same-address content without a title change is not checked again.
 - Websites can detect the extension through its block page.
+
+## Platform Boundaries
+
+Platform-independent decisions, schedules, protocol models and inference supervision remain in `core/`; OS primitives stay explicit in `platform/` and shell/build/installer code. Windows named pipes, registry registration, job objects, NSIS and DLL collection are current Windows implementations, not portable contracts.
+
+macOS, especially Apple Silicon and the intended MacBook Neo minimum target, remains unverified. Unix sockets/data paths are groundwork, not completed product support. Runtime library collection, native registration/distribution, macOS lifecycle/child cleanup, unified-memory measurement and WebKit UI acceptance need Stage 5 work. Computers without discrete GPUs require CPU/integrated-device validation, not an assumption that dedicated VRAM exists. Cross-platform design review applies to each stage; no new monitor, permission, service or framework is authorized by these expectations.

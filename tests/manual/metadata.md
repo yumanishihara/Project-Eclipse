@@ -16,6 +16,8 @@ The command runs `tests/fixture-server.mjs`, binds `127.0.0.1:8765`, and serves 
 3. Use only `/p4/robotics`, `/p4/astronomy`, `/p4/missing`, `/p4/hostile` and `/empty` on that server. These route names are fixture compatibility paths, not current development-stage names. The topic button performs SPA navigation between topics while sanitized `/p4/route` stays equal.
 4. Fresh/absent extraction setting is OFF. Read the broad-access disclosure, enable Page extraction explicitly, then reload synthetic tabs for fresh scripts. Opening the side panel does not inject or capture.
 
+Isolate this metadata suite by leaving desktop assessment inactive or page-reading consent OFF. Assertions about no body text, inspection or transmission below apply to the metadata lane, not separately authorized local assessment. Metadata OFF does not stop that other lane. Cross-consent checks belong to [desktop acceptance](desktop-acceptance.md); use only synthetic data there as well.
+
 ## Contract
 
 Inspect only the relevant synthetic record in the worker console, avoiding an all-session dump:
@@ -34,7 +36,7 @@ All cases below are **Not run in native Chrome**. Cases needing fixture variants
 
 | ID | Steps and expected result |
 | --- | --- |
-| META-01 | With extraction OFF, load fixtures and open panel: no metadata inspection/search collection or accepted snapshots. Blocking remains independently selectable. Enable and reload: current metadata captured. |
+| META-01 | With extraction OFF and assessment inactive, load fixtures/open panel: no metadata-lane inspection/search collection or accepted snapshots. Blocking remains independent. Enable/reload: current metadata captured. Separately consented assessment is not disabled by this switch. |
 | META-02 | Robotics/astronomy: matching normalized title, standard description and three relevant headings. NAV/FORM/INPUT/HIDDEN/SIDEBAR sentinels and body prose absent. No iframe/form/editable/password values ever read. |
 | META-03 | In a disposable synthetic variant blank/remove standard description: OG fallback. Remove both: null, even with long body/footer prose. Multiple mixed-case tags: first nonempty standard wins over earlier OG. Only the specific permitted head description attributes are the non-rendered-content exception. |
 | META-04 | `/p4/missing` and `/empty`: valid empty title/headings, null description/search; no invented title, summary or body fallback. Publisher misleading description remains bounded supplied text, not corrected/generated prose. |
@@ -50,7 +52,7 @@ All cases below are **Not run in native Chrome**. Cases needing fixture variants
 | META-14 | Close worker DevTools and allow suspension: current valid session data survives/revalidates. Reload extension/restart browser: settings survive, snapshots clear; reload synthetic tabs if needed. |
 | META-15 | In mock/disposable harness test malformed/legacy/oversized/foreign/stale message and old body-bearing record: reject/no data, no legacy copy into description; settings unchanged. Cache quota/write failure recovers with no stale fallback. Record/count caps are not a promise of available Chrome quota. |
 | META-16 | Withhold site access and test restricted Chrome Web Store page: no unauthorized capture or repeated receiver loop. Revoke access after capture: panel read cannot disclose it. Regrant and reload eligible fixture; no automatic permission request. |
-| META-17 | Verify owned durable storage has only two settings; snapshots/identity are trusted session-only, not content-script accessible. Inspect extension network/logging with synthetic data: no capture transmission, analytics or page-content logs. Site's own network traffic is not extension transmission. |
+| META-17 | Verify extension-owned durable settings are only blockingEnabled/extractionEnabled; metadata snapshots/identity are trusted session-only. desktopPolicy may also occupy trusted session storage, independently. With assessment inactive, no metadata-lane capture transmission, analytics or content logs. Authorized local native assessment is a separate flow, never external transmission. Site traffic is not extension transmission. |
 | META-18 | Exercise all five blocking domains with both switches independently. New redirected requests yield no original-page capture; already-open pages follow actual loaded document, not a blanket assumption that enabling blocking removed them. |
 
 ## Limits and Provenance
