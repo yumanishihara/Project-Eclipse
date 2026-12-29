@@ -218,7 +218,7 @@ None of this could be checked in the container or in CI:
 - Google Chrome, Edge, Brave, Opera, Vivaldi and Firefox on Windows or a Mac, with the installed messaging host, its blocking rules, alarms and private windows.
 - Tray, autostart, sign-out, sleep, scaling and Narrator on a real Windows desktop.
 - Observing and minimizing other programs: Store applications, full screen, administrator rights, several screens. Only a window of the test itself was minimized.
-- Any computation on a GPU, dedicated GPU memory, several GPUs, and real memory pressure.
+- Any computation on a real GPU (only the virtual one of a Mac in CI, with a tiny model), dedicated GPU memory, several GPUs, and real memory pressure.
 - The recommended model: loading, memory with its real weights, speed on a PC, accuracy of the prompts, including the new ones for tasks and applications.
 - A browser without its extension being minimized on a real desktop.
 - A complete download of a real model.

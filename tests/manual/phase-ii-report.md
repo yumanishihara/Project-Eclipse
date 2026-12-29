@@ -88,7 +88,7 @@ New in Phase II:
 - Eclipse estimates RAM and dedicated GPU memory separately from the model header, the context and measured working memory, and shows what was estimated and what was measured.
 - Context: stay with 2048. All prompts without page text fit into 561 tokens, a normal page needs about 743, ten long tasks 1113, a Japanese page 1668. Halving the context saves 32 MiB.
 - Smaller batches and a quantized context were measured and rejected: at most 50 MiB for twice the time.
-- GPU, dedicated and unified memory: **nothing measured**.
+- GPU, dedicated and unified memory: **nothing measured**. The Metal GPU of a virtual Mac was used with a tiny model, which says nothing about memory.
 
 ## 4. Production Inference
 
@@ -110,7 +110,7 @@ Risk: an 8 GB Mac shares its memory between macOS, the browser and the model, wh
 
 ## 6. Tests
 
-State of `e959f33`:
+State of `0a2edd1`. Edge, the evaluation scripts and `clippy` for Windows and macOS from Linux ran at `e959f33`:
 
 | Suite | Where | Kind | Result |
 | --- | --- | --- | --- |
@@ -121,13 +121,18 @@ State of `e959f33`:
 | Model downloads (`tests/library.rs`) | Linux | Local server; Hugging Face on request | 6 passed, also with Hugging Face |
 | Messaging host | Linux | Unit | 1 passed |
 | Runtime (`tests/llama.rs`) | Linux | Real `llama-server`, random model, CPU | 5 passed |
-| Browser: privacy, enforcement, private windows, sessions, windows of Eclipse | Linux, Chromium | Real extension, host and core, simulated AI | 10 + 25 + 16 + 4 + 17 passed |
+| Browser: privacy, enforcement, private windows, sessions, windows of Eclipse | Linux, Chromium | Real extension, host and core, simulated AI | 10 + 25 + 16 + 4 + 18 passed |
 | Browser with AI (`llama.test.mjs`) | Linux, Chromium | Everything real except the model | 1 passed |
 | Enforcement and private windows | Linux, Microsoft Edge | The same | 25 + 16 passed |
 | Firefox | Linux | The same | 6 passed |
 | Evaluation scripts | Linux | Unit | 24 passed; CPU-only: 16 or 17 of 17, see below |
 | `clippy` without warnings | Linux; for Windows including the application; for macOS without it | Compilation only | Passed |
-| CI | Linux, Windows, macOS | | CI_PLACEHOLDER |
+| Linux CI, `0a2edd1` | Ubuntu runner | All suites above except Edge, evaluation scripts and real runtime | Passed, including Firefox |
+| Windows CI, `0a2edd1` | Windows runner | Rust suites, a real window, and a real `llama-server` on the CPU | 103 + 69 + 12 + 6 + 4 + 1 passed, runtime 4 passed |
+| Installer CI, `0a2edd1` | Windows runner | Install, registration for Chrome, Edge and Firefox, start, close the window, install over the running copy, uninstall | Passed. One web view with the window, none without |
+| macOS CI, `0a2edd1` | Virtual Mac, Apple Silicon | Rust suites, a real application hidden and brought back, building and starting the application, `llama-server` with Metal and the random model | 103 + 69 + 12 + 6 + 4 + 1 passed, runtime 4 passed on GPU and CPU |
+
+CI found these errors, all corrected: the settings could save half of what was being typed, or lose it, while the window was drawn again; the CPU library of macOS was listed as a GPU; the application for macOS could not be built with Node 24. Three failures were in the tests themselves, which did not wait long enough or waited without end.
 
 `test_low_memory_during_a_run_unloads_and_keeps_results` of `evaluations/cpu-only` fails in most runs on this computer and passes in others. Neither the script nor the test was changed in Phase II, and the application does not use them. The cause was not examined.
 
@@ -159,8 +164,11 @@ Not executed: everything under [Not verified](phase-ii-validation.md#not-verifie
 | `e837147` | Keep a useful history of tasks |
 | `e25d253` | Keep a closed page from stopping the browser tests |
 | `e959f33` | Use the real sizes of the models and check more of the installer |
-
-Later commits complete the documents and correct what CI finds.
+| `2c61da2` | Describe the completed Phase II |
+| `898c82b` | Save what is typed while the settings are drawn again |
+| `48465a6` | Copy the libraries for macOS without cpSync |
+| `e853ce2` | Draw the newest state last, and let UI tests wait for it |
+| `0a2edd1` | Do not take the CPU library of macOS for a GPU |
 
 Review one commit after the other. Start with the decisions D-01 to D-04 in `docs/requirements.md`, then `core/src/engine.rs` and `core/src/engine/`.
 
