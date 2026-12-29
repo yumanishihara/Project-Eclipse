@@ -127,9 +127,7 @@ One defect was found by reading and corrected: during an update the installer st
 
 ### Results
 
-LOCAL_RESULTS
-
-CI_RESULTS
+The results of all suites are in the [report](phase-ii-report.md#6-tests).
 
 The browser tests of the commits for Stages 2, 3 and 4 had failed in CI. Two causes were found. One was the defect described under [Correction to Stage 2](#correction-to-stage-2). The other was in the tests: private windows of Chromium try HTTPS first, so on a computer with internet access an invented host name reached a real server. The tests now cannot leave the computer.
 

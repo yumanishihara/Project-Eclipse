@@ -237,7 +237,7 @@ test("earlier tasks are suggested while typing and can be deleted", async () => 
   await group.getByRole("button", { name: "Prepare the talk" }).click();
   await until(async () => (await backend.snapshot()).tasks.find(({ title }) => title === "Prepare the talk").active, "active again");
   assert.equal((await backend.snapshot()).tasks.length, 2);
-  assert.equal(await composer.inputValue(), "");
+  await until(async () => (await composer.inputValue()) === "", "the field is empty again");
   await item.getByRole("button", { name: "Done" }).click();
   await main.getByRole("button", { name: "Delete finished tasks" }).click();
   await until(async () => (await backend.snapshot()).tasks.length === 1, "deleted");

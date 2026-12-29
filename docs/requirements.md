@@ -77,7 +77,7 @@ These are visible contradictions/limitations requiring review, not authorization
 | --- | --- | --- |
 | ECL-037 | planned | Evaluate the classifier in the application with labeled data before making claims about its quality. |
 | ECL-038 | implemented | Superseded by ECL-043, which was authorized with the desktop application. |
-| ECL-039 | planned | Desktop activity monitoring/enforcement and additional browsers require scoped implementation/security review; macOS intent is ECL-061/ECL-062. Mobile is not an approved delivery target. Desktop applications on Windows are ECL-063. Existing desktop browser integration is ECL-040 to ECL-051. |
+| ECL-039 | planned | Additional browsers require scoped implementation/security review; macOS intent is ECL-061/ECL-062. Mobile is not an approved delivery target. Desktop applications on Windows are ECL-063. Existing desktop browser integration is ECL-040 to ECL-051. |
 
 ## Product Requirements
 
