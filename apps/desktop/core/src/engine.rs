@@ -776,6 +776,7 @@ impl Engine {
             gate: inner.gate(),
             limits: inner.limit_statuses(),
             desktop_supported: inner.desktop.supported,
+            title_access: inner.desktop.title_access,
             restriction: inner.restriction.clone(),
             schedules: state.schedules.clone(),
             next_schedule: state

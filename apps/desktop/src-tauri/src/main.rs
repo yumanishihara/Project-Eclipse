@@ -133,6 +133,12 @@ async fn open_settings(app: AppHandle) -> Result<(), String> {
     open_settings_window(&app).map_err(|error| error.to_string())
 }
 
+/// macOS shows its own question. The permission itself can only be given in System Settings.
+#[tauri::command]
+fn ask_for_title_access() {
+    platform::ask_for_title_access();
+}
+
 #[tauri::command]
 fn quit(app: AppHandle) {
     close(app);
@@ -317,6 +323,7 @@ fn main() {
             autostart,
             repair_connection,
             open_settings,
+            ask_for_title_access,
             quit
         ])
         .setup(|app| {

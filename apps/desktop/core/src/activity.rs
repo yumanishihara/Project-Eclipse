@@ -29,6 +29,10 @@ pub trait Desktop: Send + Sync {
     fn foreground(&self) -> Option<Foreground>;
     /// Called only if the user allowed it, during a session, for ordinary applications.
     fn title(&self, window: isize) -> Option<String>;
+    /// Whether the system lets Eclipse read titles. On macOS the user has to allow it there.
+    fn title_access(&self) -> bool {
+        true
+    }
     /// Minimizes the window. Must not close it, wait for it or change anything else.
     fn minimize(&self, window: isize);
     /// The same for all windows of its process. Nothing is learned about the others.
@@ -115,7 +119,27 @@ const ESSENTIAL: &[&str] = &[
     "fusion",
     "zoomtext",
     "natspeak",
-    // The same on macOS, for a later version
+    // The same on macOS
+    "project eclipse",
+    "systemuiserver",
+    "windowmanager",
+    "control center",
+    "controlcenter",
+    "notification center",
+    "notificationcenter",
+    "system preferences",
+    "securityagent",
+    "coreautha",
+    "coreservicesuiagent",
+    "universalaccessauthwarn",
+    "usernotificationcenter",
+    "screensaverengine",
+    "installer",
+    "migration assistant",
+    "disk utility",
+    "voiceover utility",
+    "assistivecontrol",
+    "accessibility reader",
     "finder",
     "dock",
     "loginwindow",
@@ -139,6 +163,8 @@ const PRIVATE: &[&str] = &[
     "enpass",
     "authy desktop",
     "outlook",
+    "microsoft outlook",
+    "mail",
     "olk",
     "thunderbird",
     "hxoutlook",
@@ -310,9 +336,18 @@ mod tests {
 
     #[test]
     fn the_system_accessibility_and_eclipse_are_never_touched() {
-        for app in
-            ["explorer", "taskmgr", "narrator", "nvda", "systemsettings", "lockapp", "consent", "project-eclipse"]
-        {
+        for app in [
+            "explorer",
+            "taskmgr",
+            "narrator",
+            "nvda",
+            "systemsettings",
+            "lockapp",
+            "consent",
+            "project-eclipse",
+            "project eclipse",
+            "system settings",
+        ] {
             assert_eq!(app_kind(app), AppKind::Essential, "{app}");
         }
         assert_eq!(app_kind("keepassxc"), AppKind::Private);

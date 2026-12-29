@@ -170,11 +170,14 @@ function websites() {
 
 function applications() {
   const { settings } = state;
-  if (!state.desktopSupported) return [card("Applications", hint("Eclipse can see applications on Windows only."))];
+  if (!state.desktopSupported) return [card("Applications", hint("Eclipse can see applications on Windows and macOS only."))];
   return [
     card("Permission",
       toggle("applications", "Eclipse may see which application you use", settings.applicationMonitoring, (value) => update({ applicationMonitoring: value }), "Used during sessions and for daily limits. Eclipse sees the name of the program in front. It never reads its content, your keys or your screen. This is separate from page checks."),
-      toggle("titles", "Also read window titles during sessions", settings.windowTitles, (value) => update({ windowTitles: value }), "Titles show what you do in a program, so AI can judge better. They can contain names of files or people. They are used on this computer only and are not saved. Without titles, AI sees only the name.")),
+      toggle("titles", "Also read window titles during sessions", settings.windowTitles, (value) => update({ windowTitles: value }), "Titles show what you do in a program, so AI can judge better. They can contain names of files or people. They are used on this computer only and are not saved. Without titles, AI sees only the name."),
+      settings.windowTitles && !state.titleAccess && h("div", {}, h("p", { class: "chip", "data-tone": "wait" }, "macOS does not allow this yet"),
+        hint("Allow Project Eclipse in System Settings under Privacy & Security, Accessibility. Eclipse uses it only for the title of the window in front and to minimize that window. Without it, titles are not read and the whole application is hidden instead."),
+        button("title-access", "Allow in System Settings", () => run(() => backend.askForTitleAccess())))),
     siteList("blockedApps", "Blocked applications", `Always minimized during sessions${settings.strictOutsideSessions ? " and, like your website blocklist, outside of them" : ""}, without AI. Eclipse never closes a program.`, settings.strictApps, undefined, "game.exe"),
     siteList("allowedApps", "Allowed applications", "Never checked and never minimized by AI.", settings.allowedApps, undefined, "game.exe")
   ];

@@ -102,6 +102,7 @@ test("Incognito checks are disclosed on the page once", async () => {
 
 test("new content and new routes of an Incognito page are checked", async () => {
   await page.goto("http://app.com/spa");
+  await until(() => page.evaluate(() => typeof globalThis.go === "function"), "the page is loaded");
   await checked(page.tabId);
   await page.evaluate(() => { globalThis.go("/watch?v=1", "bad clip"); });
   await blocked(page, "the new route is blocked");

@@ -196,6 +196,8 @@ pub struct Snapshot {
     pub limits: Vec<LimitStatus>,
     /// Applications can be observed on this system.
     pub desktop_supported: bool,
+    /// The system lets Eclipse read window titles. Always true on Windows.
+    pub title_access: bool,
     pub restriction: Option<Restriction>,
     pub schedules: Vec<Schedule>,
     pub next_schedule: Option<Millis>,

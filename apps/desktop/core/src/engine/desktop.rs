@@ -27,6 +27,8 @@ const SCHEME: &str = "app:";
 pub(super) struct DesktopState {
     /// The platform can provide the foreground window.
     pub supported: bool,
+    /// The system lets Eclipse read window titles.
+    pub title_access: bool,
     current: Option<InUse>,
     cooldown: Cooldown,
     /// Checked without a result. Not asked again before the time.
@@ -72,7 +74,7 @@ impl DesktopState {
     }
 
     pub fn forget(&mut self) {
-        *self = Self { supported: self.supported, ..Default::default() };
+        *self = Self { supported: self.supported, title_access: self.title_access, ..Default::default() };
     }
 }
 
@@ -157,12 +159,20 @@ impl Inner {
 impl Engine {
     /// Watches the foreground window as long as something needs it. Never returns.
     pub async fn monitor(self: Arc<Self>, desktop: Arc<dyn Desktop>) {
-        self.lock().desktop.supported = true;
+        {
+            let mut inner = self.lock();
+            inner.desktop.supported = true;
+            inner.desktop.title_access = desktop.title_access();
+        }
         self.changes.send_modify(|count| *count += 1);
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(LOOK_INTERVAL) => {}
                 _ = desktop.changed() => {}
+            }
+            let access = desktop.title_access();
+            if std::mem::replace(&mut self.lock().desktop.title_access, access) != access {
+                self.changes.send_modify(|count| *count += 1);
             }
             let mut look = self.look(&*desktop, Instant::now());
             if let Some(question) = look.question.take() {

@@ -38,11 +38,11 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: npm run test:browser
 
-  # Keeps the platform-independent parts working on macOS. The application is not supported there yet.
+  # The application for macOS is not signed by Apple, so it is only built and tested here.
   macos:
-    name: macOS core tests
+    name: macOS tests
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: apps/desktop
@@ -53,8 +53,42 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: "apps/desktop -> build"
-      - run: cargo clippy --locked -p eclipse-core -p eclipse-native-host --all-targets --features eclipse-core/mock-provider -- -D warnings
-      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run ui:build
+      - run: cargo clippy --locked --workspace --all-targets --features eclipse-core/mock-provider -- -D warnings
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider -- --nocapture
+      - name: Create the random test model
+        run: |
+          commit=$(node -p 'require("./runtime.json").commit')
+          git init --quiet build/llama.cpp
+          git -C build/llama.cpp fetch --quiet --depth 1 https://github.com/ggml-org/llama.cpp "$commit"
+          git -C build/llama.cpp checkout --quiet FETCH_HEAD
+          python3 -m venv build/python
+          build/python/bin/pip install --quiet build/llama.cpp/gguf-py
+          build/python/bin/python ../../tests/fixtures/make-tiny-model.py build/llama.cpp build/test-model.gguf
+      - name: Build the application
+        run: npm run bundle:mac
+      - name: Test the runtime of the application
+        run: |
+          export ECLIPSE_TEST_LLAMA_SERVER="$PWD/build/release/bundle/macos/Project Eclipse.app/Contents/Resources/runtime/llama-server"
+          export ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf"
+          cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
+      - name: Start the application
+        run: |
+          app="$PWD/build/release/bundle/macos/Project Eclipse.app"
+          codesign --verify --deep "$app"
+          support="$HOME/Library/Application Support"
+          mkdir -p "$support/Google/Chrome" "$support/Mozilla"
+          "$app/Contents/MacOS/eclipse-desktop" & process=$!
+          sleep 10
+          kill -0 $process
+          test -f "$support/ProjectEclipse/state.json"
+          grep -q "$app/Contents/MacOS/eclipse-native-host" "$support/Google/Chrome/NativeMessagingHosts/com.project_eclipse.host.json"
+          grep -q "eclipse@project-eclipse.app" "$support/Mozilla/NativeMessagingHosts/com.project_eclipse.host.json"
+          kill $process
 
   cuda:
     name: CUDA backend of llama.cpp

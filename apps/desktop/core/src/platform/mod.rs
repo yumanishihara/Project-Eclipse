@@ -1,10 +1,11 @@
 //! Everything that depends on the operating system.
 //!
-//! Each platform module provides the same functions. Windows is the supported
-//! target of Phase I. The Unix module exists so that the shared logic, the messaging
-//! path and the browser integration can be tested on Linux, and as a starting point
-//! for macOS.
+//! Each platform module provides the same functions. Windows is the supported target, and
+//! macOS is prepared. Linux serves the tests of the shared logic, the messaging path and the
+//! browser integration.
 
+#[cfg(target_os = "macos")]
+mod macos_desktop;
 #[cfg(unix)]
 #[path = "unix.rs"]
 mod system;
@@ -71,8 +72,16 @@ pub fn endpoint(data_dir: &Path) -> String {
 pub fn desktop() -> Option<std::sync::Arc<dyn crate::activity::Desktop>> {
     #[cfg(windows)]
     return Some(std::sync::Arc::new(windows_desktop::WindowsDesktop::new()));
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    return Some(std::sync::Arc::new(macos_desktop::MacDesktop));
+    #[cfg(not(any(windows, target_os = "macos")))]
     None
+}
+
+/// Lets the system ask the user for the permission to read window titles, where one exists.
+pub fn ask_for_title_access() {
+    #[cfg(target_os = "macos")]
+    macos_desktop::accessibility(true);
 }
 
 pub struct SystemMonitor {

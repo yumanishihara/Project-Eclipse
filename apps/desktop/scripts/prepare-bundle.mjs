@@ -25,8 +25,11 @@ const out = join(root, "build/bundle");
 const { values } = parseArgs({ options: { target: { type: "string" }, runtime: { type: "string" }, "cpu-only": { type: "boolean" } } });
 const target = values.target ?? execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host: (.+)$/m)[1];
 const windows = target.includes("windows");
+const mac = target === "aarch64-apple-darwin";
 const suffix = windows ? ".exe" : "";
-const { release, asset, sha256 } = JSON.parse(readFileSync(join(root, "runtime.json"), "utf8"));
+const pinned = JSON.parse(readFileSync(join(root, "runtime.json"), "utf8"));
+const { release } = pinned;
+const { asset, sha256 } = mac ? pinned.macos : pinned;
 
 async function get(url, headers = {}) {
   const response = await fetch(url, { headers: { "User-Agent": "project-eclipse-build", ...headers }, signal: AbortSignal.timeout(10 * 60 * 1000) });
@@ -59,6 +62,7 @@ async function download() {
   }
   const folder = mkdtempSync(join(cache, "runtime-"));
   if (process.platform === "win32") execFileSync(join(process.env.SystemRoot, "System32/tar.exe"), ["-xf", file, "-C", folder]);
+  else if (asset.endsWith(".tar.gz")) execFileSync("tar", ["-xzf", file, "-C", folder]);
   else execFileSync("unzip", ["-q", file, "-d", folder]);
   return folder;
 }
@@ -88,7 +92,10 @@ let server = false;
 for (const entry of readdirSync(source, { recursive: true, withFileTypes: true })) {
   const isServer = entry.name === `llama-server${suffix}`;
   server ||= isServer;
-  if (entry.isFile() && (isServer || /\.dll$|^LICENSE/i.test(entry.name))) cpSync(join(entry.parentPath, entry.name), join(out, "runtime", entry.name));
+  // On macOS every library has three names, two of them links. It is loaded by the one with a
+  // single number, which is copied as a file, because not every tool keeps links.
+  const library = mac ? /^[^.]+(\.\d+)?\.dylib$/.test(entry.name) && (entry.isFile() || /\.\d+\.dylib$/.test(entry.name)) : /\.dll$/i.test(entry.name);
+  if (library || (entry.isFile() && (isServer || /^LICENSE/i.test(entry.name)))) cpSync(join(entry.parentPath, entry.name), join(out, "runtime", entry.name), { dereference: true });
 }
 if (!values.runtime) rmSync(source, { recursive: true, force: true });
 if (!server) throw new Error("The runtime contains no llama-server.");

@@ -39,7 +39,7 @@ export interface Browser {
 }
 export interface Snapshot {
   version: string; now: number; onboarded: boolean; notice: string | null; tasks: Task[]; session: Session | null;
-  gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; restriction: Restriction | null;
+  gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; restriction: Restriction | null;
   schedules: Schedule[]; nextSchedule: number | null; overrides: Override[]; blocked: BlockedPage[]; settings: Settings;
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
   memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null };
@@ -57,5 +57,6 @@ export const openPlace = (place: "modelPage" | "helpPage" | "extensionFolder" | 
 export const autostart = (enabled?: boolean) => invoke<boolean>("autostart", { enabled: enabled ?? null });
 export const repairConnection = () => invoke<void>("repair_connection");
 export const openSettings = () => invoke<void>("open_settings");
+export const askForTitleAccess = () => invoke<void>("ask_for_title_access");
 export const quit = () => invoke<void>("quit");
 export const onChange = (callback: () => void) => listen("state-changed", callback);
