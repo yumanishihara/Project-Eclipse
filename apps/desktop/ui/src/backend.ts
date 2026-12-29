@@ -37,9 +37,16 @@ export interface Browser {
   id: string; name: string; firefox: boolean; privateName: string; extensionsPage: string;
   state: "connected" | "silent" | "disconnected" | "unsupported"; privateAccess: boolean | null; setupSeconds: number | null;
 }
+/** A model that Eclipse can download. `fit` is unknown until the hardware was checked. */
+export interface CatalogModel {
+  key: string; name: string; parameters: string; quantization: string; license: string; megabytes: number;
+  correct: number; decisions: number; recommended: boolean; alternative: boolean;
+  fit: "gpu" | "shared" | "cpu" | "no" | null; installed: boolean; selected: boolean; partialBytes: number;
+}
+export interface Download { key: string; phase: "preparing" | "downloading" | "waiting" | "verifying" | "failed"; received: number; total: number; message: string | null }
 export interface Snapshot {
   version: string; now: number; onboarded: boolean; notice: string | null; tasks: Task[]; session: Session | null;
-  gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; restriction: Restriction | null;
+  gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; models: CatalogModel[]; download: Download | null; restriction: Restriction | null;
   schedules: Schedule[]; nextSchedule: number | null; overrides: Override[]; blocked: BlockedPage[]; settings: Settings;
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
   memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null };

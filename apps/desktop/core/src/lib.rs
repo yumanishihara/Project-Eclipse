@@ -10,6 +10,7 @@ pub mod engine;
 pub mod framing;
 pub mod inference;
 pub mod ipc;
+pub mod library;
 pub mod model;
 pub mod platform;
 pub mod protocol;

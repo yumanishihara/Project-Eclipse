@@ -32,6 +32,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .chip[data-tone="good"]::before { background: var(--good); }
 .chip[data-tone="wait"]::before { background: var(--wait); }
 .chip[data-tone="bad"]::before { background: var(--bad); }
+progress { width: 100%; accent-color: var(--good); }
 
 /* The compact window */
 #app { height: 100%; display: flex; flex-direction: column; }

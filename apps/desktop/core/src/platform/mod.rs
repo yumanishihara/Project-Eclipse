@@ -63,6 +63,17 @@ pub fn ancestors() -> Vec<String> {
     names
 }
 
+/// Free space on the disk with this folder, or `None` if the disk is not known.
+pub fn free_disk_space(folder: &Path) -> Option<u64> {
+    // Windows would otherwise add a prefix that the list of disks does not have.
+    let folder = std::path::absolute(folder).ok()?;
+    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing().with_storage());
+    let holding = disks.iter().filter(|disk| folder.starts_with(disk.mount_point()));
+    let nearest = holding.max_by_key(|disk| disk.mount_point().components().count())?;
+    // Some file systems do not report it.
+    (nearest.total_space() > 0).then(|| nearest.available_space())
+}
+
 /// The address of the desktop application for one data folder.
 pub fn endpoint(data_dir: &Path) -> String {
     system::endpoint(data_dir)
@@ -141,6 +152,13 @@ mod tests {
     fn the_programs_that_started_this_one_are_known() {
         let names = ancestors();
         assert!(!names.is_empty() && names.iter().all(|name| !name.is_empty()), "{names:?}");
+    }
+
+    #[test]
+    fn the_free_space_is_known() {
+        let free = free_disk_space(&std::env::temp_dir());
+        assert!(free.is_none_or(|free| free > 0), "{free:?}");
+        println!("free: {free:?}");
     }
 
     #[test]

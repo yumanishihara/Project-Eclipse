@@ -1,6 +1,7 @@
 // The desktop windows in Chromium, connected to the real engine through the headless
 // backend. The Tauri shell itself is not part of this test.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -21,6 +22,32 @@ let main;
 let settings;
 const problems = [];
 const calls = [];
+
+// Stands for Hugging Face, with a file that is only a header. The second half waits.
+let modelServer;
+let release;
+const modelFile = Buffer.concat(["GGUF", 3, 0n, 1n, "general.architecture", 8, "simulated"].flatMap((part, index) => {
+  if (index === 0) return [Buffer.from(part)];
+  const bytes = Buffer.alloc(typeof part === "number" ? 4 : 8);
+  if (typeof part === "number") bytes.writeUInt32LE(part);
+  else bytes.writeBigUInt64LE(typeof part === "bigint" ? part : BigInt(part.length));
+  return typeof part === "string" ? [bytes, Buffer.from(part)] : [bytes];
+}).concat(Buffer.alloc(3_000_000, 7)));
+
+async function serveModel(request, response) {
+  if (request.url.startsWith("/api/models/")) {
+    const file = { rfilename: "Test-Q4_K_M.gguf", lfs: { size: modelFile.length, sha256: createHash("sha256").update(modelFile).digest("hex") } };
+    return response.end(JSON.stringify({ sha: "a".repeat(40), tags: ["license:apache-2.0"], siblings: [file] }));
+  }
+  const from = Number(/bytes=(\d+)-/.exec(request.headers.range ?? "")?.[1] ?? 0);
+  response.writeHead(from ? 206 : 200, { "Content-Length": modelFile.length - from, ...(from && { "Content-Range": `bytes ${from}-${modelFile.length - 1}/${modelFile.length}` }) });
+  if (from === 0) {
+    response.write(modelFile.subarray(0, 1_500_000));
+    return;
+  }
+  await new Promise((resolve) => { release = resolve; });
+  response.end(modelFile.subarray(from));
+}
 
 async function invoke(command, values) {
   calls.push(command);
@@ -63,6 +90,9 @@ const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${nam
 before(async () => {
   build();
   directory = mkdtempSync(join(tmpdir(), "eclipse-ui-"));
+  modelServer = createServer(serveModel).listen(0, "127.0.0.1");
+  await until(() => modelServer.address(), "the server for models");
+  process.env.ECLIPSE_TEST_MODEL_SOURCE = `http://127.0.0.1:${modelServer.address().port}`;
   backend = await startBackend(directory);
   const csp = JSON.parse(readFileSync(new URL("../../../apps/desktop/src-tauri/tauri.conf.json", import.meta.url), "utf8")).app.security.csp;
   server = createServer((request, response) => {
@@ -76,6 +106,8 @@ before(async () => {
   main = await open("index.html", { width: 420, height: 660 });
 });
 after(async () => {
+  modelServer?.closeAllConnections();
+  modelServer?.close();
   await browser?.close();
   server?.close();
   await backend?.close();
@@ -317,4 +349,30 @@ test("a minimized browser can be set up from the main window", async () => {
   await main.locator("#set-up-browser").click();
   await until(async () => (await backend.snapshot()).restriction === null, "it may be used for the setup");
   assert.ok(calls.includes("open_settings"));
+});
+
+test("a model is downloaded, interrupted, continued and used", async () => {
+  await settings.locator("#nav-ai").click();
+  const ai = settings.locator("#download-qwen3\\.5-4b");
+  await until(async () => { await changed(); return (await backend.snapshot()).models[0].fit; }, "the hardware was checked");
+  await changed();
+  await settings.getByText("Recommended").first().waitFor();
+  await ai.click();
+  await until(async () => (await backend.snapshot()).models[0].partialBytes === 1_500_000, "half of it is there");
+  await until(async () => (await backend.snapshot()).download?.phase === "downloading", "progress is shown");
+  await changed();
+  assert.equal(await settings.locator("#download-qwen3\\.5-9b").isDisabled(), true);
+  await settings.getByText(/^Downloading: 0.0 GB of 0.0 GB/).waitFor();
+  await shot(settings, "download");
+  await settings.locator("#stop-qwen3\\.5-4b").click();
+  await until(async () => (await backend.snapshot()).download === null, "stopped");
+  await changed();
+  await settings.getByRole("button", { name: "Continue", exact: true }).click();
+  await until(() => release, "the rest is asked for");
+  release();
+  await until(async () => (await backend.snapshot()).models[0].selected, "it is complete and in use");
+  await changed();
+  await settings.getByText("In use").waitFor();
+  assert.match((await backend.snapshot()).settings.model.modelPath, /Test-Q4_K_M\.gguf$/);
+  assert.equal((await backend.snapshot()).models.filter((model) => model.installed).length, 1);
 });

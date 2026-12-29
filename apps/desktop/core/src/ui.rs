@@ -87,6 +87,20 @@ pub enum UiAction {
     SetUpBrowser {
         id: String,
     },
+    /// Looks for GPUs, to say which models suit this computer.
+    CheckHardware {},
+    /// Also continues an interrupted download. The model is used when it is complete.
+    DownloadModel {
+        key: String,
+    },
+    StopDownload {},
+    /// A model that Eclipse downloaded earlier.
+    UseModel {
+        key: String,
+    },
+    DeleteModel {
+        key: String,
+    },
     ClearModel {},
     ClearRuntime {},
     RetryAi {},
@@ -183,6 +197,40 @@ pub struct BlockedPage {
     pub resolved: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fit {
+    /// Completely on the GPU.
+    Gpu,
+    /// Shared between GPU and CPU.
+    Shared,
+    Cpu,
+    No,
+}
+
+/// A model that Eclipse can download.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogModel {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub parameters: &'static str,
+    pub quantization: &'static str,
+    pub license: &'static str,
+    pub megabytes: u64,
+    /// Correct decisions in the evaluation, of `decisions`.
+    pub correct: u32,
+    pub decisions: u32,
+    pub recommended: bool,
+    /// The recommended one does not run on this computer. This is the best one that does.
+    pub alternative: bool,
+    /// Unknown until the hardware was checked.
+    pub fit: Option<Fit>,
+    pub installed: bool,
+    pub selected: bool,
+    pub partial_bytes: u64,
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -208,6 +256,8 @@ pub struct Snapshot {
     pub memory: MemorySample,
     /// Measured RAM of the AI runtime while it is loaded.
     pub runtime_memory: Option<ProcessMemory>,
+    pub models: Vec<CatalogModel>,
+    pub download: Option<crate::library::Progress>,
     pub cached_decisions: usize,
     pub browser_connections: usize,
     /// Whether every connected browser allows the extension in Incognito windows, if known.

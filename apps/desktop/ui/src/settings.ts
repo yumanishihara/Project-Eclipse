@@ -43,7 +43,7 @@ const update = (patch: object) => act("updateSettings", { patch }, "Saved.");
 
 const card = (title: string, ...content: Parameters<typeof h>[2][]) => h("section", { class: "card" }, h("h2", {}, title), ...content);
 const hint = (text: string) => h("p", { class: "hint" }, text);
-const button = (id: string, text: string, onclick: () => unknown, primary = false) => h("button", { type: "button", id, class: primary && "primary", onclick }, text);
+const button = (id: string, text: string, onclick: () => unknown, primary = false, disabled = false) => h("button", { type: "button", id, class: primary && "primary", disabled, onclick }, text);
 
 function toggle(id: string, label: string, checked: boolean, change: (value: boolean) => unknown, note?: string) {
   return h("div", { class: "field" },
@@ -234,6 +234,48 @@ function privacy() {
   ];
 }
 
+const FITS = {
+  gpu: "Runs on your GPU", shared: "Runs on your GPU and CPU together", cpu: "Runs on your CPU, slowly", no: "Needs more memory than this computer has"
+};
+const gigabytes = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
+
+function progress(download: backend.Download) {
+  const { phase, received, total, message } = download;
+  const done = total ? `${gigabytes(received)} of ${gigabytes(total)}` : "";
+  const text = { preparing: "Preparing", downloading: "Downloading", waiting: "Trying again soon", verifying: "Checking the file", failed: "Not finished" }[phase];
+  return h("div", { role: "status" }, h("p", { class: "chip", "data-tone": phase === "failed" ? "bad" : "wait" }, [text, done].filter(Boolean).join(": ")),
+    total > 0 && h("progress", { max: total, value: received, "aria-label": "Downloaded" }), message && hint(message));
+}
+
+let hardwareAsked = false;
+
+function modelList() {
+  const { models, download } = state;
+  if (!hardwareAsked && models.some((model) => model.fit === null)) {
+    hardwareAsked = true;
+    void act("checkHardware");
+  }
+  const running = download !== null && download.phase !== "failed";
+  const entry = (model: backend.CatalogModel) => {
+    const own = download?.key === model.key ? download : null;
+    const label = model.recommended ? "Recommended" : model.alternative ? "The best one for this computer" : null;
+    return h("li", {}, h("div", {},
+      h("p", {}, h("strong", {}, model.name), ` ${model.quantization}, about ${gigabytes(model.megabytes * 1e6)}, ${model.license} `, label && h("span", { class: "chip", "data-tone": "good" }, label)),
+      hint(`${model.correct} of ${model.decisions} test decisions were right. ${model.fit ? `${FITS[model.fit]}.` : "Checking your hardware…"}`),
+      own && progress(own)),
+      h("span", { class: "row" },
+        own && running ? button(`stop-${model.key}`, "Stop", () => act("stopDownload"))
+          : model.selected ? h("span", { class: "chip", "data-tone": "good" }, "In use")
+          : model.installed ? button(`use-${model.key}`, "Use", () => act("useModel", { key: model.key }), true)
+          : button(`download-${model.key}`, model.partialBytes ? "Continue" : model.fit === "no" ? "Download anyway" : "Download", () => act("downloadModel", { key: model.key }), model.recommended && model.fit !== "no", running),
+        !(own && running) && !model.selected && (model.installed || model.partialBytes > 0) && button(`delete-${model.key}`, "Delete", () => act("deleteModel", { key: model.key }, "Deleted."))));
+  };
+  return card("Download a model",
+    hint("Eclipse downloads a model only when you choose it here, from Hugging Face, and checks that the file is complete. This is the only time Eclipse uses the internet. Hugging Face sees your internet address, but nothing about you, your tasks or your pages. Afterwards everything works offline."),
+    hint("The numbers come from tests of the same models with another program (Ollama). Not every file was tried with this version of Eclipse."),
+    h("ul", { class: "list" }, ...models.map(entry)));
+}
+
 function ai() {
   const { settings: { model, resources, ...settings }, ai: status, memory } = state;
   const setModel = (values: object) => update({ model: values });
@@ -244,13 +286,14 @@ function ai() {
     card("AI model",
       h("p", { class: "chip", "data-tone": tone }, text), status.message && hint(status.message), status.backend && hint(`Runs on: ${status.backend}`),
       status.model ? h("p", {}, h("strong", {}, status.model.name), ` (${status.model.architecture}, ${gib(status.model.sizeMib)})`)
-        : hint("Eclipse does not include a model. Recommended: Qwen3.5-4B as a Q4_K_M GGUF file, about 3 GB."),
+        : hint("Eclipse does not include a model. Download one below, or choose a GGUF file that you already have."),
       model.modelPath && hint(model.modelPath),
       h("div", { class: "row" }, button("choose-model", model.modelPath ? "Choose another model" : "Choose GGUF file", () => run(() => backend.chooseFile("model")), !model.modelPath),
         button("model-page", "Find models online", () => run(() => backend.openPlace("modelPage"))),
         model.modelPath && button("clear-model", "Remove", () => act("clearModel")),
         (["failed", "suspended"].includes(status.phase) || (status.phase === "ready" && status.message)) && button("retry", "Try again", () => act("retryAi"))),
       toggle("ai-enabled", "Check pages with AI", settings.aiEnabled, (value) => update({ aiEnabled: value }), "When off, only your blocklist works.")),
+    modelList(),
     card("Decisions",
       toggle("neutral", "Also block pages without a clear connection to your tasks", settings.blockNeutral, (value) => update({ blockNeutral: value }), "Stricter. Otherwise only clearly unrelated pages are blocked."),
       choice("display", "While a page is checked", settings.assessingDisplay, [["indicator", "Show a small notice"], ["overlay", "Cover the page"], ["none", "Show nothing"]], (value) => update({ assessingDisplay: value })),

@@ -10,7 +10,8 @@ use crate::activity;
 use crate::cache::{DecisionCache, POLICY_VERSION};
 use crate::inference::manager::{AiPhase, InferenceManager};
 use crate::inference::prompt::{check_tasks, PROMPT_VERSION};
-use crate::inference::{ClassificationInput, InferenceError, PageContent, Subject};
+use crate::inference::{ClassificationInput, DeviceReport, InferenceError, PageContent, Subject};
+use crate::library::Library;
 use crate::model::*;
 use crate::protocol::PageRef;
 use crate::rules::{self, PageAddress, RuleInput, RuleMatch};
@@ -26,14 +27,16 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 
 mod browsers;
 mod desktop;
 mod incognito;
 mod limits;
+mod models;
 mod start;
 
+use models::LibraryAction;
 use start::{task_title, Start};
 
 const MAX_BLOCKED_PAGES: usize = 30;
@@ -202,6 +205,10 @@ struct Inner {
     closing: bool,
     /// The file is older than the state in memory. The time of the next attempt.
     unsaved: Option<Millis>,
+    /// The GPUs, after the user asked which models suit this computer.
+    hardware: Option<DeviceReport>,
+    /// To notice that the user chose another file while a model was downloaded.
+    model_before_download: Option<String>,
 }
 
 /// What a change of the state needs besides being saved.
@@ -221,6 +228,8 @@ pub struct Engine {
     changes: watch::Sender<u64>,
     /// Changes when the user has to see the window of Eclipse.
     attention: watch::Sender<u64>,
+    library: Library,
+    look_for_hardware: Notify,
 }
 
 const REJECTED: &str = "Eclipse still sees no connection to your tasks. You can explain it differently, change your \
@@ -268,6 +277,8 @@ impl Engine {
             last_tick: None,
             closing: false,
             unsaved: None,
+            hardware: None,
+            model_before_download: None,
         };
         set_aside_excess_tasks(&mut inner);
         // Earlier versions had sessions without an end.
@@ -276,12 +287,15 @@ impl Engine {
             session.ends_at.get_or_insert(now_ms() + minutes * MINUTE);
         }
         let policy = watch::Sender::new(build_policy(&inner, &manager));
+        let changes = watch::Sender::new(0);
         let engine = Arc::new(Self {
+            library: models::library(directory.join("models"), changes.clone()),
+            look_for_hardware: Notify::new(),
             store,
             manager,
             inner: Mutex::new(inner),
             policy,
-            changes: watch::Sender::new(0),
+            changes,
             attention: watch::Sender::new(0),
         });
         engine.tick_at(now_ms());
@@ -297,6 +311,8 @@ impl Engine {
     pub async fn run(self: Arc<Self>) {
         tokio::spawn(self.manager.clone().supervise());
         tokio::spawn(self.clone().check_tasks_forever());
+        tokio::spawn(self.clone().check_hardware_when_asked());
+        tokio::spawn(self.clone().download_models());
         let mut status = self.manager.subscribe();
         let mut was_ready = false;
         loop {
@@ -790,6 +806,8 @@ impl Engine {
             ai: self.manager.status(),
             memory: self.manager.memory(),
             runtime_memory: self.manager.runtime_memory(),
+            models: self.catalog(&state.settings, inner.hardware.as_ref()),
+            download: self.library.progress(),
             cached_decisions: inner.cache.len(),
             browser_connections: inner.browsers.count(),
             incognito_access: inner.browsers.private_access(),
@@ -1041,6 +1059,26 @@ impl Engine {
             }
             UiAction::SetUpBrowser { id } => {
                 self.set_up_browser(inner, &id)?;
+                false
+            }
+            UiAction::CheckHardware {} => {
+                self.look_for_hardware.notify_one();
+                false
+            }
+            UiAction::DownloadModel { key } => {
+                self.change_library(inner, LibraryAction::Download(key))?;
+                false
+            }
+            UiAction::StopDownload {} => {
+                self.library.stop();
+                false
+            }
+            UiAction::UseModel { key } => {
+                self.change_library(inner, LibraryAction::Use(key))?;
+                true
+            }
+            UiAction::DeleteModel { key } => {
+                self.change_library(inner, LibraryAction::Remove(key))?;
                 false
             }
             UiAction::ClearModel {} => {

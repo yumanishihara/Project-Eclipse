@@ -185,6 +185,11 @@ impl InferenceManager {
         self.monitor.sample(gpu.as_ref())
     }
 
+    /// The GPUs of this computer. Loads no model.
+    pub async fn devices(&self, config: &ModelConfig) -> DeviceReport {
+        self.factory.devices(config).await
+    }
+
     /// Measured memory of the runtime, if one is loaded.
     pub fn runtime_memory(&self) -> Option<ProcessMemory> {
         self.runtime.lock().unwrap().clone()?.memory()
