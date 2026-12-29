@@ -13,19 +13,46 @@ use tokio::time::Instant;
 pub struct MemorySample {
     pub ram_total_mib: u64,
     pub ram_available_mib: u64,
-    /// Free dedicated memory of the main GPU, if the platform reports it.
+    /// Free dedicated memory of the GPU that was asked for, if the platform reports it.
+    /// Never the memory of another GPU, and never shared or unified memory.
     pub vram_free_mib: Option<u64>,
     pub vram_total_mib: Option<u64>,
 }
 
 /// Implemented per platform. Tests and future platforms provide their own.
 pub trait ResourceMonitor: Send + Sync {
-    fn sample(&self) -> MemorySample;
+    /// System RAM, and the dedicated memory of `gpu`.
+    fn sample(&self, gpu: Option<&Device>) -> MemorySample;
 }
 
-/// RAM for the program, the context and working buffers besides the model file. Measured:
-/// 843 MiB with a model of the size of Qwen3.5-4B Q4_K_M on the CPU.
-const CONTEXT_OVERHEAD_MIB: u64 = 896;
+/// Memory of the llama.cpp process, measured by the operating system. It contains everything
+/// in RAM; memory of a dedicated GPU is not part of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessMemory {
+    pub current_mib: u64,
+    /// The highest value since the process started, which includes loading.
+    pub peak_mib: u64,
+}
+
+/// Whether llama.cpp and the operating system mean the same GPU. Vulkan drivers add details in
+/// parentheses, for example "AMD Radeon RX 7600 (RADV NAVI33)".
+pub fn same_gpu(system_name: &str, runtime_name: &str) -> bool {
+    let normal = |name: &str| {
+        let name = name.to_lowercase().replace("(r)", " ").replace("(tm)", " ");
+        let name = name.split('(').next().unwrap_or_default();
+        name.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let name = normal(system_name);
+    !name.is_empty() && name == normal(runtime_name)
+}
+
+/// RAM for the program, working buffers and copies of the model state besides the weights and
+/// the context. Measured with a model that has the layers and sizes of Qwen3.5-4B Q4_K_M:
+/// 281 MiB on the CPU (tests/manual/phase-ii-validation.md).
+const WORK_MIB: u64 = 384;
+/// Context memory for each token if the file does not tell: more than Qwen3.5-4B needs (32 KiB).
+const DEFAULT_KV_BYTES: u64 = 128 * 1024;
 /// GPU memory besides the weights: driver, context and working buffers. Ollama took 741 MiB
 /// with Qwen3.5-4B and 4096 tokens on an RTX 5050 (evaluations/results).
 const GPU_WORK_MIB: u64 = 768;
@@ -60,7 +87,24 @@ pub struct Request<'a> {
     pub context_tokens: u32,
     /// Fixed by the user.
     pub gpu_layers: Option<u32>,
-    pub whole_model_supported: bool,
+    /// The runtime is the release Eclipse was developed with, so all its options are known.
+    pub pinned_runtime: bool,
+}
+
+/// RAM of the whole model on the CPU, including the context. By default llama.cpp arranges
+/// the weights for faster calculation, and a model without an own output layer then has its
+/// token embeddings twice.
+fn cpu_ram(request: &Request, compact: bool) -> u64 {
+    let copy = if request.layout.tied && !compact { request.layout.embedding_mib } else { 0 };
+    request.model_mib + copy + WORK_MIB + context_mib(request)
+}
+
+fn context_mib(request: &Request) -> u64 {
+    let bytes = match request.layout.kv_bytes_per_token {
+        0 => DEFAULT_KV_BYTES,
+        bytes => bytes,
+    };
+    (bytes * u64::from(request.context_tokens)).div_ceil(1024 * 1024)
 }
 
 /// Compares every way to run the model with the memory it uses: RAM for the part on the
@@ -68,7 +112,11 @@ pub struct Request<'a> {
 pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> Result<Plan, Refusal> {
     let floor = request.resources.ram_floor_mib;
     let fits_in_ram = |attempt: &Attempt| memory.ram_available_mib >= attempt.ram_mib + floor;
-    let cpu = Attempt { device: None, whole: false, ram_mib: request.model_mib + CONTEXT_OVERHEAD_MIB, vram_mib: 0 };
+    let cpu =
+        |compact| Attempt { device: None, whole: false, compact, ram_mib: cpu_ram(request, compact), vram_mib: 0 };
+    // Other versions of llama.cpp may not know the option for the smaller one.
+    let cpus: Vec<Attempt> = if request.pinned_runtime { vec![cpu(false), cpu(true)] } else { vec![cpu(false)] };
+    let least_cpu = cpus.last().expect("not empty").ram_mib;
     let mut attempts = Vec::new();
     let mut note = None;
     let mut refusal = None;
@@ -76,10 +124,10 @@ pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> 
         let mut devices: Vec<&Device> = report.devices.iter().collect();
         // A dedicated GPU before an integrated one, and CUDA before another way to use the same GPU.
         devices.sort_by_key(|device| {
-            (is_integrated(&device.name), !device.id.starts_with("CUDA"), std::cmp::Reverse(device.free_mib))
+            (device.is_integrated(), !device.id.starts_with("CUDA"), std::cmp::Reverse(device.free_mib))
         });
         for device in devices {
-            match gpu_attempts(request, device, cpu.ram_mib) {
+            match gpu_attempts(request, device, least_cpu) {
                 Ok(possible) => {
                     // The first one needs the least RAM.
                     let least = possible[0].ram_mib;
@@ -128,14 +176,15 @@ pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> 
             _ => Ok(Plan { attempts, note }),
         };
     }
-    if fits_in_ram(&cpu) {
+    // The first one that fits. The other one would not work better.
+    if let Some(cpu) = cpus.into_iter().find(&fits_in_ram) {
         attempts.push(cpu);
     } else if attempts.is_empty() {
         let reason = format!(
             "Not enough system RAM for the CPU: about {} MB must be free ({} MB for the model and {floor} MB reserve), \
              {} MB are.",
-            cpu.ram_mib + floor,
-            cpu.ram_mib,
+            least_cpu + floor,
+            least_cpu,
             memory.ram_available_mib
         );
         return Err(Refusal::Memory(note.map_or(reason.clone(), |note| format!("{note} {reason}"))));
@@ -156,9 +205,8 @@ impl Refusal {
 fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<Vec<Attempt>, String> {
     let Request { resources, model_mib, layout, .. } = *request;
     let margin = resources.vram_margin_mib;
-    // 256 MiB with 2048 tokens is more than any model of a suitable size needs.
-    let work = GPU_WORK_MIB + u64::from(request.context_tokens) / 8;
-    let integrated = is_integrated(&device.name);
+    let work = GPU_WORK_MIB + context_mib(request);
+    let integrated = device.is_integrated();
     // Memory of an integrated GPU is ordinary RAM, so the whole model counts.
     let ram = |mib: u64| if integrated { cpu_ram_mib } else { mib.min(cpu_ram_mib) };
     let mut attempts = Vec::new();
@@ -166,10 +214,11 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
     let copy = if layout.tied { layout.embedding_mib } else { 0 };
     let whole_vram = model_mib - layout.ram_only_mib.min(model_mib) + copy + work;
     let all_layers = request.gpu_layers.is_none_or(|layers| layout.layers > 0 && layers > layout.layers);
-    if request.whole_model_supported && !integrated && all_layers && device.free_mib >= whole_vram + margin {
+    if request.pinned_runtime && !integrated && all_layers && device.free_mib >= whole_vram + margin {
         attempts.push(Attempt {
             device: Some(device.clone()),
             whole: true,
+            compact: false,
             ram_mib: ram(resources.gpu_host_ram_mib + layout.ram_only_mib),
             vram_mib: whole_vram,
         });
@@ -188,6 +237,7 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
         attempts.push(Attempt {
             device: Some(device.clone()),
             whole: false,
+            compact: false,
             ram_mib: ram(resources.gpu_host_ram_mib + layout.embedding_mib + layout.ram_only_mib + shareable - on_gpu),
             vram_mib: on_gpu + work,
         });
@@ -203,6 +253,13 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
         ));
     }
     Ok(attempts)
+}
+
+impl Device {
+    /// Uses the same memory as the CPU, so its free memory must not be counted in addition.
+    pub fn is_integrated(&self) -> bool {
+        is_integrated(&self.name)
+    }
 }
 
 fn is_integrated(name: &str) -> bool {
@@ -290,7 +347,8 @@ mod tests {
     }
 
     /// The user's file: 2891 MiB with 515 MiB of embeddings.
-    const LAYOUT: Layout = Layout { embedding_mib: 515, ram_only_mib: 0, tied: true, layers: 32 };
+    const LAYOUT: Layout =
+        Layout { embedding_mib: 515, ram_only_mib: 0, tied: true, layers: 32, kv_bytes_per_token: 32768 };
     const RTX: &str = "NVIDIA GeForce RTX 5050 Laptop GPU";
 
     fn try_plan(mode: BackendMode, ram: u64, report: &DeviceReport, gpu_layers: Option<u32>) -> Result<Plan, Refusal> {
@@ -301,7 +359,7 @@ mod tests {
             layout: LAYOUT,
             context_tokens: 2048,
             gpu_layers,
-            whole_model_supported: true,
+            pinned_runtime: true,
         };
         plan(&request, &memory(ram), report)
     }
@@ -336,7 +394,7 @@ mod tests {
         assert!(attempt.vram_mib > 2891 && attempt.vram_mib < 8192 - 768);
         // The number in the old message was the need of the CPU.
         let error = refusal(BackendMode::Cpu, 1708, &gpu);
-        assert!(error.contains("system RAM for the CPU: about 4555 MB") && error.contains("1708 MB are"), "{error}");
+        assert!(error.contains("system RAM for the CPU: about 4107 MB") && error.contains("1708 MB are"), "{error}");
     }
 
     #[test]
@@ -375,6 +433,58 @@ mod tests {
         assert_eq!(order(BackendMode::Auto, 9000, &devices), "CUDA0 Vulkan1 CUDA0/CPU CPU");
         assert_eq!(order(BackendMode::Auto, 9000, &devices[..2]), "Vulkan1 Vulkan1/CPU Vulkan0/CPU CPU");
         assert_eq!(order(BackendMode::Gpu, 1708, &devices), "CUDA0 Vulkan1");
+    }
+
+    /// Measured with the pinned release: 3068 MiB with the faster arrangement of the weights
+    /// and 2731 MiB without it, for a file of 2386 MiB with 308 MiB of embeddings.
+    #[test]
+    fn the_estimate_for_the_cpu_covers_the_measured_need() {
+        let resources = ResourceConfig::default();
+        let layout = Layout { embedding_mib: 308, ..LAYOUT };
+        let request = |context_tokens, pinned_runtime| Request {
+            mode: BackendMode::Cpu,
+            resources: &resources,
+            model_mib: 2386,
+            layout,
+            context_tokens,
+            gpu_layers: None,
+            pinned_runtime,
+        };
+        for (compact, measured) in [(false, 3068), (true, 2731)] {
+            let estimate = cpu_ram(&request(2048, true), compact);
+            assert!(estimate >= measured && estimate < measured + 200, "{estimate} {measured}");
+        }
+        assert_eq!(cpu_ram(&request(4096, true), true) - cpu_ram(&request(2048, true), true), 64);
+        // The larger arrangement is used only if there is room for it.
+        let floor = resources.ram_floor_mib;
+        let choice =
+            |ram, pinned| plan(&request(2048, pinned), &memory(ram), &found(&[])).map(|plan| plan.attempts[0].compact);
+        let (fast, compact) =
+            (cpu_ram(&request(2048, true), false) + floor, cpu_ram(&request(2048, true), true) + floor);
+        assert_eq!(choice(fast, true), Ok(false));
+        assert_eq!(choice(fast - 1, true), Ok(true));
+        assert_eq!(choice(compact, true), Ok(true));
+        assert!(choice(compact - 1, true).is_err());
+        assert!(choice(fast - 1, false).is_err(), "other releases may not know the option");
+    }
+
+    #[test]
+    fn gpus_are_recognized_by_name() {
+        for (system, runtime) in [
+            (RTX, RTX),
+            ("AMD Radeon RX 7600", "AMD Radeon RX 7600 (RADV NAVI33)"),
+            ("Intel(R) Arc(TM) A770 Graphics", "Intel(R) Arc(tm) A770 Graphics (DG2)"),
+        ] {
+            assert!(same_gpu(system, runtime), "{system}");
+        }
+        for (system, runtime) in [
+            ("NVIDIA GeForce RTX 4060", "NVIDIA GeForce RTX 4060 Ti"),
+            ("NVIDIA GeForce RTX 4060", "NVIDIA GeForce RTX 4060 Laptop GPU"),
+            ("Intel(R) UHD Graphics 770", RTX),
+            ("", ""),
+        ] {
+            assert!(!same_gpu(system, runtime), "{system} {runtime}");
+        }
     }
 
     #[test]

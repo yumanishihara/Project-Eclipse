@@ -295,6 +295,11 @@ impl Engine {
             inner.revision += 1;
             self.manager.cancel_prefix("");
         }
+        // What the AI found out during a session has no use afterwards.
+        if inner.state.session.is_none() {
+            inner.cache.forget();
+            inner.blocked.clear();
+        }
         self.publish(inner);
     }
 
@@ -416,10 +421,17 @@ impl Engine {
         let content = clean_content(content, settings.excerpt_chars as usize);
         let timeout = Duration::from_secs(settings.assessment_timeout_seconds.into());
         let serialized = serde_json::to_string(&content).unwrap_or_default();
-        let key = keyed_digest(
-            &inner.state.install_key,
-            &[&page.page_key, &serialized, &context.tasks_key, &model.fingerprint, PROMPT_VERSION, POLICY_VERSION],
-        );
+        let session = context.session_id.as_deref().unwrap_or_default();
+        let parts = [
+            &page.page_key,
+            &serialized,
+            session,
+            &context.tasks_key,
+            &model.fingerprint,
+            PROMPT_VERSION,
+            POLICY_VERSION,
+        ];
+        let key = keyed_digest(&inner.state.install_key, &parts);
         let input = ClassificationInput {
             tasks: context.tasks.clone(),
             url: address.url,
@@ -622,6 +634,7 @@ impl Engine {
             settings: state.settings.clone(),
             ai: self.manager.status(),
             memory: self.manager.memory(),
+            runtime_memory: self.manager.runtime_memory(),
             cached_decisions: inner.cache.len(),
             browser_connections: inner.connections,
             extension_id: crate::registration::EXTENSION_ID,

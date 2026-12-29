@@ -20,7 +20,7 @@ export interface Settings {
   };
   resources: {
     ramFloorMib: number; vramFloorMib: number; vramMarginMib: number; sustainedSeconds: number;
-    cooldownSeconds: number; idleUnloadSeconds: number;
+    cooldownSeconds: number; releaseDelaySeconds: number;
   };
   extraExtensionIds: string[];
 }
@@ -30,8 +30,9 @@ export type AiPhase = "off" | "noModel" | "noRuntime" | "idle" | "loading" | "re
 export interface Snapshot {
   version: string; now: number; onboarded: boolean; notice: string | null; tasks: Task[]; session: Session | null;
   schedules: Schedule[]; nextSchedule: number | null; overrides: Override[]; blocked: BlockedPage[]; settings: Settings;
-  ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null };
+  ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
   memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null };
+  runtimeMemory: { currentMib: number; peakMib: number } | null;
   cachedDecisions: number; browserConnections: number; extensionId: string; runtimeRelease: string;
 }
 

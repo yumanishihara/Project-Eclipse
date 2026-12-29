@@ -7,11 +7,12 @@
 //! environment, not the command line.
 
 use super::prompt;
+use super::resources::ProcessMemory;
 use super::{
     gguf, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
     RuntimeFactory,
 };
-use crate::model::{ModelConfig, ResourceConfig};
+use crate::model::{BackendMode, ModelConfig, ResourceConfig};
 use crate::platform;
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -39,11 +40,66 @@ pub fn runtime_file_name() -> &'static str {
 }
 
 pub struct LlamaFactory {
-    /// Where the installer puts the runtime.
-    pub bundled: Option<PathBuf>,
+    bundled: Option<PathBuf>,
+    models: gguf::Inspector,
+    ending: Arc<Ending>,
+}
+
+/// Processes that were told to end. A new one starts only after they are gone, because two
+/// copies of the model could need more memory than there is.
+#[derive(Default)]
+struct Ending(Mutex<Vec<(Child, Option<platform::ChildGuard>)>>);
+
+impl Ending {
+    async fn finish(&self) -> Result<(), String> {
+        loop {
+            let Some((mut child, guard)) = self.0.lock().unwrap().pop() else { return Ok(()) };
+            if tokio::time::timeout(END_LIMIT, child.wait()).await.is_err() {
+                self.0.lock().unwrap().push((child, guard));
+                return Err("An earlier llama.cpp process did not end.".into());
+            }
+        }
+    }
+}
+
+const END_LIMIT: Duration = Duration::from_secs(10);
+
+/// A llama.cpp process. It ends when this value is dropped, for example because loading was
+/// cancelled, and when Eclipse itself ends.
+struct Process {
+    child: Option<Child>,
+    guard: Option<platform::ChildGuard>,
+    ending: Arc<Ending>,
+}
+
+impl Process {
+    fn child(&mut self) -> &mut Child {
+        self.child.as_mut().expect("present until it is dropped")
+    }
+
+    async fn end(&mut self) {
+        let _ = self.child().start_kill();
+        let _ = tokio::time::timeout(END_LIMIT, self.child().wait()).await;
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            if !matches!(child.try_wait(), Ok(Some(_))) {
+                let _ = child.start_kill();
+                self.ending.0.lock().unwrap().push((child, self.guard.take()));
+            }
+        }
+    }
 }
 
 impl LlamaFactory {
+    /// `bundled` is where the installer puts the runtime.
+    pub fn new(bundled: Option<PathBuf>) -> Self {
+        Self { bundled, models: Default::default(), ending: Default::default() }
+    }
+
     fn runtime(&self, config: &ModelConfig) -> Result<PathBuf, String> {
         let path = match &config.runtime_path {
             Some(path) => PathBuf::from(path),
@@ -87,13 +143,12 @@ fn command(runtime: &Path) -> Command {
 impl RuntimeFactory for LlamaFactory {
     fn check(&self, config: &ModelConfig) -> Result<ModelInfo, ConfigProblem> {
         let model = config.model_path.as_ref().ok_or(ConfigProblem::NoModel)?;
-        let info = gguf::inspect(Path::new(model)).map_err(ConfigProblem::BadModel)?;
+        let info = self.models.inspect(Path::new(model)).map_err(ConfigProblem::BadModel)?;
         self.runtime(config).map_err(ConfigProblem::NoRuntime)?;
         Ok(info)
     }
 
-    fn can_place_whole_model(&self, config: &ModelConfig) -> bool {
-        // Other versions may not know the options, or lack the GPU code for the embeddings.
+    fn is_pinned(&self, config: &ModelConfig) -> bool {
         config.runtime_path.is_none()
     }
 
@@ -131,12 +186,18 @@ impl RuntimeFactory for LlamaFactory {
         let begin = std::time::Instant::now();
         let runtime = self.runtime(config)?;
         let model = config.model_path.as_ref().ok_or("No model is selected.")?;
+        self.ending.finish().await?;
         let port = free_port().map_err(|_| "No local port is available.")?;
         let key = crate::util::random_hex(32);
         let mut command = command(&runtime);
         command.env("LLAMA_API_KEY", &key).args(arguments(config, resources, attempt, model, port));
         let mut child = command.spawn().map_err(|error| format!("llama.cpp could not be started: {error}."))?;
+        // Fails only if the system refuses it. The model is still usable then, but the log
+        // must explain a process that remains after a crash.
         let guard = platform::bind_child_lifetime(&child);
+        let unguarded =
+            guard.as_ref().err().map(|error| format!("; not bound to Eclipse: {error}")).unwrap_or_default();
+        let id = child.id();
 
         let log = Arc::new(Mutex::new(StartLog::default()));
         if let Some(stderr) = child.stderr.take() {
@@ -145,6 +206,7 @@ impl RuntimeFactory for LlamaFactory {
         if let Some(stdout) = child.stdout.take() {
             watch_output(stdout, log.clone());
         }
+        let mut process = Process { child: Some(child), guard: guard.ok(), ending: self.ending.clone() };
         let client = reqwest::Client::builder()
             // System proxy settings must never see page content.
             .no_proxy()
@@ -154,7 +216,7 @@ impl RuntimeFactory for LlamaFactory {
         let base = format!("http://127.0.0.1:{port}");
         let deadline = tokio::time::Instant::now() + Duration::from_secs(config.load_timeout_seconds.into());
         loop {
-            if let Ok(Some(status)) = child.try_wait() {
+            if let Ok(Some(status)) = process.child().try_wait() {
                 let detail = log.lock().unwrap().error.clone();
                 return Err(detail.unwrap_or_else(|| format!("llama.cpp stopped while loading ({status}).")));
             }
@@ -164,23 +226,29 @@ impl RuntimeFactory for LlamaFactory {
                 break;
             }
             if tokio::time::Instant::now() > deadline {
-                let _ = child.kill().await;
+                process.end().await;
                 return Err("Loading the model took too long.".into());
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let (layers, buffers) = {
+        let (layers, buffers, on_device) = {
             let log = log.lock().unwrap();
-            (log.layers, log.buffers())
+            let on_device = device.is_some_and(|device| log.uses(&device.id));
+            (log.layers, log.buffers(), on_device)
         };
         if device.is_some() && matches!(layers, Some((0, _))) {
-            let _ = child.kill().await;
+            process.end().await;
             return Err("Not enough GPU memory: llama.cpp put no part of the model on the GPU.".into());
+        }
+        // Another version may report this differently. "GPU only" needs evidence.
+        if device.is_some() && layers.is_none() && !on_device && config.backend == BackendMode::Gpu {
+            process.end().await;
+            return Err("llama.cpp did not confirm that the model is on the GPU.".into());
         }
         let loaded = begin.elapsed();
         let mut server = LlamaServer {
-            child: tokio::sync::Mutex::new(child),
-            _guard: guard,
+            process: tokio::sync::Mutex::new(process),
+            id,
             client,
             base,
             key,
@@ -201,7 +269,7 @@ impl RuntimeFactory for LlamaFactory {
             Ok(Ok(_)) => {
                 server.details = format!(
                     "layers on the GPU: {}; memory: {buffers}; context {} tokens; batch: llama.cpp default; \
-                     loaded in {:.1} s; first answer in {:.1} s",
+                     loaded in {:.1} s; first answer in {:.1} s{unguarded}",
                     layers.map_or("unknown".into(), |(used, total)| format!("{used} of {total}")),
                     config.context_tokens,
                     loaded.as_secs_f32(),
@@ -267,6 +335,9 @@ fn arguments(
         // Copies of the model state in RAM, 50 MiB each with Qwen3.5-4B. Two are enough to reuse
         // the instructions, which are the same for every page.
         option("--ctx-checkpoints", "2".into());
+        if attempt.compact {
+            arguments.push("--no-repack".into());
+        }
     }
     arguments
 }
@@ -376,6 +447,11 @@ impl StartLog {
 }
 
 impl StartLog {
+    /// Whether a part of the model itself is in the memory of this device.
+    fn uses(&self, device: &str) -> bool {
+        self.buffers.iter().any(|(name, size)| *name == format!("{device} model") && *size >= 1.0)
+    }
+
     fn buffers(&self) -> String {
         let list: Vec<String> = self
             .buffers
@@ -420,9 +496,8 @@ fn parse_devices(output: &str) -> Vec<Device> {
 }
 
 struct LlamaServer {
-    child: tokio::sync::Mutex<Child>,
-    /// Ends the process if Eclipse itself ends unexpectedly.
-    _guard: platform::ChildGuard,
+    process: tokio::sync::Mutex<Process>,
+    id: Option<u32>,
     client: reqwest::Client,
     base: String,
     key: String,
@@ -479,7 +554,7 @@ impl Classifier for LlamaServer {
     }
 
     async fn is_alive(&self) -> bool {
-        matches!(self.child.lock().await.try_wait(), Ok(None))
+        matches!(self.process.lock().await.child().try_wait(), Ok(None))
     }
 
     fn backend(&self) -> String {
@@ -490,8 +565,12 @@ impl Classifier for LlamaServer {
         self.details.clone()
     }
 
+    fn memory(&self) -> Option<ProcessMemory> {
+        self.id.and_then(platform::process_memory)
+    }
+
     async fn shutdown(&self) {
-        let _ = self.child.lock().await.kill().await;
+        self.process.lock().await.end().await;
     }
 }
 
@@ -570,7 +649,7 @@ mod tests {
         let resources = ResourceConfig::default();
         let device = parse_devices("  CUDA0: NVIDIA GeForce RTX 5050 (8151 MiB, 7000 MiB free)").remove(0);
         let line = |config: &ModelConfig, device: Option<&Device>, whole| {
-            let attempt = Attempt { device: device.cloned(), whole, ram_mib: 0, vram_mib: 0 };
+            let attempt = Attempt { device: device.cloned(), whole, compact: false, ram_mib: 0, vram_mib: 0 };
             arguments(config, &resources, &attempt, "m.gguf", 1234).join(" ")
         };
         let gpu = line(&config, Some(&device), false);

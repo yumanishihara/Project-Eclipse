@@ -80,6 +80,16 @@ impl DecisionCache {
         self.entries.is_empty()
     }
 
+    /// For the end of a session. The entries are gone at once; the file follows, if necessary
+    /// with a later [`flush`](Self::flush).
+    pub fn forget(&mut self) {
+        if !self.entries.is_empty() {
+            self.entries.clear();
+            self.dirty = true;
+            self.flush();
+        }
+    }
+
     /// Losing recent entries only costs another assessment, so nobody is told about a
     /// failure. The next call tries again.
     pub fn flush(&mut self) {

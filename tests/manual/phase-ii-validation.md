@@ -38,3 +38,57 @@ Not run for the baseline: the Tauri shell (WebKitGTK was missing), anything on r
 Results in the container described above: `npm test` 407 passed; Rust 118 passed (three of them return early without a runtime); `npm run test:browser` 44 passed, 1 skipped (needs a model); `cargo fmt`, `cargo clippy -D warnings` clean; Windows and macOS targets compile.
 
 Limits: Chromium runs headless, so focus changes between real windows and other applications were tested with a simulated browser only. Chrome's rules cannot express "any port" for an entry with a path; the overlay covers such pages after they load.
+
+## Stage 3: Inference and Memory
+
+| Finding | Regression coverage |
+| --- | --- |
+| S3-01 use outside sessions | `manager.rs::nothing_is_classified_without_a_session`; `engine.rs::ai_is_used_during_focus_sessions_only`, `answers_after_the_end_of_a_session_are_dropped` |
+| S3-02 GPU only | `gpu_only_with_zero_layers_is_a_contradiction_and_not_the_cpu`, start-log tests in `llama.rs`, `the_gpu_is_used_if_there_is_one` with a real runtime |
+| S3-03 device identity | `gpus_are_recognized_by_name`, `only_the_memory_of_the_gpu_in_use_counts` (integrated and two dedicated GPUs, simulated) |
+| S3-04 processes | `interrupted_starts_leave_no_process` with a real runtime: seven quick starts and stops, never two copies; watcher test for macOS; `looking_for_gpus_can_be_interrupted` |
+| Repeated inspection | `an_unchanged_file_is_read_once`, `the_model_file_is_not_read_again_and_again` |
+
+### Measured Memory
+
+**Measured**, but not with the recommended model file: Hugging Face is not reachable from the container. A model with the exact layers, sizes and quantization of Qwen3.5-4B Q4_K_M (2386 MiB) and random weights was used, because memory and speed depend on the shape and not on the values. Linux, 4 threads, CPU only, llama.cpp b13735, context 2048. Peak resident memory of `llama-server`; seconds for a further request of about 460 tokens.
+
+| Setting, processor with AMX | Peak MiB | Seconds |
+| --- | --- | --- |
+| Current (`dio`, batch 512) | 3068 | 3.75 |
+| Default of llama.cpp (`mmap`) | 5136 | 3.95 |
+| `--no-repack` | 2731 | 3.6 |
+| No context checkpoints | 2990 | 5.7 |
+| Batch 256 | 3062 | 6.6 |
+| Context 1024, batch 128 | 3016 | 7.9 |
+| Context quantized to 8 bits, batch 128 | 3021 | 7.0 |
+
+With AVX2 only (the usual case on PCs) the peak was 2728 MiB with and 2726 MiB without rearranged weights. Loading took 3 to 5 s. A first request with a new prompt of 458 tokens took 10 s there, a further one of 409 tokens 4 s.
+
+**Reported by llama.cpp**: context 64 MiB (32 MiB for 1024 tokens), recurrent state 50 MiB, computing 63 MiB.
+
+**Estimated, not measured**: every value for GPUs, dedicated memory and unified memory. With the whole model on a GPU the estimate is about 640 MB of RAM and the model size plus working memory on the GPU.
+
+### Context Length
+
+Prompts of the application, counted with the tokenizer of Qwen3.5. The model adds 1 token of output.
+
+| Prompt | Tokens |
+| --- | --- |
+| Instructions alone | 396 |
+| 166 evaluation cases without page text | median 528, at most 561 |
+| Page with 1000 characters of text | 743 |
+| Two tasks, 1000 characters and a dispute | 959 |
+| Ten tasks of 200 characters | 1113 |
+| 15 long headings and a long description | 1118 |
+| Japanese page with 1000 characters | 1668 |
+
+A context of 512 is too small for any page with text, 768 for most longer pages, and 1024 or 1536 for some. Halving the context saves 32 MiB. The default therefore stays at 2048. Whether shorter page samples keep the accuracy needs the real model.
+
+### Production Pipeline
+
+`core/examples/pipeline.rs` runs the evaluation cases with the prompt, options, grammar and decision of the application. It ran here with a real `llama-server` and a tiny model with random weights. This shows that the pipeline works and **says nothing about accuracy**. The accuracy of the recommended model in the production pipeline has not been measured.
+
+### Correction to Stage 2
+
+The browser test for leaving a tab passed in Stage 2 for the wrong reason: it did not wait until the model was busy. A stricter test found two defects, both corrected here. After a navigation the worker no longer knew which tab was in use, so leaving that tab did not stop the check. And a result that arrived while the page was not in view was dropped without a new check on return. The corrected test passed 14 of 14 times.

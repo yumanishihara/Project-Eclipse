@@ -67,6 +67,10 @@ pub trait Classifier: Send + Sync {
     fn details(&self) -> String {
         String::new()
     }
+    /// Measured memory of the runtime.
+    fn memory(&self) -> Option<resources::ProcessMemory> {
+        None
+    }
     async fn shutdown(&self);
 }
 
@@ -85,6 +89,7 @@ pub struct ModelInfo {
     pub architecture: String,
     pub size_mib: u64,
     /// Changes when the file changes; part of the decision cache key.
+    #[serde(skip)]
     pub fingerprint: String,
     #[serde(skip)]
     pub layout: Layout,
@@ -101,6 +106,8 @@ pub struct Layout {
     pub tied: bool,
     /// Layers without the output layer, or 0 if unknown.
     pub layers: u32,
+    /// Memory of the context for each token, or 0 if unknown.
+    pub kv_bytes_per_token: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -134,13 +141,27 @@ pub struct Attempt {
     pub device: Option<Device>,
     /// Everything on the GPU. Otherwise llama.cpp shares the layers between GPU and CPU.
     pub whole: bool,
+    /// On the CPU: without a faster but larger arrangement of the weights.
+    pub compact: bool,
     pub ram_mib: u64,
     pub vram_mib: u64,
 }
 
 impl Attempt {
+    /// The expected need, for the log and the settings.
+    pub fn estimate(&self) -> String {
+        match &self.device {
+            None => format!("about {} MB of RAM", self.ram_mib),
+            Some(device) if device.is_integrated() => {
+                format!("about {} MB of RAM, which this GPU shares with the CPU", self.ram_mib)
+            }
+            Some(_) => format!("about {} MB of RAM and {} MB of GPU memory", self.ram_mib, self.vram_mib),
+        }
+    }
+
     pub fn label(&self) -> String {
         match &self.device {
+            None if self.compact => "CPU, saving memory".into(),
             None => "CPU".into(),
             Some(device) if self.whole => format!("{}, whole model", device.label()),
             Some(device) => format!("{}, shared with the CPU", device.label()),
@@ -152,8 +173,9 @@ impl Attempt {
 pub trait RuntimeFactory: Send + Sync {
     fn check(&self, config: &ModelConfig) -> Result<ModelInfo, ConfigProblem>;
     async fn devices(&self, config: &ModelConfig) -> DeviceReport;
-    /// Whether a model can be placed on the GPU completely, including the embeddings.
-    fn can_place_whole_model(&self, config: &ModelConfig) -> bool;
+    /// Whether the runtime is the release Eclipse was developed with. Only then all options
+    /// are known, for example for a model that is completely on the GPU.
+    fn is_pinned(&self, config: &ModelConfig) -> bool;
     async fn start(
         &self,
         config: &ModelConfig,

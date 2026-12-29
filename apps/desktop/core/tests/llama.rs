@@ -11,7 +11,7 @@
 use eclipse_core::inference::llama::LlamaFactory;
 use eclipse_core::inference::manager::{AiPhase, InferenceManager};
 use eclipse_core::inference::resources::{MemorySample, ResourceMonitor};
-use eclipse_core::inference::{Attempt, ClassificationInput, InferenceError, PageContent, RuntimeFactory};
+use eclipse_core::inference::{Attempt, ClassificationInput, Device, InferenceError, PageContent, RuntimeFactory};
 use eclipse_core::model::{BackendMode, Label, ModelConfig, ResourceConfig};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,7 +20,7 @@ use std::time::Duration;
 struct Plenty;
 
 impl ResourceMonitor for Plenty {
-    fn sample(&self) -> MemorySample {
+    fn sample(&self, _: Option<&Device>) -> MemorySample {
         MemorySample { ram_total_mib: 1 << 20, ram_available_mib: 1 << 20, ..Default::default() }
     }
 }
@@ -47,7 +47,7 @@ fn input(task: &str, title: &str) -> ClassificationInput {
 }
 
 async fn ready(runtime: PathBuf, model: String, backend: BackendMode, possible: bool) -> Arc<InferenceManager> {
-    let manager = InferenceManager::new(Arc::new(LlamaFactory { bundled: Some(runtime) }), Arc::new(Plenty));
+    let manager = InferenceManager::new(Arc::new(LlamaFactory::new(Some(runtime))), Arc::new(Plenty));
     let log = std::env::temp_dir().join(format!("eclipse-test-{}.log", eclipse_core::util::new_id()));
     let manager = Arc::new(manager.with_log(log.clone()));
     manager.set_demand(|demand| {
@@ -102,7 +102,7 @@ async fn a_model_is_loaded_answers_and_is_unloaded() {
 async fn the_gpu_is_used_if_there_is_one() {
     let Some((runtime, model)) = environment() else { return };
     let config = ModelConfig { model_path: Some(model.clone()), ..Default::default() };
-    let report = LlamaFactory { bundled: Some(runtime.clone()) }.devices(&config).await;
+    let report = LlamaFactory::new(Some(runtime.clone())).devices(&config).await;
     println!("{report:?}");
     let expected = std::env::var_os("ECLIPSE_TEST_GPU").is_some();
     assert_eq!(!report.devices.is_empty(), expected);
@@ -111,7 +111,9 @@ async fn the_gpu_is_used_if_there_is_one() {
         let manager = ready(runtime.clone(), model.clone(), mode, possible).await;
         let status = manager.status();
         println!("{mode:?}: {:?}, {:?}", status.backend, status.message);
-        assert_eq!(status.message.is_some(), !possible);
+        // A runtime without GPU support works, and the user learns why the GPU is not used.
+        let note = report.problem.is_some() && mode == BackendMode::Auto;
+        assert_eq!(status.message.is_some(), !possible || note);
         if possible {
             assert_eq!(status.backend.unwrap().starts_with("GPU: "), gpu);
             assert!(manager.classify("t", &input("a", "b"), Duration::from_secs(60)).await.is_ok());
@@ -128,11 +130,67 @@ async fn damaged_models_are_reported() {
     let mut data = std::fs::read(&model).unwrap();
     data.truncate(data.len() / 2);
     std::fs::write(&cut, data).unwrap();
-    let factory = LlamaFactory { bundled: Some(runtime) };
+    let factory = LlamaFactory::new(Some(runtime));
     let config = ModelConfig { model_path: Some(cut.to_string_lossy().into_owned()), ..Default::default() };
     assert!(factory.check(&config).is_ok(), "the header itself is intact");
-    let cpu = Attempt { device: None, whole: false, ram_mib: 0, vram_mib: 0 };
+    let cpu = Attempt { device: None, whole: false, compact: false, ram_mib: 0, vram_mib: 0 };
     let error = factory.start(&config, &ResourceConfig::default(), &cpu).await.err();
     println!("error: {error:?}");
     assert!(error.is_some());
+}
+
+/// Processes of this runtime with this model, only for Linux.
+#[cfg(target_os = "linux")]
+fn processes(model: &str) -> usize {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return 0 };
+    entries
+        .flatten()
+        .filter(|entry| {
+            let command = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+            let state = std::fs::read_to_string(entry.path().join("stat")).unwrap_or_default();
+            String::from_utf8_lossy(&command).contains(model) && !state.contains(") Z ")
+        })
+        .count()
+}
+
+/// Loading is interrupted again and again. At no time may two copies of the model exist.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupted_starts_leave_no_process() {
+    let Some((runtime, model)) = environment() else { return };
+    // A name of its own, because other tests run at the same time.
+    let directory = tempfile::tempdir().unwrap();
+    let copy = directory.path().join("interrupted.gguf");
+    std::fs::copy(&model, &copy).unwrap();
+    let copy = copy.to_string_lossy().into_owned();
+    let manager = Arc::new(InferenceManager::new(Arc::new(LlamaFactory::new(Some(runtime))), Arc::new(Plenty)));
+    let set = |wanted| {
+        manager.set_demand(|demand| {
+            demand.enabled = true;
+            demand.wanted = wanted;
+            demand.model.model_path = Some(copy.clone());
+            demand.model.backend = BackendMode::Cpu;
+        })
+    };
+    let supervisor = tokio::spawn(manager.clone().supervise());
+    let mut most = 0;
+    for pause in [20, 60, 120, 5, 200, 40] {
+        set(true);
+        for _ in 0..pause / 5 {
+            most = most.max(processes(&copy));
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        set(false);
+    }
+    set(true);
+    let mut status = manager.subscribe();
+    let ready = status.wait_for(|status| status.phase == AiPhase::Ready);
+    tokio::time::timeout(Duration::from_secs(60), ready).await.unwrap().unwrap();
+    assert_eq!((most.max(1), processes(&copy)), (1, 1));
+    let memory = manager.runtime_memory().unwrap();
+    println!("{memory:?}");
+    assert!(memory.current_mib > 0 && memory.peak_mib >= memory.current_mib);
+    manager.shutdown().await;
+    assert_eq!(processes(&copy), 0);
+    supervisor.abort();
 }

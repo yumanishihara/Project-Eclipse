@@ -221,7 +221,9 @@ export function createAssessmentController({ connection, enforcement }) {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
     const window = tab && await chrome.windows.get(tab.windowId).catch(() => null);
     const now = window?.focused ? tab.id : null;
-    if (inUse !== null && inUse !== now) chrome.tabs.sendMessage(inUse, { type: "ECLIPSE_INACTIVE" }, { frameId: 0 }).catch(() => {});
+    // Quick changes skip steps, so every tab with a running check is told, not only the last one.
+    const left = new Set([...contexts.values(), inUse].filter((id) => id !== null && id !== now));
+    for (const id of left) chrome.tabs.sendMessage(id, { type: "ECLIPSE_INACTIVE" }, { frameId: 0 }).catch(() => {});
     inUse = now;
     if (now === null) return;
     const message = { type: "ECLIPSE_ACTIVE", active: enforcementActive(), revision: enforcement.policy()?.revision ?? null };
@@ -231,10 +233,10 @@ export function createAssessmentController({ connection, enforcement }) {
   return {
     focusChanged,
     updateFocus,
-    // A closed tab or a new document does not need its answers any more.
+    // A closed tab or a new document does not need its answers any more. After a navigation
+    // the tab is still the one in use.
     leaveTab(tabId) {
       for (const [context, tab] of [...contexts]) if (tab === tabId) cancel(context);
-      if (inUse === tabId) inUse = null;
     },
     handles: (type) => REQUESTS.includes(type) || EXTENSION_PAGES.includes(type),
     handle,

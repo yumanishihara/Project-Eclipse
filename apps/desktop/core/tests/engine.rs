@@ -631,3 +631,44 @@ async fn the_largest_blocklist_fits_into_one_message() {
     let size = serde_json::to_vec(&policy).unwrap().len();
     assert!(size > 300_000 && size + 200 < eclipse_core::framing::MAX_FRAME, "{size}");
 }
+
+/// Every way to reach the model, before, between and after sessions.
+#[tokio::test]
+async fn ai_is_used_during_focus_sessions_only() {
+    let fixture = Fixture::ready().await;
+    let id = fixture.assess(URL, "bad").await.assessment_id.unwrap();
+    assert_eq!(fixture.engine.snapshot().cached_decisions, 1);
+    let requests = fixture.factory.requests();
+    fixture.act(UiAction::StopSession {});
+    // Neither the model nor an earlier answer is used.
+    let decision = fixture.assess(URL, "bad").await;
+    assert_eq!((decision.action, decision.source), (Action::Allow, Source::Inactive));
+    assert!(fixture.engine.dispute("d", &id, "because").await.is_err());
+    let snapshot = fixture.engine.snapshot();
+    assert_eq!((snapshot.cached_decisions, snapshot.blocked.len()), (0, 0));
+    fixture.manager.step().await;
+    assert_eq!(fixture.manager.status().phase, AiPhase::Idle, "the model is released");
+    assert_eq!(fixture.factory.requests(), requests);
+    // An answer from an earlier session is not used in the next one.
+    fixture.act(UiAction::StartSession { minutes: Some(10) });
+    fixture.manager.step().await;
+    assert_eq!(fixture.assess(URL, "bad").await.source, Source::Ai);
+}
+
+#[tokio::test]
+async fn answers_after_the_end_of_a_session_are_dropped() {
+    for end in ["stop", "time"] {
+        let fixture = Fixture::ready().await;
+        fixture.factory.set_delay(std::time::Duration::from_millis(60));
+        let engine = fixture.engine.clone();
+        let running = tokio::spawn(async move { engine.assess("tab", &page(URL), &content("bad")).await });
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        match end {
+            "stop" => fixture.act(UiAction::StopSession {}),
+            _ => fixture.engine.tick_at(now_ms() + 61 * 60_000),
+        }
+        assert_eq!(running.await.unwrap(), Err(EngineError::Superseded), "{end}");
+        let snapshot = fixture.engine.snapshot();
+        assert_eq!((snapshot.cached_decisions, snapshot.blocked.len()), (0, 0), "{end}");
+    }
+}

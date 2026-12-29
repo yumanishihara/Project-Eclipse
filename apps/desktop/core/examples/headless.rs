@@ -39,7 +39,7 @@ async fn main() {
     let runtime = option("--runtime");
     let manager = Arc::new(match &runtime {
         Some(path) => InferenceManager::new(
-            Arc::new(LlamaFactory { bundled: Some(path.clone()) }),
+            Arc::new(LlamaFactory::new(Some(path.clone()))),
             Arc::new(platform::SystemMonitor::default()),
         ),
         None => InferenceManager::new(mock.clone(), Arc::new(MockMonitor::default())),
@@ -85,6 +85,8 @@ async fn main() {
                 _ => mock.script(Script::Raw("invalid".into())),
             }
             Ok(Value::Null)
+        } else if request.get("requests").is_some() {
+            Ok(json!(mock.requests()))
         } else {
             Ok(json!(engine.snapshot()))
         };

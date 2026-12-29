@@ -155,7 +155,10 @@ pub struct ResourceConfig {
     /// How long AI stays suspended before memory is checked again.
     pub cooldown_seconds: u32,
     /// How long the model stays loaded after the last session ended.
-    pub idle_unload_seconds: u32,
+    pub release_delay_seconds: u32,
+    /// The name of the setting above in earlier versions, where the default was 60.
+    #[serde(skip_serializing)]
+    pub idle_unload_seconds: Option<u32>,
 }
 
 impl Default for ResourceConfig {
@@ -170,7 +173,8 @@ impl Default for ResourceConfig {
             gpu_host_ram_mib: 640,
             sustained_seconds: 6,
             cooldown_seconds: 120,
-            idle_unload_seconds: 60,
+            release_delay_seconds: 0,
+            idle_unload_seconds: None,
         }
     }
 }
@@ -248,7 +252,11 @@ impl Settings {
         resources.gpu_host_ram_mib = resources.gpu_host_ram_mib.clamp(256, 65536);
         resources.sustained_seconds = resources.sustained_seconds.clamp(1, 120);
         resources.cooldown_seconds = resources.cooldown_seconds.clamp(10, 3600);
-        resources.idle_unload_seconds = resources.idle_unload_seconds.clamp(0, 3600);
+        // A value the user chose stays. The earlier default is replaced by the new one.
+        if let Some(seconds) = resources.idle_unload_seconds.take().filter(|seconds| *seconds != 60) {
+            resources.release_delay_seconds = seconds;
+        }
+        resources.release_delay_seconds = resources.release_delay_seconds.min(3600);
     }
 }
 

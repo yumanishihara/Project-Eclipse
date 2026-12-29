@@ -38,7 +38,9 @@ pub struct MockFactory {
     shared: Arc<Shared>,
     problem: Mutex<Option<ConfigProblem>>,
     failing: Mutex<Vec<BackendMode>>,
-    gpu: AtomicBool,
+    gpus: Mutex<Vec<Device>>,
+    discovery_time: Mutex<Duration>,
+    checks: AtomicUsize,
     gpu_problem: Mutex<Option<String>>,
     model_mib: AtomicU64,
     load_time: Mutex<Duration>,
@@ -52,7 +54,9 @@ impl Default for MockFactory {
             shared: Default::default(),
             problem: Default::default(),
             failing: Default::default(),
-            gpu: Default::default(),
+            gpus: Default::default(),
+            discovery_time: Default::default(),
+            checks: Default::default(),
             gpu_problem: Default::default(),
             model_mib: AtomicU64::new(1000),
             load_time: Default::default(),
@@ -82,7 +86,18 @@ impl MockFactory {
         *self.problem.lock().unwrap() = problem;
     }
     pub fn add_gpu(&self) {
-        self.gpu.store(true, Ordering::SeqCst);
+        self.add_device("Mock0", "Mock GPU", 8192);
+    }
+    pub fn add_device(&self, id: &str, name: &str, free_mib: u64) {
+        let device = Device { id: id.into(), name: name.into(), total_mib: 8192, free_mib };
+        self.gpus.lock().unwrap().push(device);
+    }
+    pub fn set_discovery_time(&self, time: Duration) {
+        *self.discovery_time.lock().unwrap() = time;
+    }
+    /// How often the model file was looked at.
+    pub fn checks(&self) -> usize {
+        self.checks.load(Ordering::SeqCst)
     }
     pub fn fail_backend(&self, backend: BackendMode) {
         self.failing.lock().unwrap().push(backend);
@@ -115,6 +130,7 @@ impl MockFactory {
 #[async_trait]
 impl RuntimeFactory for MockFactory {
     fn check(&self, config: &ModelConfig) -> Result<ModelInfo, ConfigProblem> {
+        self.checks.fetch_add(1, Ordering::SeqCst);
         if let Some(problem) = self.problem.lock().unwrap().clone() {
             return Err(problem);
         }
@@ -129,12 +145,13 @@ impl RuntimeFactory for MockFactory {
     }
 
     async fn devices(&self, _: &ModelConfig) -> DeviceReport {
-        let device = Device { id: "Mock0".into(), name: "Mock GPU".into(), total_mib: 8192, free_mib: 8192 };
-        let devices = if self.gpu.load(Ordering::SeqCst) { vec![device] } else { Vec::new() };
+        let time = *self.discovery_time.lock().unwrap();
+        tokio::time::sleep(time).await;
+        let devices = self.gpus.lock().unwrap().clone();
         DeviceReport { devices, problem: self.gpu_problem.lock().unwrap().clone() }
     }
 
-    fn can_place_whole_model(&self, _: &ModelConfig) -> bool {
+    fn is_pinned(&self, _: &ModelConfig) -> bool {
         true
     }
 
@@ -154,14 +171,15 @@ impl RuntimeFactory for MockFactory {
         let alive = Arc::new(AtomicBool::new(true));
         *self.current.lock().unwrap() = Some(alive.clone());
         self.shared.running.fetch_add(1, Ordering::SeqCst);
-        Ok(Arc::new(MockClassifier { shared: self.shared.clone(), alive, backend }))
+        let name = attempt.device.as_ref().map_or("CPU".into(), |device| format!("GPU: {}", device.label()));
+        Ok(Arc::new(MockClassifier { shared: self.shared.clone(), alive, name }))
     }
 }
 
 struct MockClassifier {
     shared: Arc<Shared>,
     alive: Arc<AtomicBool>,
-    backend: BackendMode,
+    name: String,
 }
 
 struct Running<'a>(&'a AtomicUsize);
@@ -207,7 +225,7 @@ impl Classifier for MockClassifier {
     }
 
     fn backend(&self) -> String {
-        if self.backend == BackendMode::Cpu { "CPU" } else { "GPU: Mock GPU (Mock)" }.into()
+        self.name.clone()
     }
 
     async fn shutdown(&self) {
@@ -217,25 +235,35 @@ impl Classifier for MockClassifier {
 
 pub struct MockMonitor {
     available: AtomicU64,
+    /// Free memory for each GPU, by its identifier.
+    gpus: Mutex<Vec<(String, u64)>>,
 }
 
 impl Default for MockMonitor {
     fn default() -> Self {
-        Self { available: AtomicU64::new(12000) }
+        Self { available: AtomicU64::new(12000), gpus: Default::default() }
     }
 }
 
 impl MockMonitor {
+    pub fn set_gpu(&self, id: &str, free_mib: u64) {
+        let mut gpus = self.gpus.lock().unwrap();
+        gpus.retain(|(known, _)| known != id);
+        gpus.push((id.into(), free_mib));
+    }
     pub fn set_available(&self, mib: u64) {
         self.available.store(mib, Ordering::SeqCst);
     }
 }
 
 impl ResourceMonitor for MockMonitor {
-    fn sample(&self) -> MemorySample {
+    fn sample(&self, gpu: Option<&Device>) -> MemorySample {
+        let gpus = self.gpus.lock().unwrap();
+        let free = gpu.and_then(|gpu| gpus.iter().find(|(id, _)| *id == gpu.id)).map(|(_, free)| *free);
         MemorySample {
             ram_total_mib: 16000,
             ram_available_mib: self.available.load(Ordering::SeqCst),
+            vram_free_mib: free,
             ..Default::default()
         }
     }

@@ -112,6 +112,12 @@
     const id = ++run;
     const url = location.href;
     const current = () => id === run && location.href === url && inView();
+    // If the tab was left meanwhile, the page still needs a decision when it is used again.
+    const ended = () => {
+      if (current()) return false;
+      if (id === run) stale = true;
+      return true;
+    };
     if (!inView()) { stale = true; return; } // Assessed when the tab is used.
     stale = false;
     const routeChanged = lastURL !== null && lastURL !== url;
@@ -126,7 +132,7 @@
     }
 
     const first = await send({ type: "ECLIPSE_PREFLIGHT", sourceUrl: url }, 6000);
-    if (!current()) return;
+    if (ended()) return;
     if (first?.code === "inactive") { stale = true; return; }
     if (previous && first?.ok !== true) return; // The earlier decision stays until there is a new one.
     revision = first?.revision ?? first?.decision?.revision ?? null;
@@ -143,7 +149,7 @@
     // An existing block stays until the new decision, so that content does not flash.
     if (!previous && overlay.kind() !== "blocked") overlay.assessing(first.display);
     if (!previous) await contentReady(current, routeChanged);
-    if (!current()) return;
+    if (ended()) return;
     if (hasPasswordField(document)) {
       sample = { title: "", description: null, headings: [], excerpt: "" };
       state = { state: "private", blocked: false, message: "" };
@@ -160,7 +166,7 @@
     waiting = true;
     const result = await send({ type: "ECLIPSE_ASSESS", sourceUrl: url, content }, first.timeoutMs + 3000);
     if (id === run) waiting = false;
-    if (!current()) return;
+    if (ended()) return;
     if (result === null) void send({ type: "ECLIPSE_CANCEL" }, 1000);
     if (result?.ok === true) {
       sample = content;

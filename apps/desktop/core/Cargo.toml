@@ -34,6 +34,7 @@ windows = { version = "0.61", features = [
   "Win32_Security_Authorization",
   "Win32_System_JobObjects",
   "Win32_System_Performance",
+  "Win32_System_ProcessStatus",
   "Win32_System_Threading",
 ] }
 winreg = "0.55"
@@ -48,6 +49,9 @@ tokio = { workspace = true, features = ["test-util", "io-std"] }
 [[example]]
 name = "headless"
 required-features = ["mock-provider"]
+
+[[example]]
+name = "pipeline"
 
 [[test]]
 name = "engine"

@@ -149,16 +149,16 @@ test("a page that changes all the time does not occupy the model", async () => {
 });
 
 test("leaving a tab stops its assessment, and returning starts it again", async () => {
+  const reached = await backend.send({ requests: true });
   await backend.send({ ai: "hang" });
   const first = await browser.context.newPage();
   await first.goto(url("leaving.com", "bad and slow"));
-  await until(async () => (await overlay(first))?.kind === "note", "assessing");
-  await pause(700);
+  await until(async () => await backend.send({ requests: true }) > reached, "the model is busy");
+  const before = await count();
   const second = await browser.context.newPage();
   await second.goto(url("leaving.com", "good second"));
   // Without a cancellation the only model would still be occupied.
-  const before = await count();
-  await until(async () => await count() > before || (await overlay(second)) === null, "the second tab is assessed", 5000);
+  await until(async () => await count() > before, "the second tab is assessed", 5000);
   assert.equal((await backend.snapshot()).blocked.some(({ title }) => title === "bad and slow"), false);
   await first.bringToFront();
   await blocked(first, "assessed on return");

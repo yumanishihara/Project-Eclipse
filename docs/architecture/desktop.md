@@ -86,9 +86,11 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 
 `runtime.json` pins the llama.cpp release/commit/checksum and Windows x64 Vulkan archive. `scripts/build-cuda.ps1` builds the additional CUDA backend; the bundle collector adds it when available, otherwise warns that CUDA is absent. The CPU backend remains available. Inclusion of a backend does not establish compatibility or measured inference on a GPU family. Models are user-selected files, not bundled or automatically downloaded. The current recommendation remains Qwen3.5-4B Q4_K_M; there is no default selected model path.
 
-Before loading, the manager discovers llama.cpp devices and estimates RAM and dedicated VRAM for whole-GPU, split GPU/CPU and CPU-only placement. Dedicated GPUs precede integrated GPUs and CUDA precedes Vulkan. Integrated/shared memory counts as ordinary system RAM, not an extra independent budget. The estimator uses model layout, configured margins and working-buffer estimates; it is not a guaranteed peak-memory cap or universal hardware minimum.
+Before loading, the manager asks llama.cpp for its devices and estimates RAM and dedicated GPU memory for whole-GPU, split and CPU-only placement. Dedicated GPUs precede integrated GPUs and CUDA precedes Vulkan. Integrated GPUs and unified memory count as ordinary system RAM, not as an additional budget. The estimate uses the layout in the model header, the context length and measured working memory of the pinned release; it is not a guaranteed limit. On the CPU, Eclipse uses the faster arrangement of the weights if there is room for it and the compact one (`--no-repack`) otherwise.
 
-**Automatic** can fall back to CPU-only. **GPU only** is intended to require GPU participation, allowing a split but not CPU-only execution. Source currently violates this when advanced GPU layers is zero (S3-02). Status reports selected backend and fallback reasons; requested GPU execution is not itself confirmation of offloading. Repeated GPU failures trigger CPU fallback in Automatic or an error in GPU mode.
+llama.cpp identifies devices by its own index and a name, without a hardware address. Eclipse therefore finds the performance counters of a GPU by name. If two GPUs have the same name, the one with less free memory counts. If no counter fits, the free memory is unknown and is not guessed. Only the GPU in use is watched for memory pressure.
+
+**Automatic** falls back to the CPU and says why. **GPU only** never runs on the CPU alone: llama.cpp must report layers or model memory on the GPU, otherwise the start fails. Zero GPU layers with this setting is refused as a contradiction. Repeated GPU failures lead to the CPU in Automatic and to an error with GPU only.
 
 Memory options of the included llama.cpp:
 
@@ -96,17 +98,20 @@ Memory options of the included llama.cpp:
 | --- | --- |
 | `--gpu-layers all`, `--override-tensor` for `token_embd` | Used if the whole model fits. llama.cpp otherwise keeps the embeddings in RAM |
 | `--fit on` | Used if it does not fit: llama.cpp chooses the number of layers |
-| `--load-mode none` on a GPU, `dio` on the CPU | Avoid memory-mapped duplicate residency where supported; actual working memory depends on backend/model and needs measurement |
-| `--ctx-checkpoints 2` | Limits retained state checkpoints while enabling prompt reuse; memory impact is model/runtime-specific |
+| `--load-mode none` on a GPU, `dio` on the CPU | No memory-mapped second copy. Measured on the CPU: 3068 instead of 5136 MiB |
+| `--no-repack` | Only if RAM is short. Saves about 340 MiB on processors with AMX and nothing on others |
+| `--ctx-checkpoints 2` | Limits retained state checkpoints while enabling prompt reuse. None would save 78 MiB and slow down each request by half |
 | `--cache-ram 0`, `--parallel 1` | One request at a time, no prompt cache in RAM |
 
-KV offloading follows runtime/backend placement. Eclipse does not request memory locking and leaves batch size at runtime defaults. Flags and resource estimates are implementation choices to validate, not verified numerical requirements. Historical Ollama measurements under `evaluations/` are not measurements of this production runtime.
+Smaller batches and a quantized context were measured and not adopted: they save at most 50 MiB and take twice as long. The measurements are in `tests/manual/phase-ii-validation.md`. Historical Ollama measurements under `evaluations/` are not measurements of this production runtime.
 
-`ai.log` in the data folder records the setting, the GPUs found, free and estimated memory, the layers and buffers on each device and every failure. It is limited to about 128 KB and contains nothing about pages, tasks or folders.
+The window shows the expected memory (estimate), what llama.cpp reports, and the memory of the process as measured by the system, each named as such. `ai.log` in the data folder also records the GPUs found, free memory, failures and measurements. It is limited to about 128 KB and contains nothing about pages, tasks or folders.
 
-While loading, RAM starvation can stop the attempt; loaded runtimes are supervised for sustained memory pressure and can pause/retry with backoff. Whole-GPU residency uses a reduced host-RAM threshold. Demand follows AI/consent plus session/task eligibility; the current configurable idle unload defaults to 60 seconds after demand ends, not immediate unload. Residency outside a session does not authorize classification. Stage 3 will measure loading, idle unloading and possible preloading rather than prescribing a new delay or memory budget.
+The model is loaded when a session needs it and released when the session ends, unless the user sets a delay. During the session it stays loaded. While loading, RAM starvation stops the attempt; a loaded runtime is supervised for sustained memory pressure and can pause and retry with backoff. Without a session the engine makes no AI decision, whether or not the model is still in memory: requests are refused, running ones are canceled, and saved labels are deleted.
 
-GGUF use depends on application header validation and the selected llama.cpp runtime. No universal model compatibility, accuracy, latency or hardware claim is made. Repeated idle GGUF inspection, uncancellable device discovery, device/sample identity mismatches and best-effort child-lifetime attachment are S3-03/S3-04. See ECL-057 to ECL-060 for intended runtime obligations.
+The model file is read again only if its path, size or time changed. Looking for devices, loading and requests have time limits and stop when they are no longer needed. A new runtime starts only after the previous process has ended. If Eclipse crashes, the runtime ends too: by a job object on Windows, a parent-death signal on Linux and a watching process on macOS.
+
+GGUF use depends on application header validation and the selected llama.cpp runtime. No universal model compatibility, accuracy, latency or hardware claim is made. See ECL-057 to ECL-060 for intended runtime obligations.
 
 ## Loss of the Connection
 

@@ -175,6 +175,30 @@ test("the tab in use and the one before learn about a switch", async (t) => {
   assert.deepEqual(log(), []);
 });
 
+test("leaving a tab is noticed after a navigation and when changes follow each other quickly", async (t) => {
+  let state = setup(t);
+  const left = () => state.messages.splice(0).filter(({ message }) => message.type === "ECLIPSE_INACTIVE").map(({ tab }) => tab);
+  await state.controller.updateFocus();
+  state.controller.leaveTab(7); // A new document in the same tab.
+  state.tab = { id: 8, windowId: 1, active: true };
+  await state.controller.updateFocus();
+  assert.deepEqual(left(), [7]);
+
+  // The tab was never announced as the one in use, but its page is being checked.
+  state = setup(t);
+  let finish;
+  state.answer = (type) => type === "assess" ? new Promise((resolve) => { finish = resolve; }) : null;
+  const running = state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender());
+  while (!finish) await new Promise((resolve) => setTimeout(resolve, 1));
+  state.tab = { id: 8, windowId: 1, active: true };
+  await state.controller.updateFocus();
+  assert.deepEqual(left(), [7]);
+  finish({ action: "allow", revision: 5 });
+  await running;
+  await state.controller.updateFocus();
+  assert.deepEqual(left(), []);
+});
+
 test("the reason for not checking pages is announced once", async (t) => {
   const state = setup(t);
   state.answer = () => ({ outcome: "decided", decision: { action: "allow", source: "fallback", message: "AI is off.", revision: 5 } });

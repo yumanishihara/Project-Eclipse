@@ -1,7 +1,7 @@
 //! The contract between the user interface and the engine.
 
 use crate::inference::manager::AiStatus;
-use crate::inference::resources::MemorySample;
+use crate::inference::resources::{MemorySample, ProcessMemory};
 use crate::model::{Label, Override, Schedule, Session, Settings, Task};
 use crate::util::Millis;
 use serde::{Deserialize, Serialize};
@@ -105,6 +105,8 @@ pub struct Snapshot {
     pub settings: Settings,
     pub ai: AiStatus,
     pub memory: MemorySample,
+    /// Measured RAM of the AI runtime while it is loaded.
+    pub runtime_memory: Option<ProcessMemory>,
     pub cached_decisions: usize,
     pub browser_connections: usize,
     pub extension_id: &'static str,
