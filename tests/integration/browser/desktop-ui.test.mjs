@@ -69,12 +69,18 @@ async function open(path, size) {
   });
   await page.addInitScript(() => {
     const callbacks = new Map();
-    globalThis.stateChanged = () => { for (const callback of callbacks.values()) callback({ event: "state-changed", payload: null }); };
+    let running = 0;
+    // Also waits until the answers were drawn.
+    globalThis.stateChanged = async () => {
+      for (const callback of callbacks.values()) callback({ event: "state-changed", payload: null });
+      do await new Promise((resolve) => setTimeout(resolve, 5)); while (running);
+    };
     globalThis.__TAURI_INTERNALS__ = {
       transformCallback(callback) { callbacks.set(callbacks.size + 1, callback); return callbacks.size; },
       async invoke(command, values) {
         if (command.startsWith("plugin:event")) return 1;
-        const result = await globalThis.eclipseInvoke(command, values ?? {});
+        running += 1;
+        const result = await globalThis.eclipseInvoke(command, values ?? {}).finally(() => { running -= 1; });
         if (result.error) throw result.error;
         return result.value;
       }

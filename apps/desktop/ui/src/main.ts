@@ -221,8 +221,16 @@ function render() {
   renderFooter();
 }
 
+let asked = 0;
+let answered = 0;
+
 async function refresh() {
-  state = await backend.snapshot();
+  const own = ++asked;
+  const snapshot = await backend.snapshot();
+  // Answers can arrive in another order. An older one never replaces a newer one.
+  if (own < answered) return;
+  answered = own;
+  state = snapshot;
   render();
 }
 

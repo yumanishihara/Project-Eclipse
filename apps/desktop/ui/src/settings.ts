@@ -419,8 +419,16 @@ function render(force = false) {
   if (moved) main.scrollTop = 0;
 }
 
+let asked = 0;
+let answered = 0;
+
 async function refresh(force = false) {
-  state = await backend.snapshot();
+  const own = ++asked;
+  const snapshot = await backend.snapshot();
+  // Answers can arrive in another order. An older one never replaces a newer one.
+  if (own < answered) return;
+  answered = own;
+  state = snapshot;
   render(force);
 }
 
