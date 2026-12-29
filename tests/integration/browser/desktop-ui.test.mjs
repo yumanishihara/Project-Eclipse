@@ -222,7 +222,7 @@ test("settings are saved and wrong numbers are refused", async () => {
   await settings.getByRole("button", { name: "AI", exact: true }).click();
   await settings.getByLabel("Longest check in seconds").fill("30");
   await settings.getByLabel("Longest check in seconds").press("Enter");
-  await until(async () => (await backend.snapshot()).settings.assessmentTimeoutSeconds === 30, "saved");
+  await until(async () => { const v = (await backend.snapshot()).settings.assessmentTimeoutSeconds; if (v !== 30) throw new Error(JSON.stringify({ v, shown: await settings.getByLabel("Longest check in seconds").inputValue(), toast: await settings.locator(".toast").allTextContents(), focus: await settings.evaluate(() => document.activeElement?.outerHTML) })); return true; }, "saved");
   await settings.getByLabel("Longest check in seconds").fill("9999");
   await settings.getByLabel("Longest check in seconds").press("Tab");
   await settings.locator(".toast.bad").waitFor();
@@ -425,7 +425,7 @@ test("earlier tasks have a summary, are found by it and keep what the user allow
   await backend.action("startSession", { minutes: 30 });
   await started();
   // An application that AI blocks, and an explanation that it accepts.
-  await until(async () => { await backend.send({ window: { program: "bad-tool.exe" } }); return (await backend.snapshot()).blocked[0]; }, "the application was judged", 20000);
+  await until(async () => { await backend.send({ window: { program: "bad-tool.exe" } }); const s = await backend.snapshot(); if (!s.blocked[0]) throw new Error(JSON.stringify({ ai: s.ai, session: s.session, gate: s.gate, tasks: s.tasks, settings: s.settings, supported: s.desktopSupported, restriction: s.restriction })); return s.blocked[0]; }, "the application was judged", 20000);
   const [entry] = (await backend.snapshot()).blocked;
   await backend.send({ dispute: { id: entry.assessmentId, explanation: "because it is a source" } });
   await changed();

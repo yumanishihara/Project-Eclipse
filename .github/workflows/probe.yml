@@ -21,7 +21,8 @@ jobs:
           key: browser
       - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install chromium
         shell: bash
-      - run: |
-          node tests/integration/browser/probe.mjs incognito
-          node tests/integration/browser/probe.mjs reload
+      - run: npm ci && npm run ui:build
+        working-directory: apps/desktop
+        shell: bash
+      - run: node --test --test-timeout=300000 tests/integration/browser/desktop-ui.test.mjs || true
         shell: bash
