@@ -3,6 +3,7 @@
 //! Nothing outside `platform` depends on an operating system. The desktop shell
 //! (Tauri) and the Native Messaging Host are thin layers over this crate.
 
+pub mod activity;
 pub mod cache;
 pub mod engine;
 pub mod framing;
@@ -16,6 +17,7 @@ pub mod rules;
 pub mod schedule;
 pub mod store;
 pub mod ui;
+pub mod usage;
 pub mod util;
 
 pub use engine::Engine;

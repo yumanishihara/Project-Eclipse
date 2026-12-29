@@ -6,7 +6,8 @@
 //
 // - Eclipse closed normally: it first sends a policy without rules. Nothing stays blocked.
 // - Connection lost: strict rules stay until the session's planned end, but at most
-//   LEASE_MS after the last contact. AI decisions are dropped at once.
+//   LEASE_MS after the last contact. Used-up daily limits stay as long, but not longer than
+//   the day. AI decisions and a session that waits for a task are dropped at once.
 // - Chrome refuses or loses an update: it is repeated a few times and then once a minute.
 //   An alarm exists before rules are installed, so that they are also released if the
 //   worker or the browser stops in between.
@@ -15,31 +16,37 @@ import { normalize } from "../blocking/rules.js";
 
 // IDs 1-5 belong to the manual switch in blocking/rules.js.
 export const FIRST_RULE_ID = 10000;
+export const FIRST_LIMIT_ID = 11000;
 export const MAX_RULES = 1000;
 export const LEASE_MS = 30 * 60 * 1000;
 const POLICY_KEY = "desktopPolicy";
 const ALARM = "eclipse-desktop";
 const RETRY_MS = [1000, 5000, 15000];
-const owned = (id) => id >= FIRST_RULE_ID && id < FIRST_RULE_ID + MAX_RULES;
+const owned = (id) => id >= FIRST_RULE_ID && id < FIRST_LIMIT_ID + MAX_RULES;
+const isPattern = (entry) => typeof entry === "string" && /^[a-z0-9._[\]:-]+(?:\/[\x21-\x7e]*)?$/.test(entry) && !/[*|^]/.test(entry);
 
 export function validatePolicy(value) {
   const number = (item) => Number.isSafeInteger(item) && item >= 0;
+  // Not sent by version 0.4 of the desktop application.
+  const { gate = false, limits = [] } = value ?? {};
   if (!value || typeof value !== "object" || !number(value.revision) || typeof value.sessionActive !== "boolean"
     || !(value.sessionEndsAt === null || number(value.sessionEndsAt)) || typeof value.strictAlways !== "boolean"
     || !Array.isArray(value.strict) || value.strict.length > MAX_RULES
-    || !value.strict.every((entry) => typeof entry === "string" && /^[a-z0-9._[\]:-]+(?:\/[\x21-\x7e]*)?$/.test(entry) && !/[*|^]/.test(entry))
+    || !value.strict.every(isPattern) || typeof gate !== "boolean" || !Array.isArray(limits) || limits.length > MAX_RULES
+    || !limits.every((limit) => typeof limit?.id === "string" && limit.id.length <= 64 && isPattern(limit.pattern) && typeof limit.usedUp === "boolean")
     || typeof value.hasTasks !== "boolean" || typeof value.ai?.phase !== "string"
     || !["indicator", "overlay", "none"].includes(value.display)
     || !number(value.excerptChars) || value.excerptChars > 4000 || !number(value.timeoutMs) || value.timeoutMs > 120000) return null;
   return {
     revision: value.revision, sessionActive: value.sessionActive, sessionEndsAt: value.sessionEndsAt,
-    strict: value.strict, strictAlways: value.strictAlways, hasTasks: value.hasTasks,
+    strict: value.strict, strictAlways: value.strictAlways, gate,
+    limits: limits.map(({ id, pattern, usedUp }) => ({ id, pattern, usedUp })), hasTasks: value.hasTasks,
     ai: { phase: value.ai.phase, message: typeof value.ai.message === "string" ? value.ai.message : null },
     display: value.display, excerptChars: value.excerptChars, timeoutMs: value.timeoutMs
   };
 }
 
-export function createStrictRules(patterns) {
+export function createStrictRules(patterns, firstId = FIRST_RULE_ID) {
   return patterns.slice(0, MAX_RULES).map((pattern, index) => {
     const slash = pattern.indexOf("/");
     const domain = slash < 0 ? pattern : pattern.slice(0, slash);
@@ -49,7 +56,7 @@ export function createStrictRules(patterns) {
     if (slash < 0) condition.requestDomains = [domain];
     else Object.assign(condition, { urlFilter: `||${pattern}^`, isUrlFilterCaseSensitive: false });
     return {
-      id: FIRST_RULE_ID + index,
+      id: firstId + index,
       priority: 1,
       action: { type: "redirect", redirect: { extensionPath: "/pages/blocked.html" } },
       condition
@@ -65,6 +72,16 @@ export function leaseEnd(record) {
   return sessionEndsAt === null || strictAlways ? limit : Math.min(sessionEndsAt, limit);
 }
 
+// Limits count for one day of the computer's clock.
+export function limitLeaseEnd(record) {
+  if (!usedUp(record).length) return null;
+  const midnight = new Date(record.contactAt);
+  midnight.setHours(24, 0, 0, 0);
+  return Math.min(midnight.getTime(), record.contactAt + LEASE_MS);
+}
+
+const usedUp = (record) => (record?.policy.limits ?? []).filter((limit) => limit.usedUp).map(({ pattern }) => pattern);
+
 const canonical = (rules) => JSON.stringify(rules.map((rule) => JSON.stringify(normalize({ priority: 1, ...rule }))).sort());
 
 export function createEnforcement({ onChange, reconnect }) {
@@ -72,7 +89,7 @@ export function createEnforcement({ onChange, reconnect }) {
   let connected = false;
   let queue = Promise.resolve();
   let loaded = null;
-  let lastHeld = false;
+  let lastHeld = "false false"; // Strict rules and limits.
   let failed = false; // The installed rules do not match the policy.
   let saved = true; // The stored copy is current.
   let attempt = 0;
@@ -100,12 +117,20 @@ export function createEnforcement({ onChange, reconnect }) {
     return end !== null && now < end ? record.policy.strict : [];
   }
 
+  function limitsNow(now = Date.now()) {
+    if (connected) return usedUp(record);
+    const end = limitLeaseEnd(record);
+    return end !== null && now < end ? usedUp(record) : [];
+  }
+
   const installedRules = async () => (await chrome.declarativeNetRequest.getDynamicRules()).filter((rule) => owned(rule.id));
 
   async function reconcile() {
     await load();
     if (record && !saved) await store();
-    const wanted = createStrictRules(strictNow());
+    const strict = strictNow();
+    const limits = limitsNow();
+    const wanted = [...createStrictRules(strict), ...createStrictRules(limits, FIRST_LIMIT_ID)];
     // Before the first change: whatever happens next, the alarm checks the rules again.
     if (wanted.length) await chrome.alarms.create(ALARM, { delayInMinutes: 1, periodInMinutes: 1 });
     const installed = await installedRules();
@@ -120,7 +145,7 @@ export function createEnforcement({ onChange, reconnect }) {
       if (canonical(await installedRules()) !== canonical(wanted)) throw new Error("The rules were not installed.");
     }
     if (!wanted.length) await chrome.alarms.clear(ALARM);
-    const held = wanted.length > 0;
+    const held = `${strict.length > 0} ${limits.length > 0}`;
     if (held !== lastHeld) {
       lastHeld = held;
       onChange();
@@ -183,6 +208,9 @@ export function createEnforcement({ onChange, reconnect }) {
     connected: () => connected,
     policy: () => record?.policy ?? null,
     strictHeld: () => strictNow().length > 0,
+    limitHeld: () => limitsNow().length > 0,
+    // Without the desktop application: which rule covers this address, if any?
+    heldBy: (matches) => (strictNow().some(matches) ? "strict" : limitsNow().some(matches) ? "limit" : null),
     // False while the browser does not enforce what the policy says.
     healthy: () => !failed,
     sessionActive: () => Boolean(connected && record?.policy.sessionActive)

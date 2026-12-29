@@ -33,8 +33,20 @@ pub struct PageContent {
     pub excerpt: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// What a classifier is asked about. The labels mean the same for all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Subject {
+    #[default]
+    Page,
+    /// `host` is the name and `page.title` the title of the window, if it may be read.
+    Application,
+    /// Is `tasks[0]` a clear and productive task? The page is empty.
+    Task,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClassificationInput {
+    pub subject: Subject,
     pub tasks: Vec<String>,
     pub url: String,
     pub host: String,

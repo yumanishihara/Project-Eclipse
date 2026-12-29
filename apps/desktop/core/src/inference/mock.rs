@@ -6,7 +6,7 @@
 use super::resources::{MemorySample, ResourceMonitor};
 use super::{
     Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
-    PageContent, RuntimeFactory,
+    PageContent, RuntimeFactory, Subject,
 };
 use crate::model::{BackendMode, ModelConfig, ResourceConfig};
 use async_trait::async_trait;
@@ -28,6 +28,8 @@ struct Shared {
     script: Mutex<VecDeque<Script>>,
     delay: Mutex<Duration>,
     requests: AtomicUsize,
+    task_checks: AtomicUsize,
+    task_delay: Mutex<Duration>,
     parallel: AtomicUsize,
     max_parallel: AtomicUsize,
     running: AtomicUsize,
@@ -116,6 +118,12 @@ impl MockFactory {
     pub fn requests(&self) -> usize {
         self.shared.requests.load(Ordering::SeqCst)
     }
+    pub fn task_checks(&self) -> usize {
+        self.shared.task_checks.load(Ordering::SeqCst)
+    }
+    pub fn set_task_delay(&self, delay: Duration) {
+        *self.shared.task_delay.lock().unwrap() = delay;
+    }
     pub fn max_parallel(&self) -> usize {
         self.shared.max_parallel.load(Ordering::SeqCst)
     }
@@ -193,6 +201,21 @@ impl Drop for Running<'_> {
 #[async_trait]
 impl Classifier for MockClassifier {
     async fn classify(&self, input: &ClassificationInput) -> Result<String, InferenceError> {
+        if input.subject == Subject::Task {
+            // Keyword rule: "unclear" and "fun" in the task. Counted apart from pages.
+            self.shared.task_checks.fetch_add(1, Ordering::SeqCst);
+            let delay = *self.shared.task_delay.lock().unwrap();
+            tokio::time::sleep(delay).await;
+            let has = |word| input.tasks[0].to_lowercase().contains(word);
+            let label = if has("unclear") {
+                "NEUTRAL"
+            } else if has("fun") {
+                "UNPRODUCTIVE"
+            } else {
+                "PRODUCTIVE"
+            };
+            return Ok(format!(r#"{{"classification":"{label}"}}"#));
+        }
         self.shared.requests.fetch_add(1, Ordering::SeqCst);
         let parallel = self.shared.parallel.fetch_add(1, Ordering::SeqCst) + 1;
         let _running = Running(&self.shared.parallel);
@@ -271,6 +294,7 @@ impl ResourceMonitor for MockMonitor {
 
 pub fn input(title: &str) -> ClassificationInput {
     ClassificationInput {
+        subject: Subject::Page,
         tasks: vec!["Task".into()],
         url: "https://example.com/".into(),
         host: "example.com".into(),

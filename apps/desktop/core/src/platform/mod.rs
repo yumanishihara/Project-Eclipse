@@ -11,6 +11,8 @@ mod system;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod system;
+#[cfg(windows)]
+mod windows_desktop;
 
 pub use system::{
     bind_child_lifetime, connect, create_private_dir, install_host_manifest, prepare_background_process,
@@ -43,6 +45,14 @@ pub fn data_dir() -> Option<PathBuf> {
 /// The address of the desktop application for one data folder.
 pub fn endpoint(data_dir: &Path) -> String {
     system::endpoint(data_dir)
+}
+
+/// Access to the foreground window, if this system is supported.
+pub fn desktop() -> Option<std::sync::Arc<dyn crate::activity::Desktop>> {
+    #[cfg(windows)]
+    return Some(std::sync::Arc::new(windows_desktop::WindowsDesktop::new()));
+    #[cfg(not(windows))]
+    None
 }
 
 pub struct SystemMonitor {

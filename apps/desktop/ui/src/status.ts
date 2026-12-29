@@ -2,8 +2,8 @@ import type { Snapshot } from "./backend";
 
 export interface Status { tone: "good" | "wait" | "bad" | "off"; text: string }
 
-export function aiStatus({ ai, settings }: Snapshot): Status {
-  if (!settings.pageReadingConsent) return { tone: "off", text: "Page checks are off" };
+export function aiStatus({ ai, settings, desktopSupported }: Snapshot): Status {
+  if (!settings.pageReadingConsent && !(settings.applicationMonitoring && desktopSupported)) return { tone: "off", text: "Page checks are off" };
   const [tone, text]: [Status["tone"], string] = {
     off: ["off", "AI is off"],
     noModel: ["bad", "Choose an AI model"],

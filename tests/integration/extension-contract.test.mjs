@@ -33,7 +33,7 @@ test("manifest declares only authorized permissions, packaged resources and scop
     "popup/popup.js", "popup/extraction-control.js", "popup/popup.css", "popup/panel-open.js",
     "blocking/rules.js", "blocking/state.js", manifest.side_panel.default_path,
     "sidepanel/sidepanel.js", "sidepanel/sidepanel.css", "popup/desktop-status.js",
-    "desktop/connection.js", "desktop/enforcement.js", "desktop/matching.js", "assessment/worker.js",
+    "desktop/activity.js", "desktop/connection.js", "desktop/enforcement.js", "desktop/matching.js", "assessment/worker.js",
     ...manifest.content_scripts.flatMap(({ js }) => js),
     ...manifest.web_accessible_resources[0].resources]) {
     assert.ok((await readFile(new URL(path, root), "utf8")).length > 0);
@@ -90,7 +90,7 @@ test("worker dispatches panel reads once, preserves popup controls, and register
   assert.deepEqual(await send({ type: "GET_EXTRACTION_STATE" }, popup), { ok: true, extractionEnabled: false });
   assert.deepEqual(await send({ type: "GET_ACTIVE_TAB_EXTRACTION", windowId: 42 }, popup), { ok: false, error: "VIEW_UNAVAILABLE" });
   assert.deepEqual(await send({ type: "GET_DESKTOP_STATUS" }, popup), {
-    ok: true, connection: "connecting", strictHeld: false, rulesOk: true, sessionActive: false, sessionEndsAt: null, hasTasks: false, ai: null,
+    ok: true, connection: "connecting", strictHeld: false, limitHeld: false, rulesOk: true, sessionActive: false, sessionEndsAt: null, gate: false, hasTasks: false, ai: null,
     page: { state: "unsupported" }, privateAccess: null
   });
   assert.deepEqual(await send({ type: "GET_DESKTOP_STATUS" }, { id: "eclipse", url: "https://example.com/", tab: { id: 1 }, frameId: 0 }),

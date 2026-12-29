@@ -92,3 +92,21 @@ A context of 512 is too small for any page with text, 768 for most longer pages,
 ### Correction to Stage 2
 
 The browser test for leaving a tab passed in Stage 2 for the wrong reason: it did not wait until the model was busy. A stricter test found two defects, both corrected here. After a navigation the worker no longer knew which tab was in use, so leaving that tab did not stop the check. And a result that arrived while the page was not in view was dropped without a new check on return. The corrected test passed 14 of 14 times.
+
+## Stage 4: Applications, Sessions and Limits
+
+| Area | Regression coverage |
+| --- | --- |
+| Task gate | `engine.rs`: `a_session_needs_a_task_that_makes_sense`, `an_unclear_task_never_starts_a_session_silently`, `a_start_can_be_cancelled_or_confirmed_while_it_waits`, `without_ai_a_session_starts_and_says_so`, `tasks_of_a_running_session_count_only_after_their_check` |
+| Schedules | `a_schedule_without_a_task_waits_and_can_always_be_skipped`, `a_schedule_continues_with_a_task_and_after_a_restart` (also sleep), `a_schedule_does_not_interrupt_a_session_and_takes_over_afterwards` (also overlaps and removal), `setting_the_clock_back_does_not_prolong_a_session` |
+| Limits | `website_limits_work_without_session_task_or_ai`, `limits_count_only_what_a_browser_reports_now`, `application_limits_work_outside_sessions_and_know_only_names`, `limits_are_checked_for_mistakes`, `usage.rs` (day change, sleep), `sessions.test.mjs` with real Chromium |
+| Applications | `applications_are_judged_by_what_the_user_does_in_them`, `desktop_permissions_are_separate_and_start_switched_off`, `essential_and_private_applications_stay_usable_and_unread`, `enforcement_on_the_desktop_does_not_loop`, `a_waiting_schedule_covers_applications_too`, all with a **simulated** desktop |
+| Windows API | `windows_desktop.rs`: names, reads and minimizes a real window of the test process. Runs on Windows only |
+| Task history | `finished_tasks_are_a_history_that_can_be_deleted`, `desktop-ui.test.mjs` |
+| Connection | `desktop-activity.test.mjs`, `desktop-enforcement.test.mjs`, `sessions.test.mjs` (interruption with a used-up limit) |
+
+### Installer Review
+
+Reviewed: registration of the messaging host, components, runtimes, missing models, existing settings. Registration is repeated by the installer, by each start and by **Repair connection**. A missing or unsuitable model or runtime is named in the settings, and the selected model is never replaced. Settings survive an update.
+
+One defect was found by reading and corrected: during an update the installer stopped the messaging host, but the extension starts it again within a second, which can lock the file while it is replaced. The installer now removes the registration first and adds it again afterwards. CI installs over a running copy, but without Chrome, so the race itself was not reproduced.

@@ -3,7 +3,7 @@
 import "../extraction/search-query.js";
 import { matchesPattern } from "../desktop/matching.js";
 
-const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_DISPUTE", "ECLIPSE_CANCEL"];
+const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_DISPUTE", "ECLIPSE_CANCEL", "ECLIPSE_OPEN"];
 const EXTENSION_PAGES = ["GET_DESKTOP_STATUS", "OPEN_DESKTOP"];
 // The same reason for not checking pages is shown again only after this time.
 const ANNOUNCE_MS = 10 * 60 * 1000;
@@ -86,19 +86,24 @@ export function createAssessmentController({ connection, enforcement }) {
       cancel(context);
       return { ok: true };
     }
+    if (message.type === "ECLIPSE_OPEN") {
+      // Offered only while a scheduled session waits for a task.
+      if (!enforcement.connected() || !enforcement.policy().gate) return failure("invalid", "Invalid request.");
+      await connection.request("open_app");
+      return { ok: true };
+    }
     if (typeof sourceUrl !== "string" || sourceUrl.length > 32768) return failure("invalid", "Invalid request.");
     await enforcement.load();
-    // Pages in private windows are never read or reported. The blocklist is known here.
+    // Pages in private windows are never read or reported. The user's own rules are known here.
     if (sender.tab.incognito) {
-      const listed = enforcement.policy()?.strict.some((pattern) => matchesPattern(pattern, sourceUrl));
-      return listed && enforcement.strictHeld()
-        ? { ok: true, outcome: "decided", decision: { action: "block", source: "strict", message: "This website is on your blocklist." } }
-        : allow("private");
+      const source = enforcement.heldBy((pattern) => matchesPattern(pattern, sourceUrl));
+      const text = source === "strict" ? "This website is on your blocklist." : "Your time for this website is used up for today.";
+      return source ? { ok: true, outcome: "decided", decision: { action: "block", source, message: text } } : allow("private");
     }
     connection.connect(); // Does nothing while a connection exists.
     if (!enforcement.connected()) return failure("desktop_unavailable", "Eclipse is not running.");
     const policy = enforcement.policy();
-    if (!policy.sessionActive && !policy.strictAlways) return allow("inactive");
+    if (!enforcementActive()) return allow("inactive");
     const url = sanitizeURL(sourceUrl);
     if (!url || !await isCurrent(sender, sourceUrl)) return failure("superseded", "The page changed.");
     const page = { url, pageKey: await pageKey(sourceUrl) };
@@ -142,9 +147,9 @@ export function createAssessmentController({ connection, enforcement }) {
     const policy = enforcement.policy();
     const connected = enforcement.connected();
     return {
-      ok: true, connection: connection.status(), strictHeld: enforcement.strictHeld(), rulesOk: enforcement.healthy(),
+      ok: true, connection: connection.status(), strictHeld: enforcement.strictHeld(), limitHeld: enforcement.limitHeld(), rulesOk: enforcement.healthy(),
       sessionActive: connected && policy.sessionActive, sessionEndsAt: connected ? policy.sessionEndsAt : null,
-      hasTasks: connected && policy.hasTasks, ai: connected ? policy.ai : null
+      gate: connected && policy.gate, hasTasks: connected && policy.hasTasks, ai: connected ? policy.ai : null
     };
   }
 
@@ -184,15 +189,15 @@ export function createAssessmentController({ connection, enforcement }) {
     const policy = enforcement.policy();
     const now = {
       active: enforcementActive(), revision: policy?.revision ?? null,
-      strictHeld: enforcement.strictHeld(), usable: ["idle", "loading", "ready"].includes(policy?.ai.phase)
+      strictHeld: enforcement.strictHeld(), limitHeld: enforcement.limitHeld(), usable: ["idle", "loading", "ready"].includes(policy?.ai.phase)
     };
     const relevant = now.active !== last.active || now.revision !== last.revision
-      || now.strictHeld !== last.strictHeld || (now.usable && !last.usable);
+      || now.strictHeld !== last.strictHeld || now.limitHeld !== last.limitHeld || (now.usable && !last.usable);
     // A lost connection is not the end of the session, so the user should know about it.
     const interrupted = last.session && !enforcement.connected();
     last = { ...now, session: enforcement.sessionActive() };
     if (!relevant) return;
-    const message = { type: "ECLIPSE_POLICY_CHANGED", active: now.active, revision: now.revision, strictHeld: now.strictHeld };
+    const message = { type: "ECLIPSE_POLICY_CHANGED", active: now.active, revision: now.revision, strictHeld: now.strictHeld, limitHeld: now.limitHeld };
     if (interrupted) message.notice = "The connection to Eclipse was interrupted. Pages are not checked until it is back.";
     const tabs = await chrome.tabs.query({}).catch(() => []);
     for (const tab of tabs) {
@@ -203,7 +208,7 @@ export function createAssessmentController({ connection, enforcement }) {
 
   function enforcementActive() {
     const policy = enforcement.policy();
-    return enforcement.connected() && Boolean(policy?.sessionActive || policy?.strictAlways);
+    return enforcement.connected() && Boolean(policy?.sessionActive || policy?.strictAlways || policy?.gate || enforcement.limitHeld());
   }
 
   // Tells the tab that is now in use, and the one that was. Several events arrive for one

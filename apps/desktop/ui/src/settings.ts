@@ -75,29 +75,33 @@ function choice(id: string, label: string, value: string, options: [string, stri
 // ----- Sections -----
 
 function overview() {
-  const { session, settings } = state;
+  const { session, settings, gate } = state;
   const length = h("input", { type: "number", id: "length", min: 1, max: 1440, value: settings.defaultSessionMinutes, "data-draft": true, "aria-label": "Minutes" }) as HTMLInputElement;
   return [
     session
       ? card("Focus session",
-        h("p", { class: "big" }, session.endsAt === null ? "Active, no end time" : `${duration(session.endsAt - Date.now())} left`),
-        hint(`Started at ${clock(session.startedAt)}${session.endsAt ? `, ends at ${clock(session.endsAt)}` : ""}.${session.scheduleId ? " Started by a schedule." : ""}`),
+        h("p", { class: "big" }, `${duration((session.endsAt ?? 0) - Date.now())} left`),
+        hint(`Started at ${clock(session.startedAt)}, ends at ${clock(session.endsAt ?? 0)}.${session.scheduleId ? " Started by a schedule." : ""}`),
         h("div", { class: "row" },
-          session.endsAt !== null && !session.scheduleId && button("extend", "Extend by 15 minutes", () => act("extendSession", { minutes: 15 })),
+          !session.scheduleId && button("extend", "Extend by 15 minutes", () => act("extendSession", { minutes: 15 })),
           button("stop", "End session", () => act("stopSession"))))
-      : card("Focus session", hint("Strict blocking and page checks work during a session."),
+      : gate ? card("Focus session",
+        h("p", { class: "big" }, gate.state === "checking" ? "Checking your task" : gate.state === "needsTask" ? "Waiting for your task" : "Waiting for a clearer task"),
+        hint("Enter or change the task in the main window."),
+        h("div", { class: "row" }, button("stop", gate.scheduleId ? "Skip this session" : "Cancel", () => act("stopSession"))))
+      : card("Focus session", hint("A session needs a task. Strict blocking and checks work while it runs."),
         h("div", { class: "row" }, length, h("span", {}, "minutes"),
-          button("start", "Start", () => { if (length.checkValidity()) act("startSession", { minutes: length.valueAsNumber }); else say("Enter 1 to 1440 minutes.", true); }, true),
-          button("start-open", "Start without end", () => act("startSession", { minutes: null })))),
+          button("start", "Start", () => { if (length.checkValidity()) act("startSession", { minutes: length.valueAsNumber }); else say("Enter 1 to 1440 minutes.", true); }, true))),
     card("Status",
       h("p", { class: "chip", "data-tone": aiStatus(state).tone }, aiStatus(state).text),
       state.ai.message && hint(state.ai.message),
       h("p", { class: "chip", "data-tone": browserStatus(state).tone }, browserStatus(state).text),
+      state.session && !state.browserConnections && hint("Websites are not covered while Chrome is not connected. This is normal while Chrome is closed."),
       hint(`${state.tasks.filter(({ active, done }) => active && !done).length} active tasks. Add tasks in the main window.`)),
-    card("Temporarily allowed pages",
-      state.overrides.length === 0 && hint("Pages appear here when you explained why they are relevant."),
+    card("Temporarily allowed",
+      state.overrides.length === 0 && hint("Pages and applications appear here when you explained why they are relevant."),
       h("ul", { class: "list" }, ...state.overrides.map(({ id, host, expiresAt, provisional }) => h("li", {},
-        h("span", {}, `${host}, one page until ${clock(expiresAt)}${provisional ? " (not checked by AI)" : ""}`),
+        h("span", {}, `${host}, until ${clock(expiresAt)}${provisional ? " (not checked by AI)" : ""}`),
         button(`override-${id}`, "Remove", () => act("removeOverride", { id })))))),
     card("Defaults",
       number("default-minutes", "Session length in minutes", settings.defaultSessionMinutes, 1, 720, (value) => update({ defaultSessionMinutes: value })),
@@ -131,7 +135,7 @@ function schedules() {
     h("div", { class: "row" }, h("button", { type: "submit", class: "primary", id: "schedule-save" }, editing ? "Save changes" : "Add schedule"),
       editing && button("schedule-cancel", "Cancel", () => { editing = null; void refresh(true); })));
   return [
-    card("Schedules", state.schedules.length === 0 && hint("Start sessions automatically at fixed times."),
+    card("Schedules", state.schedules.length === 0 && hint("Start sessions at fixed times. If no task is declared then, Eclipse asks for one, and ordinary websites and applications wait. You can always skip a session."),
       h("ul", { class: "list" }, ...state.schedules.map((schedule) => h("li", {},
         h("label", { class: "check" }, h("input", { type: "checkbox", id: `enabled-${schedule.id}`, checked: schedule.enabled, onchange: () => act("saveSchedule", { schedule: { ...schedule, enabled: !schedule.enabled } }) }),
           h("span", {}, h("strong", {}, schedule.name), ` ${schedule.days.map((day) => DAYS[day]).join(", ")}, ${time(schedule.startMinute)} to ${time(schedule.endMinute)}`)),
@@ -142,8 +146,8 @@ function schedules() {
   ];
 }
 
-function siteList(list: SiteList, title: string, text: string, entries: string[], extra?: Node) {
-  const input = h("input", { id: `add-${list}`, placeholder: "example.com or example.com/section", "aria-label": `Add to ${title}`, spellcheck: "false", autocomplete: "off", "data-draft": true }) as HTMLInputElement;
+function siteList(list: SiteList, title: string, text: string, entries: string[], extra?: Node, placeholder = "example.com or example.com/section") {
+  const input = h("input", { id: `add-${list}`, placeholder, "aria-label": `Add to ${title}`, spellcheck: "false", autocomplete: "off", "data-draft": true }) as HTMLInputElement;
   return card(title, hint(text), extra,
     h("form", { class: "row", onsubmit: async (event: Event) => {
       event.preventDefault();
@@ -164,6 +168,54 @@ function websites() {
   ];
 }
 
+function applications() {
+  const { settings } = state;
+  if (!state.desktopSupported) return [card("Applications", hint("Eclipse can see applications on Windows only."))];
+  return [
+    card("Permission",
+      toggle("applications", "Eclipse may see which application you use", settings.applicationMonitoring, (value) => update({ applicationMonitoring: value }), "Used during sessions and for daily limits. Eclipse sees the name of the program in front. It never reads its content, your keys or your screen. This is separate from page checks."),
+      toggle("titles", "Also read window titles during sessions", settings.windowTitles, (value) => update({ windowTitles: value }), "Titles show what you do in a program, so AI can judge better. They can contain names of files or people. They are used on this computer only and are not saved. Without titles, AI sees only the name.")),
+    siteList("blockedApps", "Blocked applications", "Always minimized during sessions, without AI. Eclipse never closes a program.", settings.strictApps, undefined, "game.exe"),
+    siteList("allowedApps", "Allowed applications", "Never checked and never minimized by AI.", settings.allowedApps, undefined, "game.exe")
+  ];
+}
+
+const used = (seconds: number) => `${Math.floor(seconds / 60)} min`;
+
+function limits() {
+  const kind = h("select", { id: "limit-kind", "aria-label": "Kind", "data-draft": true }, h("option", { value: "website" }, "Website"), h("option", { value: "application" }, "Application")) as HTMLSelectElement;
+  const target = h("input", { id: "limit-target", required: true, placeholder: "example.com or game.exe", "aria-label": "Website or application", spellcheck: "false", autocomplete: "off", "data-draft": true }) as HTMLInputElement;
+  const minutes = h("input", { type: "number", id: "limit-minutes", required: true, min: 1, max: 1440, value: 30, "aria-label": "Minutes a day", "data-draft": true }) as HTMLInputElement;
+  minutes.defaultValue = "30";
+  const save = (limit: backend.UsageLimit, values: Partial<backend.UsageLimit>) => {
+    const { id, kind, target, minutesPerDay, enabled } = { ...limit, ...values };
+    return act("saveLimit", { limit: { id, kind, target, minutesPerDay, enabled } }, "Saved.");
+  };
+  return [
+    card("Daily limits",
+      hint("Limits work all day, with or without a session, and never use AI. Only time in the foreground counts. The count starts again at midnight. During a session a used-up limit is stronger than the whitelist."),
+      h("ul", { class: "list" }, ...state.limits.map((limit) => h("li", {},
+        h("div", {},
+          h("label", { class: "check" }, h("input", { type: "checkbox", id: `limit-on-${limit.id}`, checked: limit.enabled, onchange: () => save(limit, { enabled: !limit.enabled }) }), h("strong", {}, limit.target)),
+          hint(`${used(limit.usedSeconds)} of ${limit.minutesPerDay} min used today${limit.usedUp ? ". Blocked until midnight." : "."}`),
+          limit.problem && h("p", { class: "chip", "data-tone": "wait" }, limit.problem)),
+        h("span", { class: "row" },
+          h("input", { type: "number", id: `limit-minutes-${limit.id}`, min: 1, max: 1440, value: limit.minutesPerDay, "aria-label": `Minutes a day for ${limit.target}`, onchange: (event: Event) => {
+            const field = event.target as HTMLInputElement;
+            if (field.value && field.checkValidity()) return save(limit, { minutesPerDay: field.valueAsNumber });
+            say("Enter 1 to 1440 minutes.", true);
+            field.value = String(limit.minutesPerDay);
+          } }),
+          h("button", { type: "button", id: `limit-remove-${limit.id}`, "aria-label": `Remove limit for ${limit.target}`, onclick: () => act("removeLimit", { id: limit.id }) }, "Remove")))))),
+    card("New limit", h("form", { id: "limit-form", onsubmit: async (event: Event) => {
+      event.preventDefault();
+      const limit = { id: "", kind: kind.value, target: target.value, minutesPerDay: minutes.valueAsNumber, enabled: true };
+      if (await act("saveLimit", { limit }, "Limit saved.")) clearDrafts(document.getElementById("limit-form")!);
+    } }, h("div", { class: "row" }, kind, target, minutes, h("span", {}, "minutes a day")),
+      h("div", { class: "row" }, h("button", { type: "submit", class: "primary", id: "limit-save" }, "Add limit"))))
+  ];
+}
+
 function privacy() {
   const { settings } = state;
   return [
@@ -173,7 +225,7 @@ function privacy() {
     siteList("privacy", "Private websites", "Never read. They stay open unless they are on your blocklist.", settings.privacyList,
       toggle("builtin", "Also protect known banking, health, mail and login sites", settings.builtinPrivacy, (value) => update({ builtinPrivacy: value }), "Includes private network addresses. The list cannot be complete, so add your own sites.")),
     card("Stored data",
-      hint("Tasks, lists, schedules and settings are saved on this computer. Past decisions are saved as anonymous codes without addresses or text."),
+      hint("Tasks, lists, schedules, limits with today's time, and settings are saved on this computer. Past decisions are saved as anonymous codes without addresses or text."),
       h("p", {}, `${state.cachedDecisions} saved decisions`),
       h("div", { class: "row" }, button("clear-cache", "Delete saved decisions", () => act("clearCache", {}, "Deleted.")), button("data-folder", "Open data folder", () => run(() => backend.openPlace("dataFolder")))))
   ];
@@ -246,6 +298,7 @@ function browser() {
 
 const sections: [string, string, () => (Node | string)[]][] = [
   ["session", "Focus session", overview], ["schedules", "Schedules", schedules], ["websites", "Websites", websites],
+  ["applications", "Applications", applications], ["limits", "Limits", limits],
   ["ai", "AI", ai], ["privacy", "Privacy", privacy], ["browser", "Browser and help", browser]
 ];
 let section = "session";
@@ -272,5 +325,5 @@ async function refresh(force = false) {
 app.classList.add("wide");
 app.replaceChildren(nav, main, message);
 void backend.onChange(() => { void refresh(); });
-setInterval(() => { if (section === "session" && state?.session) void refresh(true); }, 15000);
+setInterval(() => { if ((section === "session" && state?.session) || (section === "limits" && state?.limits.length)) void refresh(true); }, 15000);
 backend.autostart().then((value) => { startsWithWindows = value; return refresh(true); }).catch(() => refresh(true));

@@ -39,7 +39,7 @@
   let changes = 0;
   let lastCheck = 0;
 
-  const overlay = createOverlay(document, { onDispute: dispute });
+  const overlay = createOverlay(document, { onDispute: dispute, onOpen: () => send({ type: "ECLIPSE_OPEN" }, 6000) });
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const pageTitle = () => stableTitle(document.title);
   const inView = () => document.visibilityState === "visible" && !inactive;
@@ -248,12 +248,12 @@
         if (message.revision !== revision || failed) schedule();
         return;
       }
-      // Nothing is enforced any more, or only strict rules during an interruption.
+      // Nothing is enforced any more, or only the user's own rules during an interruption.
       invalidate();
       revision = null;
       sample = null;
       state = { state: "none", message: "" };
-      if (!(message.strictHeld && blockedBy === "strict")) release();
+      if (!(message.strictHeld && blockedBy === "strict") && !(message.limitHeld && blockedBy === "limit")) release();
       if (message.notice && inView() && overlay.kind() === "none") overlay.note(message.notice, 8000);
     }
   });

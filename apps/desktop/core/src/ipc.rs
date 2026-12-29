@@ -149,9 +149,9 @@ impl Server {
                 let extra = connection.engine.extra_extension_ids();
                 let accepted = tokio::time::timeout(HANDSHAKE_TIMEOUT, accept(&mut stream, &key, &extra)).await;
                 if matches!(accepted, Ok(Ok(()))) {
-                    connection.engine.connection_changed(true);
+                    connection.engine.connection_changed(&connection.prefix, true);
                     connection.serve(stream).await;
-                    connection.engine.connection_changed(false);
+                    connection.engine.connection_changed(&connection.prefix, false);
                 }
             });
         }
@@ -263,6 +263,10 @@ async fn answer(engine: &Engine, open_window: &(dyn Fn() + Send + Sync), prefix:
         }
         Body::Cancel { context } => {
             engine.manager().cancel(&format!("{prefix}{context}"));
+            Ok(Value::Null)
+        }
+        Body::Activity { limits } => {
+            engine.report_activity(prefix, limits);
             Ok(Value::Null)
         }
         Body::OpenApp {} => {

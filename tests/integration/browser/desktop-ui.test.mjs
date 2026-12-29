@@ -57,6 +57,7 @@ async function open(path, size) {
   return page;
 }
 const changed = () => Promise.all([main, settings].filter(Boolean).map((page) => page.evaluate(() => stateChanged())));
+const started = async () => { await until(async () => (await backend.snapshot()).session, "the task was checked"); await changed(); };
 const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`) });
 
 before(async () => {
@@ -97,6 +98,7 @@ test("a task is added with the keyboard and a session starts and ends", async ()
   assert.equal(await main.getByLabel("What are you working on?").inputValue(), "");
   await main.getByLabel("Session length").selectOption("25");
   await main.getByRole("button", { name: "Start" }).click();
+  await started();
   await main.getByText("25 min left").waitFor();
   await main.getByRole("button", { name: "+15 min" }).click();
   await main.getByText("40 min left").waitFor();
@@ -190,13 +192,99 @@ test("settings are saved and wrong numbers are refused", async () => {
 });
 
 test("every section renders", async () => {
-  for (const [name, text] of [["Privacy", "Private websites"], ["Browser and help", "Developer mode"], ["Focus session", "Temporarily allowed pages"]]) {
+  for (const [name, text] of [["Privacy", "Private websites"], ["Browser and help", "Developer mode"], ["Focus session", "Temporarily allowed"]]) {
     await settings.getByRole("button", { name, exact: true }).click();
     await settings.getByText(text).first().waitFor();
     await shot(settings, name.toLowerCase().replaceAll(" ", "-"));
     const wide = await settings.evaluate(() => document.querySelector("main").scrollWidth > document.querySelector("main").clientWidth);
     assert.equal(wide, false, name);
   }
+});
+
+test("an unclear task is explained and can be changed", async () => {
+  await main.getByLabel("What are you working on?").fill("unclear stuff");
+  await main.keyboard.press("Enter");
+  await main.getByRole("button", { name: "Start", exact: true }).click();
+  await until(async () => (await backend.snapshot()).gate?.state === "unclear", "judged");
+  await changed();
+  await main.getByText("Please make your task clearer").waitFor();
+  assert.equal((await backend.snapshot()).session, null);
+  await shot(main, "unclear");
+  await main.getByRole("button", { name: "Change" }).click();
+  const composer = main.getByLabel("What are you working on?");
+  assert.equal(await composer.inputValue(), "unclear stuff");
+  await composer.fill("Prepare the talk");
+  await main.getByRole("button", { name: "Save task" }).click();
+  await started();
+  await main.getByText(/min left/).waitFor();
+  await main.getByText("Chrome is not connected, so websites are not covered now.").waitFor();
+  await main.getByRole("button", { name: "End session" }).click();
+  await main.getByText("No session").waitFor();
+});
+
+test("earlier tasks are suggested while typing and can be deleted", async () => {
+  const item = main.locator("article", { hasText: "Prepare the talk" });
+  await item.getByRole("button", { name: "Done" }).click();
+  await item.getByRole("button", { name: "Reopen" }).waitFor();
+  const composer = main.getByLabel("What are you working on?");
+  const group = main.getByRole("group", { name: "Earlier tasks" });
+  for (const [typed, found] of [["prep", 1], ["TAL", 1], ["xyz", 0], ["", 0]]) {
+    await composer.fill(typed);
+    assert.equal(await group.getByRole("button").count(), found, typed);
+  }
+  await composer.fill("the t");
+  await shot(main, "suggestion");
+  await group.getByRole("button", { name: "Prepare the talk" }).click();
+  await until(async () => (await backend.snapshot()).tasks.find(({ title }) => title === "Prepare the talk").active, "active again");
+  assert.equal((await backend.snapshot()).tasks.length, 2);
+  assert.equal(await composer.inputValue(), "");
+  await item.getByRole("button", { name: "Done" }).click();
+  await main.getByRole("button", { name: "Delete finished tasks" }).click();
+  await until(async () => (await backend.snapshot()).tasks.length === 1, "deleted");
+});
+
+test("limits are created, changed and removed, and say when they do not work", async () => {
+  await changed();
+  await settings.getByRole("button", { name: "Limits" }).click();
+  await settings.getByLabel("Website or application").fill("https://www.News-Example.com/");
+  await settings.getByLabel("Minutes a day", { exact: true }).fill("20");
+  await settings.getByRole("button", { name: "Add limit" }).click();
+  await settings.getByText("0 min of 20 min used today").waitFor();
+  await settings.getByText("Not tracked: Chrome is not connected").waitFor();
+  await settings.getByLabel("Kind").selectOption("application");
+  await settings.getByLabel("Website or application").fill("Game.exe");
+  await settings.getByRole("button", { name: "Add limit" }).click();
+  await settings.getByText("allow Eclipse to see the application").waitFor();
+  await shot(settings, "limits");
+  await settings.getByLabel("Minutes a day for news-example.com").fill("45");
+  await settings.getByLabel("Minutes a day for news-example.com").press("Enter");
+  await until(async () => (await backend.snapshot()).limits[0].minutesPerDay === 45, "changed");
+  for (const target of ["news-example.com", "game"]) await settings.getByRole("button", { name: `Remove limit for ${target}` }).click();
+  await until(async () => (await backend.snapshot()).limits.length === 0, "removed");
+});
+
+test("applications need a permission of their own, and a minimized one is explained", async () => {
+  await settings.getByRole("button", { name: "Applications" }).click();
+  const [observe, titles] = [/which application you use/, /window titles/].map((name) => settings.getByRole("switch", { name }));
+  assert.deepEqual([await observe.isChecked(), await titles.isChecked()], [false, false]);
+  await observe.check();
+  await until(async () => (await backend.snapshot()).settings.applicationMonitoring, "saved");
+  assert.equal((await backend.snapshot()).settings.windowTitles, false);
+  await settings.getByLabel("Add to Blocked applications").fill("Game.exe");
+  await settings.getByLabel("Add to Blocked applications").press("Enter");
+  await settings.getByRole("button", { name: "Remove game" }).waitFor();
+  await shot(settings, "applications");
+  await changed();
+  await main.getByRole("button", { name: "Start", exact: true }).click();
+  await started();
+  await until(async () => await backend.send({ window: { program: "game.exe", title: "" } }) > 0, "minimized");
+  await changed();
+  await main.getByText("is on your list of blocked applications").waitFor();
+  await shot(main, "application");
+  await main.getByRole("button", { name: "Dismiss" }).click();
+  await until(async () => (await backend.snapshot()).restriction === null, "dismissed");
+  await main.getByRole("button", { name: "End session" }).click();
+  await main.getByText("No session").waitFor();
 });
 
 test("no errors or policy violations were reported", () => { assert.deepEqual(problems, []); });

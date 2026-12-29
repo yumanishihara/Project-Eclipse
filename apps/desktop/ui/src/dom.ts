@@ -52,6 +52,7 @@ export function clearDrafts(form: HTMLElement): void {
   for (const field of form.querySelectorAll<Field>("[data-draft]")) {
     if (field instanceof HTMLInputElement && field.type === "checkbox") field.checked = field.defaultChecked;
     else if (field instanceof HTMLInputElement) field.value = field.defaultValue;
+    else if (field instanceof HTMLSelectElement) field.selectedIndex = 0;
     else field.value = "";
   }
 }

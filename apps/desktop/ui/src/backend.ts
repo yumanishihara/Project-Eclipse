@@ -2,16 +2,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export interface Task { id: string; title: string; active: boolean; done: boolean }
+export type TaskCheck = "unchecked" | "accepted" | "unclear" | "confirmed" | "notChecked";
+export interface Task { id: string; title: string; active: boolean; done: boolean; check: TaskCheck; createdAt: number }
+export interface Gate { state: "checking" | "needsTask" | "unclear"; minutes: number | null; scheduleId: string | null; endsAt: number | null }
+export interface UsageLimit { id: string; kind: "website" | "application"; target: string; minutesPerDay: number; enabled: boolean }
+export interface LimitStatus extends UsageLimit { usedSeconds: number; usedUp: boolean; problem: string | null }
+export interface Restriction { name: string; source: string; message: string; assessmentId: string | null }
 export interface Session { id: string; startedAt: number; endsAt: number | null; scheduleId: string | null }
 export interface Schedule { id: string; name: string; days: number[]; startMinute: number; endMinute: number; enabled: boolean }
 export interface Override { id: string; host: string; expiresAt: number; provisional: boolean }
-export interface BlockedPage { assessmentId: string; title: string; host: string; blockedAt: number; resolved: boolean }
-export type SiteList = "strict" | "whitelist" | "privacy";
+export interface BlockedPage { assessmentId: string; title: string; host: string; application: boolean; blockedAt: number; resolved: boolean }
+export type SiteList = "strict" | "whitelist" | "privacy" | "blockedApps" | "allowedApps";
 
 export interface Settings {
   strictList: string[]; whitelist: string[]; privacyList: string[]; builtinPrivacy: boolean;
-  strictOutsideSessions: boolean; pageReadingConsent: boolean; aiEnabled: boolean; blockNeutral: boolean;
+  strictOutsideSessions: boolean; pageReadingConsent: boolean; applicationMonitoring: boolean; windowTitles: boolean;
+  strictApps: string[]; allowedApps: string[]; aiEnabled: boolean; blockNeutral: boolean;
   assessingDisplay: "indicator" | "overlay" | "none"; excerptChars: number; assessmentTimeoutSeconds: number;
   cacheHours: number; overrideMinutes: number; defaultSessionMinutes: number;
   model: {
@@ -29,6 +35,7 @@ export type AiPhase = "off" | "noModel" | "noRuntime" | "idle" | "loading" | "re
 
 export interface Snapshot {
   version: string; now: number; onboarded: boolean; notice: string | null; tasks: Task[]; session: Session | null;
+  gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; restriction: Restriction | null;
   schedules: Schedule[]; nextSchedule: number | null; overrides: Override[]; blocked: BlockedPage[]; settings: Settings;
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
   memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null };

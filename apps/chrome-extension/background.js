@@ -2,6 +2,7 @@ import { createBlockingController } from "./blocking/state.js";
 import { createExtractionController } from "./extraction/cache.js";
 import { createConnection } from "./desktop/connection.js";
 import { createEnforcement } from "./desktop/enforcement.js";
+import { createActivity } from "./desktop/activity.js";
 import { createAssessmentController } from "./assessment/worker.js";
 
 const blocking = createBlockingController();
@@ -13,10 +14,11 @@ const connection = createConnection({
   onStatus: (status) => { if (status !== "connected") enforcement.setConnected(false); }
 });
 const enforcement = createEnforcement({
-  onChange: () => { void assessment.changed(); },
+  onChange: () => { void assessment.changed(); activity.changed(); },
   reconnect: () => connection.connect()
 });
 const assessment = createAssessmentController({ connection, enforcement });
+const activity = createActivity({ connection, enforcement });
 
 function initialize(freshInstall = false) {
   blocking.initialize(freshInstall).then((result) => {
@@ -54,17 +56,18 @@ for (const [event, kind] of [
     extraction.navigate(kind, details);
     if (kind === "route") assessment.route(details);
     if (kind === "committed" && details.frameId === 0) assessment.leaveTab(details.tabId);
+    if (["route", "committed"].includes(kind) && details.frameId === 0) activity.changed();
   });
 }
-chrome.tabs.onRemoved.addListener((tabId) => { extraction.removeTab(tabId); assessment.leaveTab(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { extraction.removeTab(tabId); assessment.leaveTab(tabId); activity.changed(); });
 chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
   assessment.leaveTab(removedTabId);
   assessment.focusChanged();
   extraction.removeTab(removedTabId);
   extraction.removeTab(addedTabId);
 });
-chrome.tabs.onActivated.addListener(({ windowId }) => { extraction.invalidateWindow(windowId); assessment.focusChanged(); });
-chrome.windows.onFocusChanged.addListener(() => { assessment.focusChanged(); });
+chrome.tabs.onActivated.addListener(({ windowId }) => { extraction.invalidateWindow(windowId); assessment.focusChanged(); activity.changed(); });
+chrome.windows.onFocusChanged.addListener(() => { assessment.focusChanged(); activity.changed(); });
 chrome.tabs.onAttached.addListener((tabId) => { extraction.invalidateTabView(tabId); });
 chrome.tabs.onDetached.addListener((tabId) => { extraction.invalidateTabView(tabId); });
 chrome.permissions.onAdded.addListener(() => { extraction.invalidateAccess(); });

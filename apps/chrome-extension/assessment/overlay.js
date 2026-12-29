@@ -33,7 +33,9 @@
       textarea { background: #1e2f29; color: #e2ece4; border-color: #597568; }
     }`;
 
-  helpers.createOverlay = (document, { onDispute }) => {
+  const TITLES = { strict: "This website is blocked", limit: "This website is blocked for today", gate: "Your focus session is waiting" };
+
+  helpers.createOverlay = (document, { onDispute, onOpen }) => {
     const view = document.defaultView;
     let host = null;
     let root = null;
@@ -121,7 +123,7 @@
         else clear();
       },
       blocked({ message, assessmentId, source }) {
-        const { cover, inner } = card(source === "strict" ? "This website is blocked" : "This page is blocked", message);
+        const { cover, inner } = card(TITLES[source] ?? "This page is blocked", message);
         const actions = element("div", undefined, "actions");
         const back = element("button", "Go back");
         back.type = "button";
@@ -131,6 +133,12 @@
           else view.location.replace("about:blank");
         });
         actions.append(back);
+        if (source === "gate") {
+          const eclipse = element("button", "Open Eclipse");
+          eclipse.type = "button";
+          eclipse.addEventListener("click", (event) => { if (event.isTrusted) void onOpen(); });
+          actions.prepend(eclipse);
+        }
         inner.append(actions);
         if (assessmentId) {
           const open = element("button", "This page is relevant", "plain");
@@ -169,6 +177,8 @@
           inner.append(form);
         } else if (source === "strict") {
           inner.append(element("p", "You can change your blocklist in the Eclipse application."));
+        } else if (source === "limit") {
+          inner.append(element("p", "You can change your limits in the Eclipse application."));
         }
         mount("blocked", cover);
         back.focus({ preventScroll: true });

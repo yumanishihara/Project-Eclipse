@@ -11,7 +11,9 @@
 use eclipse_core::inference::llama::LlamaFactory;
 use eclipse_core::inference::manager::{AiPhase, InferenceManager};
 use eclipse_core::inference::resources::{MemorySample, ResourceMonitor};
-use eclipse_core::inference::{Attempt, ClassificationInput, Device, InferenceError, PageContent, RuntimeFactory};
+use eclipse_core::inference::{
+    Attempt, ClassificationInput, Device, InferenceError, PageContent, RuntimeFactory, Subject,
+};
 use eclipse_core::model::{BackendMode, Label, ModelConfig, ResourceConfig};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,6 +40,7 @@ fn environment() -> Option<(PathBuf, String)> {
 
 fn input(task: &str, title: &str) -> ClassificationInput {
     ClassificationInput {
+        subject: Subject::Page,
         tasks: vec![task.into()],
         url: "https://example.org/page".into(),
         host: "example.org".into(),

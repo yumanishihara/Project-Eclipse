@@ -7,6 +7,12 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  ; Otherwise the extension starts the host again within a second, while its file is replaced.
+  ; It is registered again below, and by the application each time it starts.
+  ${If} ${FileExists} "$INSTDIR\eclipse-native-host.exe"
+    nsExec::Exec '"$INSTDIR\eclipse-native-host.exe" --unregister'
+    Pop $0
+  ${EndIf}
   !insertmacro STOP_MESSAGING_HOST
   ; llama.cpp loads every backend it finds, so none of an earlier version may remain.
   Delete "$INSTDIR\runtime\*.dll"

@@ -48,13 +48,13 @@ async fn start() -> Desktop {
     for action in [
         UiAction::FinishOnboarding { consent: true },
         UiAction::AddTask { title: "Study".into() },
-        UiAction::StartSession { minutes: Some(30) },
+        UiAction::StartSession { minutes: 30 },
     ] {
         desktop.engine.apply(action).unwrap();
     }
     tokio::spawn(desktop.engine.clone().run());
     let mut policy = desktop.engine.policy();
-    policy.wait_for(|policy| policy.ai.phase == AiPhase::Ready).await.unwrap();
+    policy.wait_for(|policy| policy.ai.phase == AiPhase::Ready && policy.session_active).await.unwrap();
     desktop
 }
 

@@ -10,7 +10,7 @@ use super::prompt;
 use super::resources::ProcessMemory;
 use super::{
     gguf, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
-    RuntimeFactory,
+    RuntimeFactory, Subject,
 };
 use crate::model::{BackendMode, ModelConfig, ResourceConfig};
 use crate::platform;
@@ -259,6 +259,7 @@ impl RuntimeFactory for LlamaFactory {
         };
         // Fills the prompt cache, so that the first page is not slower than the others.
         let warm_up = ClassificationInput {
+            subject: Subject::Page,
             tasks: vec!["Study".into()],
             url: "https://example.com/".into(),
             host: "example.com".into(),

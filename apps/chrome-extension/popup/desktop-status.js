@@ -24,12 +24,14 @@
       case "unchecked": return `This page: not checked. ${value.message}`;
       case "failed": return `This page: the check failed, so it is allowed. ${value.message}`;
       case "strict": return "This page: blocked by your blocklist, without AI.";
+      case "limit": return "This page: blocked, because your time for this website is used up for today.";
+      case "gate": return "This page: waiting, because a scheduled session needs your task.";
       case "whitelist": return "This page: allowed by your whitelist, without AI.";
       case "privacy": case "private": return "This page: private, so it is not read or checked.";
       case "override": return "This page: allowed after your explanation.";
       case "unreachable": return "This page: not checked. It was opened before Eclipse was ready, or Chrome does not allow access. Reload it.";
       case "unsupported": return "This page: cannot be checked, because it is not a website.";
-      case "private-window": return "Private windows: only your blocklist applies. Pages are never read or sent to AI.";
+      case "private-window": return "Private windows: only your blocklist and used-up limits apply. Pages are never read or sent to AI.";
       default: return status.sessionActive ? "This page: not checked." : "";
     }
   }
@@ -52,10 +54,11 @@
       }[status.connection] ?? "Eclipse is not running";
       detail.textContent = status.strictHeld
         ? "The blocklist of your last session stays active for a limited time."
+        : status.limitHeld ? "Used-up daily limits stay active for a limited time."
         : status.connection === "host_missing" ? "Install or start the Eclipse desktop application, then reopen this popup." : "Pages are not checked.";
     } else {
-      session.textContent = !status.sessionActive ? "No active session"
-        : status.sessionEndsAt === null ? "Session active, no end time" : `Session active, ${remaining(status.sessionEndsAt)} left`;
+      session.textContent = status.gate ? "A scheduled session is waiting for your task" : !status.sessionActive ? "No active session"
+        : status.sessionEndsAt === null ? "Session active" : `Session active, ${remaining(status.sessionEndsAt)} left`;
       const tasks = status.sessionActive && !status.hasTasks ? "Add a task in Eclipse to check pages. " : "";
       detail.textContent = `${tasks}${AI[status.ai?.phase] ?? "AI state unknown."}`;
     }

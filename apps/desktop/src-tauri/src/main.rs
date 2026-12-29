@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt as _;
@@ -125,7 +125,7 @@ fn repair_connection(app: AppHandle, engine: Core) -> Result<(), String> {
 // Asynchronous, because creating a window in a synchronous command blocks on Windows.
 #[tauri::command]
 async fn open_settings(app: AppHandle) -> Result<(), String> {
-    show_settings(&app).map_err(|error| error.to_string())
+    open_settings_window(&app).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -152,15 +152,38 @@ fn register_host(_: &AppHandle, engine: &Engine) -> Result<(), String> {
         .map_err(|error| format!("Chrome could not be connected to Eclipse: {error}"))
 }
 
+/// Windows exist only while they are open. Closing one ends its web view and frees its
+/// memory; everything else runs in Rust and continues.
 fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    // Creating a window inside an event handler can block forever on Windows.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = open_main_window(&app);
+    });
 }
 
-fn show_settings(app: &AppHandle) -> tauri::Result<()> {
+fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("main") {
+        window.unminimize()?;
+        window.show()?;
+        return window.set_focus();
+    }
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Project Eclipse")
+        .inner_size(420.0, 660.0)
+        .min_inner_size(340.0, 480.0)
+        .build()?;
+    Ok(())
+}
+
+fn show_settings(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = open_settings_window(&app);
+    });
+}
+
+fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("settings") {
         window.unminimize()?;
         return window.set_focus();
@@ -199,6 +222,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     })?;
     tauri::async_runtime::spawn(server.run());
     tauri::async_runtime::spawn(engine.clone().run());
+    if let Some(desktop) = platform::desktop() {
+        tauri::async_runtime::spawn(engine.clone().monitor(desktop));
+    }
     if let Err(message) = register_host(&handle, &engine) {
         engine.set_notice(message);
     }
@@ -210,6 +236,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let _ = events.emit("state-changed", ());
             // Several changes in quick succession lead to one update of the windows.
             tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+    });
+
+    // A schedule waits for a task, or an application was minimized: explain it.
+    let mut attention = engine.attention();
+    let window = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        while attention.changed().await.is_ok() {
+            show_main(&window);
         }
     });
 
@@ -225,9 +260,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_main(app),
-            "settings" => {
-                let _ = show_settings(app);
-            }
+            "settings" => show_settings(app),
             "quit" => close(app.clone()),
             _ => {}
         })
@@ -242,12 +275,9 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tray.build(app)?;
 
     let hidden = std::env::args().any(|argument| argument == HIDDEN) && engine.snapshot().onboarded;
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Project Eclipse")
-        .inner_size(420.0, 660.0)
-        .min_inner_size(340.0, 480.0)
-        .visible(!hidden)
-        .build()?;
+    if !hidden {
+        open_main_window(&handle)?;
+    }
     Ok(())
 }
 
@@ -278,16 +308,11 @@ fn main() {
                     .blocking_show();
             })
         })
-        .on_window_event(|window, event| {
-            // Closing the main window keeps Eclipse running in the notification area.
-            if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        })
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|_, event| {
+            // The last window was closed. Eclipse keeps running in the notification area until
+            // the user quits it there, in the menu of the window or by signing out.
             if let RunEvent::ExitRequested { api, code: None, .. } = event {
                 api.prevent_exit();
             }

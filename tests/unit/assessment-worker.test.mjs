@@ -10,7 +10,7 @@ function setup(t, { connected = true, active = true } = {}) {
   const state = {
     frame: { documentId: "doc", url: sourceUrl }, sent: [], messages: [], connected, strictHeld: false,
     tab: { id: 7, windowId: 1, active: true }, window: { focused: true, state: "normal" },
-    policy: { revision: 5, strict: [], sessionActive: active, strictAlways: false, sessionEndsAt: null, hasTasks: true, ai: { phase: "ready" }, display: "indicator", excerptChars: 1000, timeoutMs: 20000 },
+    policy: { revision: 5, strict: [], sessionActive: active, strictAlways: false, gate: false, limits: [], sessionEndsAt: null, hasTasks: true, ai: { phase: "ready" }, display: "indicator", excerptChars: 1000, timeoutMs: 20000 },
     answer: () => ({ outcome: "assess", revision: 5 })
   };
   globalThis.chrome = {
@@ -24,6 +24,8 @@ function setup(t, { connected = true, active = true } = {}) {
   state.controller = createAssessmentController({
     connection: { connect() {}, status: () => "connected", async request(type, payload) { state.sent.push({ type, payload }); return state.answer(type); } },
     enforcement: { async load() {}, connected: () => state.connected, policy: () => state.policy, strictHeld: () => state.strictHeld,
+      limitHeld: () => Boolean(state.limitHeld),
+      heldBy: (matches) => (state.strictHeld && state.policy.strict.some(matches) ? "strict" : state.limitHeld && matches("example.com") ? "limit" : null),
       healthy: () => true, sessionActive: () => state.connected && state.policy.sessionActive }
   });
   return state;
@@ -60,6 +62,9 @@ test("private windows are answered without any request", async (t) => {
   state.policy.strict = ["example.com"];
   const listed = await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender({ tab: { id: 7, incognito: true } }));
   assert.deepEqual([listed.decision.action, listed.decision.source], ["block", "strict"]);
+  Object.assign(state, { strictHeld: false, limitHeld: true });
+  const limited = await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender({ tab: { id: 7, incognito: true } }));
+  assert.deepEqual([limited.decision.action, limited.decision.source], ["block", "limit"]);
   assert.deepEqual(state.sent, []);
 });
 
@@ -233,4 +238,28 @@ test("tabs hear about relevant changes only", async (t) => {
   assert.match(state.messages[0].message.notice, /interrupted/);
   state.controller.route({ tabId: 7, frameId: 0, documentId: "doc" });
   assert.equal(state.messages.length, 2, "no route messages without enforcement");
+});
+
+test("pages are asked about outside sessions only if a rule can apply", async (t) => {
+  for (const [change, asked] of [
+    [{}, false], [{ limits: [{ id: "a", pattern: "example.com", usedUp: false }] }, false], [{ strictAlways: true }, true], [{ gate: true }, true]
+  ]) {
+    const state = setup(t, { active: false });
+    Object.assign(state.policy, change);
+    await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender());
+    assert.equal(state.sent.length > 0, asked, JSON.stringify(change));
+  }
+  const state = setup(t, { active: false });
+  state.limitHeld = true;
+  await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender());
+  assert.equal(state.sent.length, 1);
+});
+
+test("a page can open Eclipse only while a scheduled session waits", async (t) => {
+  const state = setup(t);
+  assert.equal((await state.controller.handle({ type: "ECLIPSE_OPEN" }, sender())).ok, false);
+  state.policy.gate = true;
+  assert.equal((await state.controller.handle({ type: "ECLIPSE_OPEN" }, sender({ frameId: 2 }))).ok, false);
+  assert.equal((await state.controller.handle({ type: "ECLIPSE_OPEN" }, sender())).ok, true);
+  assert.deepEqual(state.sent.map(({ type }) => type), ["open_app"]);
 });

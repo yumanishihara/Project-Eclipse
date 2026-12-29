@@ -2,13 +2,14 @@
 //! PRODUCTIVE, titles with "bad" are UNPRODUCTIVE, everything else is NEUTRAL, and an
 //! explanation with "because" is accepted.
 
+use eclipse_core::activity::MockDesktop;
 use eclipse_core::engine::{Action, Decision, DisputeOutcome, EngineError, Preflight, Source};
 use eclipse_core::inference::manager::{AiPhase, InferenceManager};
 use eclipse_core::inference::mock::{MockFactory, MockMonitor, Script};
-use eclipse_core::inference::PageContent;
-use eclipse_core::model::{Label, Schedule};
+use eclipse_core::inference::{PageContent, Subject};
+use eclipse_core::model::{Label, LimitKind, Schedule, TaskCheck, UsageLimit};
 use eclipse_core::protocol::PageRef;
-use eclipse_core::ui::{SiteList, UiAction};
+use eclipse_core::ui::{GateState, SiteList, UiAction};
 use eclipse_core::util::{now_ms, sha256_hex};
 use eclipse_core::Engine;
 use serde_json::json;
@@ -53,10 +54,22 @@ impl Fixture {
         fixture.engine.set_model_path(&gguf(&fixture.directory)).unwrap();
         fixture.act(UiAction::FinishOnboarding { consent: true });
         fixture.act(UiAction::AddTask { title: "Study biology".into() });
-        fixture.act(UiAction::StartSession { minutes: Some(60) });
-        fixture.manager.step().await;
+        fixture.start(60).await;
         assert_eq!(fixture.manager.status().phase, AiPhase::Ready);
         fixture
+    }
+
+    /// Starts a session and checks its tasks, as the running application does.
+    async fn start(&self, minutes: u32) {
+        self.act(UiAction::StartSession { minutes });
+        self.manager.step().await;
+        self.engine.check_tasks().await;
+        assert!(self.engine.snapshot().session.is_some());
+        self.manager.step().await;
+    }
+
+    fn settings(&self, patch: serde_json::Value) {
+        self.act(UiAction::UpdateSettings { patch });
     }
 
     fn act(&self, action: UiAction) {
@@ -150,6 +163,7 @@ async fn the_cache_depends_on_page_content_tasks_and_model() {
     assert_eq!(fixture.assess("https://example.org/page?v=2", "bad").await.source, Source::Ai);
     assert_eq!(fixture.assess(URL, "bad news").await.source, Source::Ai);
     fixture.act(UiAction::AddTask { title: "Second task".into() });
+    fixture.engine.check_tasks().await;
     assert_eq!(fixture.assess(URL, "bad").await.source, Source::Ai);
     let id = fixture.engine.snapshot().tasks[1].id.clone();
     fixture.act(UiAction::RemoveTask { id });
@@ -188,7 +202,8 @@ async fn failing_assessments_allow_the_page() {
 #[tokio::test]
 async fn pages_are_not_read_without_consent_tasks_or_model() {
     let fixture = Fixture::empty();
-    fixture.act(UiAction::StartSession { minutes: None });
+    fixture.act(UiAction::AddTask { title: "Study".into() });
+    fixture.act(UiAction::StartSession { minutes: 60 }); // Without a model there is nothing to wait for.
     let decision = fixture.preflight(URL).unwrap();
     assert_eq!((decision.action, decision.source), (Action::Allow, Source::Fallback));
     assert!(decision.message.contains("Page reading"));
@@ -212,7 +227,6 @@ async fn results_for_an_old_situation_are_discarded() {
         UiAction::AddSite { list: SiteList::Whitelist, pattern: "example.org".into() },
         UiAction::StopSession {},
     ] {
-        let _ = fixture.engine.apply(UiAction::StartSession { minutes: Some(10) });
         let (engine, url) = (fixture.engine.clone(), format!("https://slow.example/{change:?}"));
         let running = tokio::spawn(async move { engine.assess("tab", &page(&url), &content("bad")).await });
         tokio::time::sleep(std::time::Duration::from_millis(30)).await;
@@ -235,13 +249,14 @@ async fn accepted_disputes_are_scoped() {
     assert!(fixture.preflight("https://example.org/other").is_none());
     // Not for other tasks.
     fixture.act(UiAction::AddTask { title: "Second".into() });
+    fixture.engine.check_tasks().await;
     assert!(fixture.preflight(URL).is_none());
     let second = fixture.engine.snapshot().tasks[1].id.clone();
     fixture.act(UiAction::RemoveTask { id: second });
     assert_eq!(fixture.preflight(URL).unwrap().source, Source::Override);
     // Not in another session.
     fixture.act(UiAction::StopSession {});
-    fixture.act(UiAction::StartSession { minutes: None });
+    fixture.start(60).await;
     assert!(fixture.preflight(URL).is_none());
 }
 
@@ -307,6 +322,7 @@ async fn disputes_after_a_task_change_are_refused() {
     let fixture = Fixture::ready().await;
     let id = fixture.assess(URL, "bad").await.assessment_id.unwrap();
     fixture.act(UiAction::AddTask { title: "Another".into() });
+    fixture.engine.check_tasks().await;
     assert!(matches!(fixture.engine.dispute("d", &id, "because").await, Err(EngineError::Invalid(_))));
 }
 
@@ -320,7 +336,7 @@ async fn sessions_end_by_themselves_and_can_be_extended() {
     assert!(fixture.engine.snapshot().session.is_none());
     assert!(!fixture.engine.policy().borrow().session_active);
     for minutes in [0, 1441] {
-        assert!(fixture.engine.apply(UiAction::StartSession { minutes: Some(minutes) }).is_err());
+        assert!(fixture.engine.apply(UiAction::StartSession { minutes }).is_err());
     }
 }
 
@@ -344,6 +360,7 @@ async fn schedules_start_sessions_and_a_stop_is_respected() {
         return;
     }
     let fixture = Fixture::empty();
+    fixture.act(UiAction::AddTask { title: "Study".into() });
     fixture.act(UiAction::SaveSchedule { schedule: all_day() });
     let session = fixture.engine.snapshot().session.expect("the window is now");
     assert!(session.schedule_id.is_some());
@@ -517,7 +534,7 @@ async fn an_answer_to_a_dispute_never_applies_to_a_new_situation() {
     let on = |key: &str| UiAction::UpdateSettings { patch: json!({ key: true }) };
     for changes in [
         vec![UiAction::StopSession {}],
-        vec![UiAction::StopSession {}, UiAction::StartSession { minutes: Some(60) }],
+        vec![UiAction::StopSession {}, UiAction::StartSession { minutes: 60 }],
         vec![UiAction::UpdateSettings { patch: json!({ "pageReadingConsent": false }) }],
         vec![
             UiAction::UpdateSettings { patch: json!({ "pageReadingConsent": false }) },
@@ -565,10 +582,11 @@ async fn a_dispute_needs_consent_and_ai() {
 #[tokio::test]
 async fn every_current_task_reaches_the_model_completely() {
     let fixture = Fixture::ready().await;
-    let titles: Vec<String> = (0..9).map(|number| format!("{number} {}", "x".repeat(198))).collect();
+    let titles: Vec<String> = (0..9).map(|number| format!("{number} {}", "xy".repeat(99))).collect();
     for title in &titles {
         fixture.act(UiAction::AddTask { title: title.clone() });
     }
+    fixture.engine.check_tasks().await;
     fixture.assess(URL, "good").await;
     let input = fixture.factory.last_input().unwrap();
     assert_eq!(input.tasks.len(), 10);
@@ -623,9 +641,16 @@ async fn the_largest_blocklist_fits_into_one_message() {
     let file = fixture.directory.path().join("state.json");
     let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     state["settings"]["strictList"] = json!(patterns);
+    state["limits"] = patterns[..eclipse_core::model::MAX_LIMITS]
+        .iter()
+        .enumerate()
+        .map(|(id, target)| {
+            json!({ "id": format!("{id:024}"), "kind": "website", "target": target, "minutesPerDay": 1, "enabled": true })
+        })
+        .collect();
     std::fs::write(&file, state.to_string()).unwrap();
     let engine = reopen(&fixture);
-    engine.apply(UiAction::StartSession { minutes: Some(5) }).unwrap();
+    engine.apply(UiAction::StartSession { minutes: 5 }).unwrap();
     let policy = engine.policy().borrow().clone();
     assert_eq!(policy.strict.len(), patterns.len());
     let size = serde_json::to_vec(&policy).unwrap().len();
@@ -650,8 +675,7 @@ async fn ai_is_used_during_focus_sessions_only() {
     assert_eq!(fixture.manager.status().phase, AiPhase::Idle, "the model is released");
     assert_eq!(fixture.factory.requests(), requests);
     // An answer from an earlier session is not used in the next one.
-    fixture.act(UiAction::StartSession { minutes: Some(10) });
-    fixture.manager.step().await;
+    fixture.start(10).await;
     assert_eq!(fixture.assess(URL, "bad").await.source, Source::Ai);
 }
 
@@ -671,4 +695,578 @@ async fn answers_after_the_end_of_a_session_are_dropped() {
         let snapshot = fixture.engine.snapshot();
         assert_eq!((snapshot.cached_decisions, snapshot.blocked.len()), (0, 0), "{end}");
     }
+}
+
+// ----- Starting a session -----
+
+fn gate(fixture: &Fixture) -> Option<GateState> {
+    fixture.engine.snapshot().gate.map(|gate| gate.state)
+}
+
+fn all_day_is_over() -> bool {
+    use chrono::Timelike;
+    let now = chrono::Local::now();
+    now.hour() == 23 && now.minute() >= 58
+}
+
+#[tokio::test]
+async fn a_session_needs_a_task_that_makes_sense() {
+    let fixture = Fixture::empty();
+    let start = || fixture.engine.apply(UiAction::StartSession { minutes: 25 });
+    assert!(start().unwrap_err().contains("Declare the task"));
+    for title in ["", "  ", "...", "123", "aaaa", "?!"] {
+        assert!(fixture.engine.apply(UiAction::AddTask { title: title.into() }).is_err(), "{title}");
+    }
+    for title in ["数学", "Go", "Übungsblatt 3"] {
+        fixture.act(UiAction::AddTask { title: title.into() });
+    }
+    start().unwrap();
+    assert!(fixture.engine.snapshot().session.is_some());
+    // The same applies to a finished task.
+    let fixture = Fixture::empty();
+    fixture.act(UiAction::AddTask { title: "Study".into() });
+    let id = fixture.engine.snapshot().tasks[0].id.clone();
+    fixture.act(UiAction::UpdateTask { id, title: None, active: None, done: Some(true) });
+    assert!(fixture.engine.apply(UiAction::StartSession { minutes: 25 }).is_err());
+}
+
+#[tokio::test]
+async fn an_unclear_task_never_starts_a_session_silently() {
+    let fixture = Fixture::empty();
+    fixture.engine.set_model_path(&gguf(&fixture.directory)).unwrap();
+    fixture.act(UiAction::FinishOnboarding { consent: true });
+    for title in ["Study biology", "unclear things", "watch fun videos"] {
+        fixture.act(UiAction::AddTask { title: title.into() });
+    }
+    fixture.manager.step().await;
+    fixture.engine.check_tasks().await;
+    assert_eq!((fixture.factory.task_checks(), fixture.factory.starts()), (0, 0), "nothing is judged before a start");
+
+    fixture.act(UiAction::StartSession { minutes: 25 });
+    assert_eq!(gate(&fixture), Some(GateState::Checking));
+    fixture.manager.step().await;
+    fixture.engine.check_tasks().await;
+    let snapshot = fixture.engine.snapshot();
+    assert_eq!((gate(&fixture), snapshot.session.is_none()), (Some(GateState::Unclear), true));
+    let checks: Vec<TaskCheck> = snapshot.tasks.iter().map(|task| task.check).collect();
+    assert_eq!(checks, [TaskCheck::Accepted, TaskCheck::Unclear, TaskCheck::Unclear]);
+    assert!(!fixture.engine.policy().borrow().session_active);
+    assert!(fixture.engine.policy().borrow().strict.is_empty(), "a start by hand restricts nothing while it waits");
+    fixture.manager.step().await;
+    assert_eq!(fixture.manager.status().phase, AiPhase::Idle, "nothing is left to check");
+
+    // One is changed and checked again, the other is confirmed.
+    let [changed, confirmed] = [1, 2].map(|index: usize| snapshot.tasks[index].id.clone());
+    fixture.act(UiAction::UpdateTask { id: changed, title: Some("Write the essay".into()), active: None, done: None });
+    fixture.act(UiAction::ConfirmTask { id: confirmed });
+    assert!(fixture.engine.snapshot().session.is_none());
+    fixture.manager.step().await;
+    fixture.engine.check_tasks().await;
+    let snapshot = fixture.engine.snapshot();
+    assert!(snapshot.gate.is_none());
+    let session = snapshot.session.unwrap();
+    let length = session.ends_at.unwrap() - session.started_at;
+    assert_eq!(length, 25 * 60_000, "the time of the check is not taken away");
+    assert_eq!(fixture.factory.task_checks(), 4);
+    // Every task is used, including the confirmed one.
+    fixture.manager.step().await;
+    fixture.assess(URL, "good").await;
+    assert_eq!(fixture.factory.last_input().unwrap().tasks, ["Study biology", "Write the essay", "watch fun videos"]);
+}
+
+#[tokio::test]
+async fn a_start_can_be_cancelled_or_confirmed_while_it_waits() {
+    let fixture = Fixture::empty();
+    fixture.engine.set_model_path(&gguf(&fixture.directory)).unwrap();
+    fixture.act(UiAction::AddTask { title: "Study".into() });
+    fixture.act(UiAction::StartSession { minutes: 25 });
+    fixture.act(UiAction::StopSession {});
+    assert!(fixture.engine.snapshot().gate.is_none() && fixture.engine.snapshot().session.is_none());
+    assert!(fixture.engine.apply(UiAction::StopSession {}).is_err());
+    fixture.act(UiAction::StartSession { minutes: 25 });
+    let id = fixture.engine.snapshot().tasks[0].id.clone();
+    fixture.act(UiAction::ConfirmTask { id });
+    assert!(fixture.engine.snapshot().session.is_some());
+    assert_eq!(fixture.factory.task_checks(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_ai_a_session_starts_and_says_so() {
+    // The model never becomes ready, fails to load, or gives no valid answer.
+    for (case, limit) in [("slow", 61), ("failing", 4), ("invalid", 1)] {
+        let fixture = Fixture::empty();
+        fixture.engine.set_model_path(&gguf(&fixture.directory)).unwrap();
+        match case {
+            "slow" => fixture.factory.set_load_time(std::time::Duration::from_secs(120)),
+            "failing" => fixture.factory.fail_backend(eclipse_core::model::BackendMode::Cpu),
+            _ => fixture.monitor.set_available(100), // Not enough memory.
+        }
+        fixture.act(UiAction::AddTask { title: "Study".into() });
+        tokio::spawn(fixture.engine.clone().run());
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        fixture.act(UiAction::StartSession { minutes: 25 });
+        // The limit is measured in real time, so only the state of the runtime matters here.
+        if case == "slow" {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            assert_eq!(gate(&fixture), Some(GateState::Checking));
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(limit + 5)).await;
+        let snapshot = fixture.engine.snapshot();
+        assert!(snapshot.session.is_some(), "{case}");
+        assert_eq!(snapshot.tasks[0].check, TaskCheck::NotChecked, "{case}");
+        // It is checked for the next session.
+        fixture.act(UiAction::StopSession {});
+        fixture.act(UiAction::StartSession { minutes: 25 });
+        assert_eq!(fixture.engine.snapshot().tasks[0].check, TaskCheck::Unchecked, "{case}");
+    }
+}
+
+#[tokio::test]
+async fn tasks_of_a_running_session_count_only_after_their_check() {
+    let fixture = Fixture::ready().await;
+    fixture.act(UiAction::AddTask { title: "unclear".into() });
+    fixture.assess(URL, "good").await;
+    assert_eq!(fixture.factory.last_input().unwrap().tasks, ["Study biology"]);
+    fixture.engine.check_tasks().await;
+    let snapshot = fixture.engine.snapshot();
+    assert_eq!(snapshot.tasks[1].check, TaskCheck::Unclear);
+    fixture.assess("https://example.org/2", "good").await;
+    assert_eq!(fixture.factory.last_input().unwrap().tasks, ["Study biology"]);
+    fixture.act(UiAction::ConfirmTask { id: snapshot.tasks[1].id.clone() });
+    fixture.assess("https://example.org/3", "good").await;
+    assert_eq!(fixture.factory.last_input().unwrap().tasks, ["Study biology", "unclear"]);
+    // Without any valid task only the blocklist applies, and the model is released.
+    for task in fixture.engine.snapshot().tasks {
+        fixture.act(UiAction::UpdateTask { id: task.id, title: None, active: None, done: Some(true) });
+    }
+    assert!(fixture.engine.snapshot().session.is_some());
+    assert_eq!(fixture.preflight(URL).unwrap().source, Source::Fallback);
+    assert_eq!(fixture.preflight("https://youtube.com/").unwrap().source, Source::Strict);
+    fixture.manager.step().await;
+    assert_eq!(fixture.manager.status().phase, AiPhase::Idle);
+}
+
+#[tokio::test]
+async fn a_schedule_without_a_task_waits_and_can_always_be_skipped() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = Fixture::empty();
+    let attention = fixture.engine.attention();
+    fixture.act(UiAction::AddSite { list: SiteList::Whitelist, pattern: "allowed.example".into() });
+    fixture.act(UiAction::SaveSchedule { schedule: all_day() });
+    assert_eq!((gate(&fixture), fixture.engine.snapshot().session.is_none()), (Some(GateState::NeedsTask), true));
+    assert_eq!(*attention.borrow(), 1, "the window opens once");
+    fixture.engine.tick_at(now_ms());
+    assert_eq!(*attention.borrow(), 1);
+    {
+        let policy = fixture.engine.policy();
+        assert!(policy.borrow().gate && !policy.borrow().session_active && !policy.borrow().strict.is_empty());
+    }
+    let ordinary = fixture.preflight(URL).unwrap();
+    assert_eq!((ordinary.action, ordinary.source, ordinary.assessment_id), (Action::Block, Source::Gate, None));
+    for (url, source) in [
+        ("https://youtube.com/", Source::Strict),
+        ("https://allowed.example/", Source::Whitelist),
+        ("https://mail.google.com/", Source::Privacy),
+        ("https://www.mybank.com/", Source::Privacy),
+    ] {
+        assert_eq!(fixture.preflight(url).unwrap().source, source, "{url}");
+    }
+    assert!(fixture.engine.apply(UiAction::StartSession { minutes: 5 }).is_err());
+    fixture.act(UiAction::StopSession {});
+    assert_eq!(gate(&fixture), None);
+    fixture.engine.tick_at(now_ms());
+    assert_eq!((gate(&fixture), fixture.preflight(URL).unwrap().source), (None, Source::Inactive));
+}
+
+#[tokio::test]
+async fn a_schedule_continues_with_a_task_and_after_a_restart() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = Fixture::empty();
+    fixture.engine.set_model_path(&gguf(&fixture.directory)).unwrap();
+    fixture.act(UiAction::FinishOnboarding { consent: true });
+    fixture.act(UiAction::SaveSchedule { schedule: all_day() });
+    let engine = reopen(&fixture);
+    assert_eq!(engine.snapshot().gate.unwrap().state, GateState::NeedsTask);
+    drop(engine);
+
+    fixture.act(UiAction::AddTask { title: "unclear".into() });
+    assert_eq!(gate(&fixture), Some(GateState::Checking));
+    assert_eq!(fixture.preflight(URL).unwrap().action, Action::Allow, "a declared task is not punished");
+    fixture.manager.step().await;
+    fixture.engine.check_tasks().await;
+    assert_eq!((gate(&fixture), fixture.preflight(URL).unwrap().source), (Some(GateState::Unclear), Source::Gate));
+    let id = fixture.engine.snapshot().tasks[0].id.clone();
+    fixture.act(UiAction::UpdateTask { id, title: Some("Study biology".into()), active: None, done: None });
+    fixture.manager.step().await;
+    fixture.engine.check_tasks().await;
+    let session = fixture.engine.snapshot().session.unwrap();
+    assert!(session.schedule_id.is_some());
+
+    // Sleep until after the window: the session is over and nothing waits.
+    fixture.engine.tick_at(session.ends_at.unwrap() + 1000);
+    assert!(fixture.engine.snapshot().session.is_none() && gate(&fixture).is_none());
+}
+
+#[tokio::test]
+async fn a_schedule_does_not_interrupt_a_session_and_takes_over_afterwards() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = Fixture::empty();
+    fixture.act(UiAction::AddTask { title: "Study".into() });
+    fixture.act(UiAction::StartSession { minutes: 1 });
+    let manual = fixture.engine.snapshot().session.unwrap();
+    for _ in 0..2 {
+        fixture.act(UiAction::SaveSchedule { schedule: all_day() }); // Two overlapping ones.
+    }
+    assert_eq!(fixture.engine.snapshot().session, Some(manual.clone()));
+    fixture.engine.tick_at(manual.ends_at.unwrap());
+    let scheduled = fixture.engine.snapshot().session.expect("the tasks carry over");
+    assert!(scheduled.schedule_id.is_some());
+    // The second window continues when the first schedule is removed.
+    let first = scheduled.schedule_id.clone().unwrap();
+    fixture.act(UiAction::RemoveSchedule { id: first.clone() });
+    fixture.engine.tick_at(now_ms());
+    let next = fixture.engine.snapshot().session.unwrap().schedule_id.unwrap();
+    assert_ne!(next, first);
+    // One stop is enough for both.
+    fixture.act(UiAction::SaveSchedule { schedule: all_day() });
+    fixture.act(UiAction::StopSession {});
+    fixture.engine.tick_at(now_ms());
+    assert!(fixture.engine.snapshot().session.is_none() && gate(&fixture).is_none());
+}
+
+#[tokio::test]
+async fn setting_the_clock_back_does_not_prolong_a_session() {
+    let fixture = Fixture::ready().await;
+    let before = fixture.engine.snapshot().session.unwrap();
+    let hour = 3_600_000;
+    fixture.engine.tick_at(now_ms() - 5 * hour);
+    let after = fixture.engine.snapshot().session.unwrap();
+    let moved = before.ends_at.unwrap() - after.ends_at.unwrap();
+    assert!((moved - 5 * hour).abs() < 2000, "{moved}");
+    assert_eq!(after.ends_at.unwrap() - after.started_at, hour);
+    fixture.engine.tick_at(now_ms() - 5 * hour + 61 * 60_000);
+    assert!(fixture.engine.snapshot().session.is_none());
+}
+
+#[tokio::test]
+async fn open_ended_sessions_of_earlier_versions_get_an_end() {
+    let fixture = Fixture::ready().await;
+    let file = fixture.directory.path().join("state.json");
+    let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    state["session"]["endsAt"] = serde_json::Value::Null;
+    state["tasks"][0].as_object_mut().unwrap().remove("check");
+    std::fs::write(&file, state.to_string()).unwrap();
+    let engine = reopen(&fixture);
+    let end = engine.snapshot().session.unwrap().ends_at.unwrap() - now_ms();
+    assert!(end > 49 * 60_000 && end <= 50 * 60_000, "{end}");
+    assert_eq!(engine.snapshot().tasks[0].check, TaskCheck::Unchecked);
+}
+
+#[tokio::test]
+async fn finished_tasks_are_a_history_that_can_be_deleted() {
+    let fixture = Fixture::empty();
+    fixture.act(UiAction::AddTask { title: "Confidential essay".into() });
+    fixture.act(UiAction::AddTask { title: "Study".into() });
+    let id = fixture.engine.snapshot().tasks[0].id.clone();
+    fixture.act(UiAction::UpdateTask { id: id.clone(), title: None, active: None, done: Some(true) });
+    assert!(fixture.engine.apply(UiAction::AddTask { title: "study".into() }).is_err(), "already in the list");
+    // Declared again: the same entry, not a second one.
+    fixture.act(UiAction::AddTask { title: "Confidential essay".into() });
+    let tasks = fixture.engine.snapshot().tasks;
+    assert_eq!((tasks.len(), &tasks[1].id, tasks[1].active, tasks[1].done), (2, &id, true, false));
+    fixture.act(UiAction::UpdateTask { id, title: None, active: None, done: Some(true) });
+    fixture.act(UiAction::RemoveFinishedTasks {});
+    assert_eq!(fixture.engine.snapshot().tasks.len(), 1);
+    for entry in std::fs::read_dir(fixture.directory.path()).unwrap() {
+        let path = entry.unwrap().path();
+        assert!(!String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains("Confidential"), "{path:?}");
+    }
+}
+
+// ----- Limits -----
+
+fn limit(kind: LimitKind, target: &str, minutes: u32) -> UiAction {
+    let limit = UsageLimit { id: String::new(), kind, target: target.into(), minutes_per_day: minutes, enabled: true };
+    UiAction::SaveLimit { limit }
+}
+
+/// Sets the counter of a limit as if the time had passed.
+fn reopen_with_usage(fixture: &Fixture, seconds: u64) -> Arc<Engine> {
+    let id = fixture.engine.snapshot().limits[0].limit.id.clone();
+    let day = eclipse_core::usage::local_day(now_ms());
+    let usage = json!({ "date": day, "used": { id: seconds * 1000 } });
+    std::fs::write(fixture.directory.path().join("usage.json"), usage.to_string()).unwrap();
+    reopen(fixture)
+}
+
+#[tokio::test]
+async fn website_limits_work_without_session_task_or_ai() {
+    let fixture = Fixture::empty();
+    fixture.act(limit(LimitKind::Website, "https://www.Example.org/", 30));
+    assert_eq!(fixture.engine.policy().borrow().limits[0].pattern, "example.org");
+    assert_eq!(fixture.preflight(URL).unwrap().source, Source::Inactive);
+    let engine = reopen_with_usage(&fixture, 30 * 60);
+    assert!(engine.snapshot().limits[0].used_up);
+    assert!(engine.policy().borrow().limits[0].used_up);
+    let decide = |url: &str| match engine.preflight(&page(url)).unwrap() {
+        Preflight::Decided { decision } => (decision.action, decision.source, decision.assessment_id),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(decide(URL), (Action::Block, Source::Limit, None));
+    assert_eq!(decide("https://other.example/").1, Source::Inactive);
+    // Also during a session, where the whitelist does not help.
+    for action in [
+        UiAction::AddSite { list: SiteList::Whitelist, pattern: "example.org".into() },
+        UiAction::AddTask { title: "Study".into() },
+        UiAction::StartSession { minutes: 10 },
+    ] {
+        engine.apply(action).unwrap();
+    }
+    assert_eq!(decide(URL).1, Source::Limit);
+    // More time, no time limit, and a new day.
+    let mut changed = engine.snapshot().limits[0].limit.clone();
+    changed.minutes_per_day = 31;
+    engine.apply(UiAction::SaveLimit { limit: changed.clone() }).unwrap();
+    assert_eq!((decide(URL).1, engine.snapshot().limits[0].used_seconds), (Source::Whitelist, 1800));
+    changed.minutes_per_day = 1;
+    engine.apply(UiAction::SaveLimit { limit: changed.clone() }).unwrap();
+    assert_eq!(decide(URL).1, Source::Limit);
+    changed.enabled = false;
+    engine.apply(UiAction::SaveLimit { limit: changed.clone() }).unwrap();
+    assert_eq!(decide(URL).1, Source::Whitelist);
+    engine.apply(UiAction::RemoveLimit { id: changed.id }).unwrap();
+    assert!(engine.snapshot().limits.is_empty());
+    assert_eq!(fixture.factory.requests() + fixture.factory.task_checks(), 0, "AI is not involved");
+}
+
+#[tokio::test]
+async fn limits_count_only_what_a_browser_reports_now() {
+    let fixture = Fixture::empty();
+    let engine = &fixture.engine;
+    fixture.act(limit(LimitKind::Website, "example.org", 30));
+    let id = engine.snapshot().limits[0].limit.id.clone();
+    let problem = || engine.snapshot().limits[0].problem;
+    assert!(problem().unwrap().contains("Chrome is not connected"));
+    engine.connection_changed("1:", true);
+    assert!(problem().unwrap().contains("does not report"));
+    // Two browsers report the same website. The time counts once.
+    engine.connection_changed("2:", true);
+    for _ in 0..12 {
+        engine.report_activity("1:", vec![id.clone(), "unknown".into()]);
+        engine.report_activity("2:", vec![id.clone()]);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    engine.report_activity("1:", vec![]);
+    engine.report_activity("2:", vec![]);
+    assert_eq!((problem(), engine.snapshot().limits[0].used_seconds), (None, 1));
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    engine.tick_at(now_ms());
+    assert_eq!(engine.snapshot().limits[0].used_seconds, 1, "another page is in use");
+    // The browser disappears without a word.
+    engine.report_activity("1:", vec![id]);
+    engine.connection_changed("1:", false);
+    engine.connection_changed("2:", false);
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    engine.tick_at(now_ms());
+    assert_eq!(engine.snapshot().limits[0].used_seconds, 1);
+    assert!(problem().is_some());
+}
+
+#[tokio::test]
+async fn limits_are_checked_for_mistakes() {
+    let fixture = Fixture::empty();
+    for (kind, target, minutes) in [
+        (LimitKind::Website, "nothing", 10),
+        (LimitKind::Website, "example.org", 0),
+        (LimitKind::Website, "example.org", 1441),
+        (LimitKind::Application, "*.exe", 10),
+        (LimitKind::Application, "explorer.exe", 10),
+        (LimitKind::Application, "Project-Eclipse.exe", 10),
+    ] {
+        assert!(fixture.engine.apply(limit(kind, target, minutes)).is_err(), "{target} {minutes}");
+    }
+    fixture.act(limit(LimitKind::Application, "Discord.exe", 10));
+    assert!(fixture.engine.apply(limit(LimitKind::Application, "discord", 20)).is_err(), "twice");
+    fixture.act(limit(LimitKind::Website, "discord.com", 20));
+    assert!(fixture.engine.snapshot().limits[0].problem.is_some(), "applications are not observed");
+}
+
+// ----- Applications -----
+
+struct Apps {
+    fixture: Fixture,
+    desktop: MockDesktop,
+    now: std::cell::Cell<std::time::Instant>,
+}
+
+impl Apps {
+    /// A session in which applications may be observed.
+    async fn ready(titles: bool) -> Self {
+        let fixture = Fixture::ready().await;
+        fixture.settings(json!({ "applicationMonitoring": true, "windowTitles": titles }));
+        Self { fixture, desktop: MockDesktop::default(), now: std::time::Instant::now().into() }
+    }
+
+    /// Shows a window for some seconds. Returns how often it was minimized.
+    async fn use_app(&self, program: &str, title: &str, seconds: u32) -> usize {
+        let before = self.desktop.minimized();
+        for _ in 0..seconds {
+            self.desktop.show(program, title);
+            self.now.set(self.now.get() + std::time::Duration::from_secs(1));
+            self.fixture.engine.look_and_ask(&self.desktop, self.now.get()).await;
+        }
+        self.desktop.minimized() - before
+    }
+}
+
+#[tokio::test]
+async fn applications_are_judged_by_what_the_user_does_in_them() {
+    let apps = Apps::ready(true).await;
+    assert_eq!(apps.use_app("Discord.exe", "good study group", 6).await, 0);
+    assert_eq!(apps.fixture.factory.requests(), 1, "one question for one window");
+    assert_eq!(apps.use_app("Discord.exe", "(4) good study group", 6).await, 0);
+    assert_eq!(apps.fixture.factory.requests(), 1, "a counter is nothing new");
+    let input = apps.fixture.factory.last_input().unwrap();
+    assert_eq!((input.subject, input.host.as_str(), input.tasks.len()), (Subject::Application, "Discord", 1));
+
+    // The same program, but something else.
+    assert!(apps.use_app("Discord.exe", "bad movie night", 1).await == 0, "not judged while switching windows");
+    assert!(apps.use_app("Discord.exe", "bad movie night", 5).await >= 1);
+    assert_eq!(apps.fixture.factory.requests(), 2);
+    let snapshot = apps.fixture.engine.snapshot();
+    assert!(snapshot.restriction.as_ref().unwrap().message.contains("Discord"));
+    assert_eq!((snapshot.blocked.len(), snapshot.blocked[0].application), (1, true));
+
+    // It can be explained, for this program, session and task.
+    let id = snapshot.restriction.unwrap().assessment_id.unwrap();
+    let result = apps.fixture.engine.dispute("ui", &id, "because my group plans the talk").await.unwrap();
+    assert_eq!(result.outcome, DisputeOutcome::Accepted);
+    assert!(result.message.contains("Discord is allowed"), "{}", result.message);
+    assert!(apps.fixture.engine.snapshot().restriction.is_none());
+    assert_eq!(apps.use_app("Discord.exe", "bad movie night", 40).await, 0);
+    apps.fixture.act(UiAction::AddTask { title: "Another".into() });
+    apps.fixture.engine.check_tasks().await;
+    assert!(apps.use_app("Discord.exe", "bad movie night", 5).await >= 1);
+}
+
+#[tokio::test]
+async fn desktop_permissions_are_separate_and_start_switched_off() {
+    let fixture = Fixture::ready().await;
+    assert!(fixture.engine.snapshot().settings.page_reading_consent);
+    let apps = Apps { fixture, desktop: MockDesktop::default(), now: std::time::Instant::now().into() };
+    apps.fixture.act(UiAction::AddSite { list: SiteList::BlockedApps, pattern: "game.exe".into() });
+    // Neither the browser permission nor the title permission alone is enough.
+    apps.fixture.settings(json!({ "windowTitles": true }));
+    assert_eq!(apps.use_app("game.exe", "bad", 5).await, 0);
+    assert_eq!((apps.fixture.factory.requests(), apps.desktop.titles_read.lock().unwrap().len()), (0, 0));
+
+    // Without titles only the name is known.
+    apps.fixture.settings(json!({ "applicationMonitoring": true, "windowTitles": false }));
+    assert_eq!(apps.use_app("tool.exe", "bad secret", 5).await, 0);
+    assert_eq!(apps.fixture.factory.last_input().unwrap().page.title, "");
+    assert!(apps.desktop.titles_read.lock().unwrap().is_empty());
+    assert!(apps.use_app("game.exe", "", 2).await >= 1, "rules of the user need no title");
+
+    // Applications work without permission for pages.
+    apps.fixture.settings(json!({ "pageReadingConsent": false, "windowTitles": true }));
+    apps.fixture.manager.step().await;
+    assert_eq!(apps.fixture.manager.status().phase, AiPhase::Ready);
+    assert!(apps.use_app("tool.exe", "bad", 5).await >= 1);
+    assert_eq!(apps.fixture.preflight(URL).unwrap().source, Source::Fallback);
+
+    // Withdrawing it ends everything at once.
+    apps.fixture.settings(json!({ "applicationMonitoring": false }));
+    let snapshot = apps.fixture.engine.snapshot();
+    assert!(snapshot.restriction.is_none() && snapshot.blocked.is_empty());
+    assert_eq!(apps.use_app("game.exe", "bad", 5).await, 0);
+    apps.fixture.manager.step().await;
+    assert_eq!(apps.fixture.manager.status().phase, AiPhase::Idle);
+}
+
+#[tokio::test]
+async fn essential_and_private_applications_stay_usable_and_unread() {
+    let apps = Apps::ready(true).await;
+    apps.fixture.settings(json!({ "blockNeutral": true }));
+    for list in [SiteList::BlockedApps, SiteList::AllowedApps] {
+        let pattern = if list == SiteList::BlockedApps { "taskmgr.exe" } else { "Editor.exe" };
+        let result = apps.fixture.engine.apply(UiAction::AddSite { list, pattern: pattern.into() });
+        assert_eq!(result.is_ok(), list == SiteList::AllowedApps);
+    }
+    for program in [
+        "explorer.exe",
+        "Taskmgr.exe",
+        "Narrator.exe",
+        "KeePassXC.exe",
+        "chrome.exe",
+        "editor.exe",
+        "project-eclipse.exe",
+    ] {
+        assert_eq!(apps.use_app(program, "bad", 5).await, 0, "{program}");
+    }
+    assert!(apps.desktop.titles_read.lock().unwrap().is_empty());
+    assert_eq!(apps.fixture.factory.requests(), 0);
+}
+
+#[tokio::test]
+async fn enforcement_on_the_desktop_does_not_loop() {
+    let apps = Apps::ready(true).await;
+    apps.fixture.act(UiAction::AddSite { list: SiteList::BlockedApps, pattern: "game".into() });
+    let attention = apps.fixture.engine.attention();
+    // The window comes back every second for a minute.
+    let minimized = apps.use_app("game.exe", "bad", 60).await;
+    assert!((3..=5).contains(&minimized), "{minimized}");
+    assert_eq!(*attention.borrow(), 1, "one notice");
+    assert_eq!(apps.fixture.engine.snapshot().restriction.unwrap().source, Source::Strict);
+    apps.fixture.act(UiAction::StopSession {});
+    assert!(apps.fixture.engine.snapshot().restriction.is_none());
+    assert_eq!(apps.use_app("game.exe", "bad", 5).await, 0);
+}
+
+#[tokio::test]
+async fn application_limits_work_outside_sessions_and_know_only_names() {
+    let fixture = Fixture::empty();
+    fixture.engine.set_model_path(&gguf(&fixture.directory)).unwrap();
+    fixture.settings(json!({ "applicationMonitoring": true, "windowTitles": true }));
+    let apps = Apps { fixture, desktop: MockDesktop::default(), now: std::time::Instant::now().into() };
+    // Nothing needs the foreground window yet.
+    apps.use_app("game.exe", "bad", 3).await;
+    apps.fixture.act(limit(LimitKind::Application, "game.exe", 1));
+    apps.use_app("editor.exe", "bad", 10).await;
+    assert_eq!(apps.fixture.engine.snapshot().limits[0].used_seconds, 0);
+    assert_eq!(apps.use_app("Game.exe", "bad", 55).await, 0);
+    let used = apps.fixture.engine.snapshot().limits[0].used_seconds;
+    assert!((53..=55).contains(&used), "{used}");
+    assert!(apps.use_app("Game.exe", "bad", 10).await >= 1);
+    let snapshot = apps.fixture.engine.snapshot();
+    assert!(snapshot.limits[0].used_up);
+    assert_eq!(snapshot.restriction.unwrap().source, Source::Limit);
+    assert!(apps.desktop.titles_read.lock().unwrap().is_empty());
+    apps.fixture.manager.step().await;
+    assert_eq!((apps.fixture.factory.starts(), apps.fixture.factory.requests()), (0, 0), "AI is not involved");
+}
+
+#[tokio::test]
+async fn a_waiting_schedule_covers_applications_too() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = Fixture::empty();
+    fixture.settings(json!({ "applicationMonitoring": true }));
+    fixture.act(UiAction::AddSite { list: SiteList::AllowedApps, pattern: "music".into() });
+    fixture.act(UiAction::SaveSchedule { schedule: all_day() });
+    let apps = Apps { fixture, desktop: MockDesktop::default(), now: std::time::Instant::now().into() };
+    assert_eq!(apps.use_app("game.exe", "", 1).await, 1);
+    assert_eq!(apps.fixture.engine.snapshot().restriction.unwrap().source, Source::Gate);
+    for program in ["taskmgr.exe", "explorer.exe", "chrome.exe", "music.exe", "keepass.exe"] {
+        assert_eq!(apps.use_app(program, "", 2).await, 0, "{program}");
+    }
+    apps.fixture.act(UiAction::AddTask { title: "Study".into() });
+    assert!(apps.fixture.engine.snapshot().session.is_some());
+    assert_eq!(apps.use_app("game.exe", "", 5).await, 0, "without AI only explicit rules apply");
 }

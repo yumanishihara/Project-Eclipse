@@ -11,6 +11,7 @@
 //! Without arguments a **simulated** keyword classifier is used. With
 //! `--runtime <llama-server> --model <file.gguf>` the real llama.cpp integration runs.
 
+use eclipse_core::activity::MockDesktop;
 use eclipse_core::inference::llama::LlamaFactory;
 use eclipse_core::inference::manager::InferenceManager;
 use eclipse_core::inference::mock::{MockFactory, MockMonitor, Script};
@@ -58,6 +59,8 @@ async fn main() {
         .expect("no other instance");
     tokio::spawn(server.run());
     tokio::spawn(engine.clone().run());
+    let desktop = Arc::new(MockDesktop::default());
+    tokio::spawn(engine.clone().monitor(desktop.clone()));
     print(json!({ "event": "ready", "provider": if runtime.is_some() { "llama.cpp" } else { "simulated" } }));
 
     let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
@@ -85,6 +88,11 @@ async fn main() {
                 _ => mock.script(Script::Raw("invalid".into())),
             }
             Ok(Value::Null)
+        } else if let Some(window) = request.get("window") {
+            // {"window":{"program":"game.exe","title":"..."}}
+            let text = |key: &str| window[key].as_str().unwrap_or_default().to_string();
+            desktop.show(&text("program"), &text("title"));
+            Ok(json!(desktop.minimized()))
         } else if request.get("requests").is_some() {
             Ok(json!(mock.requests()))
         } else {

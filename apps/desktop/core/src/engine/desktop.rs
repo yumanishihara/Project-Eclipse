@@ -1,0 +1,318 @@
+//! Decisions about the application in the foreground.
+//!
+//! The same tasks, rules, cache, model and disputes apply as for websites. What differs is
+//! what is known: the name of the program and, if the user allowed it, the window title.
+//! Without a session only the name is read, and only while an explicit rule needs it.
+
+use super::*;
+use crate::activity::{app_kind, display_name, normalize_app, stable_title, AppKind, Cooldown, Desktop, Foreground};
+use crate::inference::Subject;
+use crate::ui::Restriction;
+use crate::util::sha256_hex;
+use std::time::Instant;
+
+/// A window must be in use this long before it is judged. Switching through windows is not use.
+const SETTLE: Duration = Duration::from_secs(2);
+/// After a failed check the same window is not tried again for this long.
+const RETRY: Duration = Duration::from_secs(30);
+/// Without a new look the last one says nothing about now.
+const LOOK_LIFETIME: Duration = Duration::from_secs(4);
+const LOOK_INTERVAL: Duration = Duration::from_secs(1);
+const CONTEXT: &str = "desktop";
+/// Marks a [`PageRef`] that stands for an application.
+const SCHEME: &str = "app:";
+
+#[derive(Default)]
+pub(super) struct DesktopState {
+    /// The platform can provide the foreground window.
+    pub supported: bool,
+    current: Option<InUse>,
+    cooldown: Cooldown,
+    /// Checked without a result. Not asked again before the time.
+    failed: Option<(String, Instant)>,
+    asking: Option<String>,
+}
+
+struct InUse {
+    app: String,
+    title: Option<String>,
+    since: Instant,
+    seen: Instant,
+}
+
+/// What the caller has to do after a look at the foreground window.
+#[derive(Default)]
+pub struct Look {
+    pub minimize: bool,
+    question: Option<Box<Question>>,
+}
+
+struct Question {
+    page: PageRef,
+    input: ClassificationInput,
+    key: String,
+    context: Context,
+    revision: u64,
+    timeout: Duration,
+}
+
+enum AppRule {
+    Allow,
+    Block(Source, String),
+    Assess,
+}
+
+impl DesktopState {
+    pub fn in_use(&self, now: Instant) -> Option<&str> {
+        let current = self.current.as_ref()?;
+        (now.saturating_duration_since(current.seen) < LOOK_LIFETIME).then_some(current.app.as_str())
+    }
+
+    pub fn forget(&mut self) {
+        *self = Self { supported: self.supported, ..Default::default() };
+    }
+}
+
+fn app_ref(app: &str) -> PageRef {
+    let url = format!("{SCHEME}{app}");
+    PageRef { page_key: sha256_hex(url.as_bytes()), url }
+}
+
+pub(super) fn app_of(page: &PageRef) -> Option<&str> {
+    page.url.strip_prefix(SCHEME)
+}
+
+impl Inner {
+    /// Whether the foreground application has to be known at all.
+    fn looks(&self) -> bool {
+        let settings = &self.state.settings;
+        settings.application_monitoring
+            && !self.closing
+            && (self.focused()
+                || (settings.strict_outside_sessions && !settings.strict_apps.is_empty())
+                || self.state.limits.iter().any(|limit| limit.enabled && limit.kind == LimitKind::Application))
+    }
+
+    fn reads_title(&self, app: &str) -> bool {
+        let settings = &self.state.settings;
+        settings.window_titles
+            && settings.ai_enabled
+            && self.state.session.is_some()
+            && !self.state.valid_tasks().is_empty()
+            && app_kind(app) == AppKind::Ordinary
+            && !settings.allowed_apps.iter().any(|allowed| allowed == app)
+    }
+
+    /// The order is the same as for websites.
+    fn app_rule(&self, app: &str, context: &Context) -> AppRule {
+        let settings = &self.state.settings;
+        let name = display_name(app);
+        let listed = |list: &[String]| list.iter().any(|entry| entry == app);
+        let kind = app_kind(app);
+        if !settings.application_monitoring || self.closing || kind == AppKind::Essential {
+            return AppRule::Allow;
+        }
+        if (self.focused() || settings.strict_outside_sessions) && listed(&settings.strict_apps) {
+            return AppRule::Block(Source::Strict, format!("{name} is on your list of blocked applications."));
+        }
+        if listed(&self.used_up(LimitKind::Application)) {
+            return AppRule::Block(Source::Limit, format!("Your time for {name} is used up for today."));
+        }
+        if !self.focused() || matches!(kind, AppKind::Private | AppKind::Browser) || listed(&settings.allowed_apps) {
+            return AppRule::Allow;
+        }
+        if self.gate_covers() {
+            return AppRule::Block(
+                Source::Gate,
+                format!("A scheduled session has begun. Declare your task or skip the session to use {name}."),
+            );
+        }
+        if self.has_override(&app_ref(app), context) || context.session_id.is_none() || context.tasks.is_empty() {
+            return AppRule::Allow;
+        }
+        AppRule::Assess
+    }
+
+    pub(super) fn app_is_ruled_out(&self, app: &str, context: &Context) -> bool {
+        matches!(self.app_rule(app, context), AppRule::Block(..))
+    }
+}
+
+impl Engine {
+    /// Watches the foreground window as long as something needs it. Never returns.
+    pub async fn monitor(self: Arc<Self>, desktop: Arc<dyn Desktop>) {
+        self.lock().desktop.supported = true;
+        self.changes.send_modify(|count| *count += 1);
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep(LOOK_INTERVAL) => {}
+                _ = desktop.changed() => {}
+            }
+            let mut look = self.look(&*desktop, Instant::now());
+            if let Some(question) = look.question.take() {
+                let engine = self.clone();
+                tokio::spawn(async move { engine.ask(*question).await });
+            }
+        }
+    }
+
+    /// One look at the foreground window, including the reaction to it.
+    pub fn look(&self, desktop: &dyn Desktop, now: Instant) -> Look {
+        let mut inner = self.lock();
+        inner.desktop.supported = true;
+        if !inner.looks() {
+            if inner.desktop.current.is_some() {
+                self.manager.cancel(CONTEXT);
+                inner.desktop.forget();
+            }
+            return Look::default();
+        }
+        let Some((window, app)) = desktop
+            .foreground()
+            .and_then(|Foreground { program, window }| Some((window, normalize_app(&program).ok()?)))
+        else {
+            // The time until now still belongs to the application used before.
+            self.track_now(&mut inner, now);
+            self.manager.cancel(CONTEXT);
+            inner.desktop.current = None;
+            return Look::default();
+        };
+        let title = inner.reads_title(&app).then(|| desktop.title(window)).flatten().map(|title| stable_title(&title));
+        let same = inner.desktop.current.as_ref().is_some_and(|known| known.app == app && known.title == title);
+        if same {
+            self.track_now(&mut inner, now);
+            inner.desktop.current.iter_mut().for_each(|known| known.seen = now);
+        } else {
+            self.track_now(&mut inner, now);
+            self.manager.cancel(CONTEXT);
+            inner.desktop.asking = None;
+            inner.desktop.current = Some(InUse { app: app.clone(), title: title.clone(), since: now, seen: now });
+        }
+        let context = context(&inner);
+        let look = match inner.app_rule(&app, &context) {
+            AppRule::Allow => return Look::default(),
+            AppRule::Block(source, message) => self.restrict(&mut inner, &app, source, message, None, now),
+            AppRule::Assess => {
+                let settled = inner.desktop.current.as_ref().is_some_and(|known| now - known.since >= SETTLE);
+                if !settled {
+                    return Look::default();
+                }
+                self.judge(&mut inner, &app, title, context, now)
+            }
+        };
+        if look.minimize {
+            desktop.minimize(window);
+        }
+        look
+    }
+
+    fn track_now(&self, inner: &mut Inner, now: Instant) {
+        if inner.track(now_ms(), now) {
+            self.announce(inner, true);
+        }
+    }
+
+    /// Uses a known decision or prepares the question for the model.
+    fn judge(&self, inner: &mut Inner, app: &str, title: Option<String>, context: Context, now: Instant) -> Look {
+        let status = self.manager.status();
+        let (true, Some(model)) = (inner.state.settings.ai_enabled, status.model) else { return Look::default() };
+        let title = title.unwrap_or_default();
+        let key = keyed_digest(
+            &inner.state.install_key,
+            &[
+                SCHEME,
+                app,
+                &title,
+                context.session_id.as_deref().unwrap_or_default(),
+                &context.tasks_key,
+                &model.fingerprint,
+                PROMPT_VERSION,
+                POLICY_VERSION,
+            ],
+        );
+        let page = app_ref(app);
+        let input = ClassificationInput {
+            subject: Subject::Application,
+            tasks: context.tasks.clone(),
+            url: page.url.clone(),
+            host: display_name(app),
+            page: PageContent { title, ..Default::default() },
+            explanation: None,
+        };
+        if let Some(label) = inner.cache.get(&key, now_ms()) {
+            if !blocks(&inner.state.settings, label) {
+                return Look::default();
+            }
+            let known = inner.blocked.iter().find(|entry| entry.page_ref == page && !entry.page.resolved);
+            let id = known.map(|entry| entry.page.assessment_id.clone());
+            let id = id.or_else(|| decide(inner, &page, input, &context, label, Source::Cache).assessment_id);
+            let message = format!("{} does not seem to help with your current tasks.", display_name(app));
+            return self.restrict(inner, app, Source::Ai, message, id, now);
+        }
+        let recently = |time: Instant| now.saturating_duration_since(time) < RETRY;
+        if !self.manager.is_ready()
+            || inner.desktop.asking.as_ref() == Some(&key)
+            || inner.desktop.failed.as_ref().is_some_and(|(failed, time)| *failed == key && recently(*time))
+        {
+            return Look::default();
+        }
+        inner.desktop.asking = Some(key.clone());
+        let timeout = Duration::from_secs(inner.state.settings.assessment_timeout_seconds.into());
+        let question = Question { page, input, key, context, revision: inner.revision, timeout };
+        Look { minimize: false, question: Some(Box::new(question)) }
+    }
+
+    /// The answer is used by the next look, if the window is still the same.
+    async fn ask(&self, question: Question) {
+        let Question { page, input, key, context, revision, timeout } = question;
+        let result = self.manager.classify(CONTEXT, &input, timeout).await;
+        let mut inner = self.lock();
+        if inner.desktop.asking.as_ref() == Some(&key) {
+            inner.desktop.asking = None;
+        }
+        match result {
+            Ok(label) if inner.revision == revision => {
+                let lifetime = Millis::from(inner.state.settings.cache_hours.max(1)) * 60 * MINUTE;
+                inner.cache.put(key, label, now_ms(), lifetime);
+                if blocks(&inner.state.settings, label) {
+                    decide(&mut inner, &page, input, &context, label, Source::Ai);
+                }
+                self.changes.send_modify(|count| *count += 1);
+            }
+            Ok(_) | Err(InferenceError::Cancelled) => {}
+            Err(_) => inner.desktop.failed = Some((key, Instant::now())),
+        }
+    }
+
+    /// For tests: a look and, if necessary, the question that follows from it.
+    #[cfg(any(test, feature = "mock-provider"))]
+    pub async fn look_and_ask(&self, desktop: &dyn Desktop, now: Instant) -> bool {
+        let mut look = self.look(desktop, now);
+        if let Some(question) = look.question.take() {
+            self.ask(*question).await;
+        }
+        look.minimize
+    }
+
+    /// Minimizes and explains, but not too often.
+    fn restrict(
+        &self,
+        inner: &mut Inner,
+        app: &str,
+        source: Source,
+        message: String,
+        assessment_id: Option<String>,
+        now: Instant,
+    ) -> Look {
+        let Some(reaction) = inner.desktop.cooldown.act(app, now) else { return Look::default() };
+        let restriction = Restriction { name: display_name(app), source, message, assessment_id };
+        if reaction.notify || inner.restriction.as_ref() != Some(&restriction) {
+            inner.restriction = Some(restriction);
+            self.changes.send_modify(|count| *count += 1);
+        }
+        if reaction.notify {
+            self.attention.send_modify(|count| *count += 1);
+        }
+        Look { minimize: true, question: None }
+    }
+}

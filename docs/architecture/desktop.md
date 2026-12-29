@@ -1,6 +1,6 @@
 # Desktop Architecture
 
-The desktop application in `apps/desktop/` decides which browser pages a focus session allows. The Chrome extension reports pages and carries out decisions locally. Windows 11 x64 is the current product target; native Windows acceptance remains incomplete. This document describes source behavior, not proof that intended requirements are satisfied. [Requirements](../requirements.md) owns requirement status, defects and unresolved designs; the [roadmap](../roadmap.md) assigns later stages. Desktop application monitoring and recreational time limits are not implemented.
+The desktop application in `apps/desktop/` decides what a focus session allows, in Chrome and on the desktop, and keeps the daily limits. The Chrome extension reports pages and carries out decisions locally. Windows 11 x64 is the current product target; native Windows acceptance remains incomplete. This document describes source behavior, not proof that intended requirements are satisfied. [Requirements](../requirements.md) owns requirement status, defects and unresolved designs; the [roadmap](../roadmap.md) assigns later stages.
 
 ## Components
 
@@ -15,6 +15,7 @@ flowchart LR
     Engine[Decision engine] <--> Store[(Local files)]
     Engine <--> Manager[Inference manager]
     UI[Main window, settings, tray] <--> Engine
+    Watch[Foreground window] <--> Engine
   end
   Host <-->|Named pipe| Engine
   Manager <-->|Loopback HTTP| Llama[llama-server]
@@ -23,20 +24,51 @@ flowchart LR
 | Path | Responsibility |
 | --- | --- |
 | `core/src/engine.rs` | Sessions, tasks, rules, assessments, disputes, policy revisions. The only authority |
+| `core/src/engine/start.rs` | The way into a session: declared task, check by AI, waiting schedule |
+| `core/src/engine/limits.rs`, `usage.rs` | Daily limits and today's counters |
+| `core/src/engine/desktop.rs`, `activity.rs` | Judging and minimizing applications; program names, protected programs, cool-down |
 | `core/src/rules.rs`, `schedule.rs` | Website patterns, private sites, time windows |
 | `core/src/store.rs`, `cache.rs` | Atomic state file with backup; decision cache |
 | `core/src/inference/` | Loading, memory limits, fallback, prompt, GGUF check, `llama-server` control |
 | `core/src/ipc.rs`, `protocol.rs`, `framing.rs` | Authenticated local connection and message validation |
-| `core/src/platform/` | OS transport, paths, resource samples and process primitives. Windows is the current target; Unix supports development/tests and portability groundwork, not accepted macOS support |
+| `core/src/platform/` | Foreground window (`windows_desktop.rs`), OS transport, paths, resource samples and process primitives. Windows is the current target; Unix supports development/tests and portability groundwork, not accepted macOS support |
 | `native-host/` | Bridge started by Chrome. It has no rules, storage or logs |
 | `src-tauri/` | Windows, tray, dialogs, autostart, installer |
 | `ui/` | HTML, CSS and TypeScript without a framework |
 
 ## Sessions And Background Operation
 
-`Engine::apply` accepts timed and open-ended manual starts without requiring a task. `tick_at` starts due schedules without a task-declaration gate; stopping dismisses currently due windows, and startup recovers eligible session/schedule state. Active unfinished tasks supply the classification context. The intended task/duration gates (ECL-052/ECL-053) and safe pending-task/recovery UX are not implemented; D-01 remains open. A taskless session can still apply deterministic blocking.
+A session needs a current task and an end. A start by hand takes 1 to 1440 minutes. A schedule ends with its window.
 
-The Tauri shell starts Rust engine/IPC tasks and hides the main window on close. Schedules and inference supervision do not rely on frontend timers. Hidden startup still creates a WebView. This is a tray application, not an independently managed OS service; the mock-provider headless example is test/development infrastructure. A UI redesign need not move policy into the frontend or create a service.
+```mermaid
+stateDiagram-v2
+  [*] --> NeedsTask: schedule begins without a task
+  [*] --> Checking: start with a task
+  NeedsTask --> Checking: task added
+  Checking --> Session: task is clear, or AI cannot check it
+  Checking --> Unclear: task is not clear or not productive
+  Unclear --> Checking: task changed
+  Unclear --> Session: "Keep it as it is"
+  Session --> [*]: end, or "End session"
+  NeedsTask --> [*]: "Skip this session"
+  Unclear --> [*]: "Skip" or "Cancel"
+```
+
+- AI checks a task only after the user started a session or a scheduled one began. The result is saved with the task until its title changes. AI that is off, missing, failing or slower than 60 seconds does not prevent a session: the task counts as "not checked" and is checked at the next start.
+- The user has the last word: a task can always be kept as it is, and a session can always be skipped, canceled or ended.
+- While a **scheduled** session waits for a task or a clearer one, ordinary websites and applications wait too. Private websites, the whitelist, allowed applications and everything in the list of protected programs stay usable. A start by hand restricts nothing until the session begins.
+- A task that is added or changed during a session counts after its check. If no valid task is left, only rules of the user apply until there is one.
+- A schedule does not interrupt a running session. It takes over afterwards if its window is still open, with the same tasks. Ending a session skips every window that is open at that moment.
+- `tick_at` runs every second. After sleep or a restart it looks only at the current time: a session whose end has passed is over. If the clock is set back, the session moves with it and does not become longer. Sessions without an end from version 0.4 receive the default length.
+
+All of this runs in Rust and does not need a window. Closing a window destroys its web view and releases its memory. The tray icon creates the window again. With `--hidden`, which autostart uses, no web view is created. This is a tray application, not a system service:
+
+| Event | Result |
+| --- | --- |
+| Window closed | Eclipse continues |
+| **Quit Eclipse** | Releases every restriction, ends the AI runtime and the process |
+| Sign-out or shutdown | Windows ends the process. The session continues after the next start if its end has not passed |
+| Crash | The AI runtime ends with the process. The extension releases its rules after the lease. Minimized windows can be restored as usual |
 
 ## Decisions
 
@@ -44,26 +76,44 @@ The first matching row wins:
 
 | Order | Rule | Result |
 | --- | --- | --- |
-| 1 | No session (unless strict blocking also applies outside sessions) | Allow |
-| 2 | Blocklist | Block. No AI and no dispute |
-| 3 | Private website | Allow without assessment content; password-page exclusion is a later content-script check, currently incomplete |
-| 4 | Whitelist | Allow |
-| 5 | Accepted explanation for this page, these tasks and this session | Allow until it expires |
-| 6 | Saved decision | As saved |
-| 7 | Session/task/consent/model eligible AI: `PRODUCTIVE`, `NEUTRAL`, `UNPRODUCTIVE` | Block `UNPRODUCTIVE`, and `NEUTRAL` if the user chose so |
-| 8 | AI off, unavailable, too slow or invalid answer | Allow and say so |
+| 1 | Blocklist, during sessions or always if the user chose so | Block. No AI and no dispute |
+| 2 | Daily limit used up | Block until midnight. No AI and no dispute |
+| 3 | No session, and no scheduled one waits | Allow |
+| 4 | Private website, or a protected or private application | Allow without reading it |
+| 5 | Whitelist or allowed application | Allow |
+| 6 | A scheduled session waits for a task | Block |
+| 7 | Accepted explanation for this page or application, these tasks and this session | Allow until it expires |
+| 8 | Saved decision of this session | As saved |
+| 9 | AI: `PRODUCTIVE`, `NEUTRAL`, `UNPRODUCTIVE` | Block `UNPRODUCTIVE`, and `NEUTRAL` if the user chose so |
+| 10 | AI off, not permitted, unavailable, too slow or invalid answer | Allow and say so |
 
 The model only assigns a label. It never decides about enforcement, and it cannot change rules or settings.
 
-Ordinary assessment applies deterministic rules first and requires AI enabled, page-reading consent and active tasks. No-session rules prevent ordinary classification outside focus sessions, even when strict blocking outside sessions is enabled. This is not yet proof of the complete session-only contract: pending work and disputes need cancellation/authorization hardening (S2-03/S2-08/S3-01). Runtime residency is a separate concern. The prompt currently includes only ten sorted task titles, an undisclosed context limitation recorded as S2-07.
+AI needs a session, a valid task, the setting **Check pages with AI**, and the permission for what it judges: page reading for websites, application monitoring for applications. Every current task reaches the prompt completely; the number of current tasks is limited to ten and the application says so.
+
+### Daily Limits
+
+A limit is a website pattern or a program name and a number of minutes. Limits work with and without a session and never involve AI, a task or an explanation. The extension reports every five seconds which limits the tab in use belongs to, by identifier and without an address. The engine counts the time between two ticks once per limit, no matter how many browsers report it. Gaps of more than three seconds, such as sleep, are not counted. `usage.json` holds the counters of the current day only.
+
+If the source of the activity is missing, the limit shows why it is not tracked. Eclipse does not guess and does not treat a closed browser as an attempt to avoid a limit. Known imprecision: time counts while the page or window is in front, also if nobody is at the computer and if a session covers the page.
+
+### Applications
+
+Off by default. With permission, Eclipse sees the file name of the program in front, and only during sessions, while a scheduled session waits, or while an application limit exists. The window title has a further permission and is read only during a session, never for protected or private programs and browsers. It is not saved.
+
+Windows reports a change of the foreground window as an event (`SetWinEventHook`); a look every second covers the rest. A window is judged after it stayed in front for two seconds. Counters in titles are ignored. The answer is kept for the session like that of a page, and dropped if the situation changed meanwhile.
+
+The only action is to minimize the window. Eclipse never closes a program, so no unsaved work is lost. If a window returns, Eclipse waits 3 seconds, and 30 seconds after three times within two minutes. It explains itself at most once a minute. Programs with administrator rights are not affected, because Windows does not allow it.
+
+`activity.rs` lists the protected programs: the Windows shell, sign-in and security dialogs, Task Manager, settings, terminals and installers, accessibility tools, and Eclipse itself. They can neither be blocked nor limited. Password managers and similar programs are private. Browsers are left to the extension.
 
 A dispute sends the explanation with the same page to the model. An accepted one allows that page for a limited time. If AI is unavailable, the page is allowed for 10 minutes and marked as not checked.
 
 ## Outdated Results
 
-Ordinary assessment captures a policy `revision`; the engine rejects applying a result if that revision changes or inference is canceled. The service worker revalidates preflight/assessment document, address, connection and revision; content-run IDs reject superseded replies. Old-context labels may still be cached under their old key, not applied as current decisions.
+The engine captures the policy `revision` and the situation (session, tasks, consent, blocked entry) before each request to the model, for pages, disputes, applications and tasks. A result is dropped if anything changed meanwhile, even if it changed back. Leaving a page, a tab or the session also cancels the request in `llama-server`.
 
-Disputes have narrower checks: current blocked record, task/session identity and strict blocking are checked before/after inference, but a full revision/consent barrier and equivalent worker reply binding are missing (S2-03). Document/run checks do not cancel native work by themselves (S2-08). These are defects against ECL-044/ECL-055, not exceptions allowing stale results.
+The service worker compares document, address, connection and revision again before a page receives an answer. Runs in the content script reject answers to earlier runs.
 
 ## Protocol
 
@@ -76,9 +126,10 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 | `assess {context, page, content}` | Decision for the supplied text |
 | `cancel {context}` | Stop a check |
 | `dispute {context, assessmentId, explanation}` | Explain a blocked page |
+| `activity {limits}` | Which daily limits the tab in use belongs to |
 | `open_app` | Show or start the application |
 
-`page` has the sanitized address and a SHA-256 page key derived from a normalized address (not a reversible copy of the full raw address). `content` has title, description, headings, recognized search and text sample. Requests are `{v, id, type, payload}`, answers `{v, replyTo, ok, payload | error}`. The events `policy` and `host` are pushed. Framing and typed-body validation reject malformed/oversized requests, but unknown envelope fields are discarded, offline `open_app` skips full body validation, and accepted large policies can exceed the frame limit (S2-06).
+`page` has the sanitized address and a SHA-256 page key derived from a normalized address (not a reversible copy of the full raw address). `content` has title, description, headings, recognized search and text sample. Requests are `{v, id, type, payload}`, answers `{v, replyTo, ok, payload | error}`. The events `policy` and `host` are pushed. Malformed, oversized and unknown fields are refused, also by the host while the application is not running. The largest configuration that can be saved fits into one message. The fields `gate` and `limits` of the policy are optional for the extension, so that it still works with version 0.4 of the application.
 
 ## AI Runtime
 
@@ -115,17 +166,19 @@ GGUF use depends on application header validation and the selected llama.cpp run
 
 ## Loss of the Connection
 
-- Eclipse is quit: it publishes an empty desktop policy before shutdown to release desktop-owned rules/overlays. Delivery and rule mutation must succeed; release failure is not silently acceptable. Independent popup rules remain unchanged.
-- The connection is lost: AI overlays are cleared; desktop strict rules use session end/a 30-minute logical lease and one-minute alarms. Chrome scheduling and S2-04 recovery defects mean this is not a verified hard wall-clock removal guarantee. Policy session storage and persistent DNR rules have different restart lifetimes.
+- Eclipse is quit: it first publishes a policy without rules, and the extension releases them. Independent popup rules remain unchanged.
+- The connection is lost: overlays of AI and of a waiting session are cleared. The blocklist stays until the end of the session and at most 30 minutes. Used-up limits stay at most 30 minutes and not longer than the day. An alarm checks this once a minute, so the release can be up to about a minute late, or later while the computer sleeps.
+- Chrome refuses a change of its rules: the extension repeats it after 1, 5 and 15 seconds and then once a minute. The popup says so.
 - Eclipse starts again: it continues a session that has not ended.
+- During a session without a connection, the window of Eclipse says that websites are not covered. It does not blame the user, because a closed Chrome is normal.
 
 ## Privacy and Security
 
 - There is no telemetry and no remote service. The application connects only to its own `llama-server`. The WebView2 installer may download the Microsoft runtime if it is missing.
-- Assessment requires a session, independent page-reading consent and an active task; private-window assessment is rejected. Separately opted-in metadata extraction has a different lane and can operate outside sessions, including ordinary sensitive sites.
-- Required exclusions include form/sensitive input values, editables, hidden body text and frames. The sampler's descendant visibility/password exclusions and asynchronous active-tab checks are incomplete (S2-01/S2-02); do not describe them as verified protections. No defect authorizes collecting those data.
+- Reading a page requires a session, a valid task and the permission for it. Private windows are never read or reported; the blocklist and used-up limits apply there. Permissions for page reading, page extraction, applications and window titles are independent of each other. Separately opted-in metadata extraction has a different lane and can operate outside sessions, including ordinary sensitive sites.
+- Not read: form values, editable and hidden text, frames, and pages with a password field. Only the page in the tab in use is read.
 - Addresses lose credentials, query and fragment before they leave the extension.
-- Raw page text and explanations are transient, not written to disk/logs. Saved decisions contain keyed labels/timestamps; state/backup files hold tasks, lists, schedules, session recovery, settings and bounded temporary overrides. Connection credentials and content-free diagnostics have separate purposes. The authoritative [data inventory](../requirements.md#data-governance) specifies retention/boundaries; save/deletion reporting defects are S2-05.
+- Raw page text and explanations are transient, not written to disk/logs. Saved decisions contain keyed labels/timestamps; state/backup files hold tasks, lists, schedules, session recovery, settings and bounded temporary overrides. Connection credentials and content-free diagnostics have separate purposes. The authoritative [data inventory](../requirements.md#data-governance) specifies retention/boundaries. A deletion is confirmed only after it reached the disk.
 - The named pipe accepts only the same Windows user and no remote clients. Both sides prove that they know a key from the private data folder. Other programs of the same user are not a boundary: they could also read that key.
 - Chrome starts the host only for the extension IDs in its registration, and the application checks the ID again.
 - The web view has a strict content security policy and can call only the commands in `src-tauri/src/main.rs`. File paths come from native dialogs.
@@ -133,14 +186,16 @@ GGUF use depends on application header validation and the selected llama.cpp run
 
 ## Known Limits
 
-- Chrome only. Other browsers and desktop applications are not monitored.
+- Chrome only. Other browsers are recognized as browsers but not covered. Applications are covered on Windows only, by program and title, not by content.
 - The list of private websites cannot be complete.
 - A page can remove or cover the overlay with enough effort. The overlay is an aid for the user, not a security boundary.
-- Same-address content without a title change is not checked again.
+- Content that changes without a new address or title is checked again after some seconds, and less often on pages that change all the time.
 - Websites can detect the extension through its block page.
 
 ## Platform Boundaries
 
 Platform-independent decisions, schedules, protocol models and inference supervision remain in `core/`; OS primitives stay explicit in `platform/` and shell/build/installer code. Windows named pipes, registry registration, job objects, NSIS and DLL collection are current Windows implementations, not portable contracts.
+
+The foreground window has a trait (`activity::Desktop`) with an implementation for Windows only. Without one, the settings say that applications cannot be seen.
 
 macOS, especially Apple Silicon and the intended MacBook Neo minimum target, remains unverified. Unix sockets/data paths are groundwork, not completed product support. Runtime library collection, native registration/distribution, macOS lifecycle/child cleanup, unified-memory measurement and WebKit UI acceptance need Stage 5 work. Computers without discrete GPUs require CPU/integrated-device validation, not an assumption that dedicated VRAM exists. Cross-platform design review applies to each stage; no new monitor, permission, service or framework is authorized by these expectations.

@@ -8,6 +8,7 @@ pub const MAX_TASK_CHARS: usize = 200;
 pub const MAX_LIST_ENTRIES: usize = 1000;
 pub const MAX_SCHEDULES: usize = 50;
 pub const MAX_EXPLANATION_CHARS: usize = 500;
+pub const MAX_LIMITS: usize = 100;
 
 /// The label a classifier assigns. This is an observation, not an enforcement decision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +17,23 @@ pub enum Label {
     Productive,
     Neutral,
     Unproductive,
+}
+
+/// Whether a declared task may guide a session. A task that is unchecked or unclear does not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskCheck {
+    /// New or changed. It is checked when a session starts, or at once during a session.
+    #[default]
+    Unchecked,
+    /// AI found it clear and productive.
+    Accepted,
+    /// AI did not, so the user has to change or confirm it.
+    Unclear,
+    /// The user confirmed it.
+    Confirmed,
+    /// AI was not available. It is valid for this session and checked again for the next one.
+    NotChecked,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,7 +47,37 @@ pub struct Task {
     #[serde(default)]
     pub done: bool,
     #[serde(default)]
+    pub check: TaskCheck,
+    #[serde(default)]
     pub created_at: Millis,
+}
+
+impl Task {
+    pub fn is_current(&self) -> bool {
+        self.active && !self.done
+    }
+    pub fn is_valid(&self) -> bool {
+        matches!(self.check, TaskCheck::Accepted | TaskCheck::Confirmed | TaskCheck::NotChecked)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LimitKind {
+    Website,
+    Application,
+}
+
+/// A daily time limit for something the user picked.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageLimit {
+    pub id: String,
+    pub kind: LimitKind,
+    /// An entry as in the blocklist, or the name of a program.
+    pub target: String,
+    pub minutes_per_day: u32,
+    pub enabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -37,7 +85,7 @@ pub struct Task {
 pub struct Session {
     pub id: String,
     pub started_at: Millis,
-    /// `None` is an open-ended session.
+    /// `None` only in files of earlier versions, which had open-ended sessions.
     pub ends_at: Option<Millis>,
     /// Set when a schedule started the session.
     #[serde(default)]
@@ -190,6 +238,14 @@ pub struct Settings {
     pub strict_outside_sessions: bool,
     /// The user agreed that page text may be read during focus sessions.
     pub page_reading_consent: bool,
+    /// The user agreed that Eclipse may see which application is in the foreground, for
+    /// sessions and for limits. Independent of both browser permissions.
+    pub application_monitoring: bool,
+    /// The user also agreed that window titles are read during sessions.
+    pub window_titles: bool,
+    /// Applications that are always blocked during sessions, and ones that never are.
+    pub strict_apps: Vec<String>,
+    pub allowed_apps: Vec<String>,
     pub ai_enabled: bool,
     pub block_neutral: bool,
     pub assessing_display: AssessingDisplay,
@@ -216,6 +272,10 @@ impl Default for Settings {
             builtin_privacy: true,
             strict_outside_sessions: false,
             page_reading_consent: false,
+            application_monitoring: false,
+            window_titles: false,
+            strict_apps: Vec::new(),
+            allowed_apps: Vec::new(),
             ai_enabled: true,
             block_neutral: false,
             assessing_display: AssessingDisplay::Indicator,
@@ -271,6 +331,7 @@ pub struct Persisted {
     pub tasks: Vec<Task>,
     pub session: Option<Session>,
     pub schedules: Vec<Schedule>,
+    pub limits: Vec<UsageLimit>,
     pub dismissed: Vec<Dismissed>,
     pub overrides: Vec<Override>,
 }
@@ -287,6 +348,7 @@ impl Default for Persisted {
             tasks: Vec::new(),
             session: None,
             schedules: Vec::new(),
+            limits: Vec::new(),
             dismissed: Vec::new(),
             overrides: Vec::new(),
         }
@@ -295,7 +357,12 @@ impl Default for Persisted {
 
 impl Persisted {
     pub fn active_tasks(&self) -> Vec<String> {
-        self.tasks.iter().filter(|task| task.active && !task.done).map(|task| task.title.clone()).collect()
+        self.tasks.iter().filter(|task| task.is_current()).map(|task| task.title.clone()).collect()
+    }
+
+    /// The tasks decisions are based on.
+    pub fn valid_tasks(&self) -> Vec<String> {
+        self.tasks.iter().filter(|task| task.is_current() && task.is_valid()).map(|task| task.title.clone()).collect()
     }
 }
 

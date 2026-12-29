@@ -13,7 +13,7 @@
 
 use eclipse_core::inference::llama::LlamaFactory;
 use eclipse_core::inference::manager::{AiPhase, InferenceManager};
-use eclipse_core::inference::{prompt, ClassificationInput, InferenceError, PageContent};
+use eclipse_core::inference::{prompt, ClassificationInput, InferenceError, PageContent, Subject};
 use eclipse_core::model::{BackendMode, Label, ModelConfig, Settings};
 use eclipse_core::platform::SystemMonitor;
 use serde_json::{json, Value};
@@ -44,6 +44,7 @@ fn read_cases(file: &Path) -> Vec<Case> {
                     other => panic!("unknown label {other:?}"),
                 },
                 input: ClassificationInput {
+                    subject: Subject::Page,
                     tasks: vec![text(&case["assignment"])],
                     host: url.split('/').nth(2).unwrap_or_default().to_string(),
                     url,

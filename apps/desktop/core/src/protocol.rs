@@ -42,6 +42,10 @@ pub enum Body {
         explanation: String,
     },
     OpenApp {},
+    /// Which limited websites the active tab belongs to, by the identifiers from the policy.
+    Activity {
+        limits: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -121,6 +125,9 @@ fn valid(body: &Body) -> bool {
     match body {
         Body::GetPolicy {} | Body::OpenApp {} => true,
         Body::Preflight { page } => page_ok(page),
+        Body::Activity { limits } => {
+            limits.len() <= crate::model::MAX_LIMITS && limits.iter().all(|id| !id.is_empty() && id.len() <= 64)
+        }
         Body::Cancel { context } => context_ok(context),
         Body::Assess { context, page, content } => {
             context_ok(context)

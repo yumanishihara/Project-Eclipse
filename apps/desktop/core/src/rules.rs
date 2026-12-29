@@ -4,13 +4,15 @@
 //!
 //! 1. Blocking is not active: allow.
 //! 2. Strict blocklist: block. Neither AI, a whitelist entry nor a dispute overrides it.
-//! 3. Privacy exclusion: allow, and never read the page.
-//! 4. Whitelist: allow without AI.
-//! 5. Valid override from a dispute: allow.
-//! 6. Everything else needs an assessment (cache, AI, then the traditional fallback),
+//! 3. Used-up daily limit: block, also outside sessions. The user set it, so nothing
+//!    overrides it either.
+//! 4. Privacy exclusion: allow, and never read the page.
+//! 5. Whitelist: allow without AI.
+//! 6. Valid override from a dispute: allow.
+//! 7. Everything else needs an assessment (cache, AI, then the traditional fallback),
 //!    which the engine performs because it needs page content.
 //!
-//! A page that matches rule 2 and rule 3 is blocked without being read.
+//! A page that matches rule 2 or 3 and rule 4 is blocked without being read.
 
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -29,6 +31,7 @@ pub struct PageAddress {
 pub enum RuleMatch {
     Inactive,
     Strict,
+    Limit,
     Privacy,
     Whitelist,
     Override,
@@ -39,6 +42,8 @@ pub struct RuleInput<'a> {
     pub session_active: bool,
     pub strict_outside_sessions: bool,
     pub strict: &'a [String],
+    /// Websites whose daily limit is used up.
+    pub limited: &'a [String],
     pub whitelist: &'a [String],
     pub privacy: &'a [String],
     pub builtin_privacy: bool,
@@ -46,12 +51,12 @@ pub struct RuleInput<'a> {
 }
 
 pub fn evaluate(input: &RuleInput, page: &PageAddress) -> RuleMatch {
-    let strict = matches_any(input.strict, page);
-    if !input.session_active {
-        return if input.strict_outside_sessions && strict { RuleMatch::Strict } else { RuleMatch::Inactive };
-    }
-    if strict {
+    if (input.session_active || input.strict_outside_sessions) && matches_any(input.strict, page) {
         RuleMatch::Strict
+    } else if matches_any(input.limited, page) {
+        RuleMatch::Limit
+    } else if !input.session_active {
+        RuleMatch::Inactive
     } else if matches_any(input.privacy, page) || (input.builtin_privacy && is_sensitive(page)) {
         RuleMatch::Privacy
     } else if matches_any(input.whitelist, page) {
@@ -286,6 +291,7 @@ mod tests {
             session_active: true,
             strict_outside_sessions: false,
             strict,
+            limited: &[],
             whitelist,
             privacy,
             builtin_privacy: true,
@@ -374,6 +380,22 @@ mod tests {
         inactive.strict_outside_sessions = true;
         assert_eq!(evaluate(&inactive, &page("https://example.com/")), RuleMatch::Strict);
         assert_eq!(evaluate(&inactive, &page("https://other.test/")), RuleMatch::Inactive);
+    }
+
+    #[test]
+    fn a_used_up_limit_applies_everywhere_but_behind_the_blocklist() {
+        let sites = list(&["example.com"]);
+        let none = Vec::new();
+        let target = page("https://example.com/");
+        for session_active in [true, false] {
+            let mut limited = input(&none, &sites, &sites);
+            limited.limited = &sites;
+            limited.has_override = true;
+            limited.session_active = session_active;
+            assert_eq!(evaluate(&limited, &target), RuleMatch::Limit);
+            limited.strict = &sites;
+            assert_eq!(evaluate(&limited, &target) == RuleMatch::Strict, session_active);
+        }
     }
 
     #[test]

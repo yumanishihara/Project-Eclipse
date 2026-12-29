@@ -160,7 +160,14 @@ mod tests {
     }
 
     fn with_task(title: &str) -> Persisted {
-        let task = Task { id: "1".into(), title: title.into(), active: true, done: false, created_at: 0 };
+        let task = Task {
+            id: "1".into(),
+            title: title.into(),
+            active: true,
+            done: false,
+            check: Default::default(),
+            created_at: 0,
+        };
         Persisted { tasks: vec![task], ..Default::default() }
     }
 

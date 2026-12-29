@@ -8,7 +8,7 @@ Current target: Windows 11 x64 and Chrome 116 or newer. Native Windows/Chrome/We
 2. Start Eclipse and decide whether it may read pages during sessions.
 3. In Eclipse, open **Settings → Browser and help → Open extension folder**.
 4. In Chrome, open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and select that folder.
-5. Reload pages that were already open and verify **Chrome connected**. A connection indicator does not prove that every blocking rule was installed; see the known defects in [requirements](requirements.md#known-implementation-defects).
+5. Reload pages that were already open and verify **Chrome connected**. If Chrome refuses a blocking rule, the popup of the extension says so.
 
 If you already loaded the extension from a repository folder, remove that copy first. Its settings start again.
 
@@ -19,19 +19,25 @@ Eclipse does not include or download a model.
 1. Obtain a local GGUF chat model. The existing recommendation remains Qwen3.5-4B as `Q4_K_M`; it is not bundled or preselected. **Settings → AI → Find models online** opens a search. Check publisher, file provenance and license.
 2. Choose **Choose GGUF file**.
 
-Memory and performance depend on model, quantization, runtime/backend, context and other applications. Eclipse estimates system RAM and dedicated VRAM separately; integrated/unified/shared memory is not an additional VRAM budget. No verified minimum memory or GPU-family guarantee is established here. CPU-only and GPU/split mechanisms exist but require native validation. Keep drivers compatible with the pinned runtime. Without a model, deterministic blocklists still work. GPU-only with advanced layers set to zero currently has a CPU-selection defect (S3-02); do not treat that configuration as proof of GPU execution.
+Memory and performance depend on model, quantization, runtime/backend, context and other applications. Eclipse estimates system RAM and dedicated VRAM separately; integrated/unified/shared memory is not an additional VRAM budget. No verified minimum memory or GPU-family guarantee is established here. CPU-only and GPU/split mechanisms exist but require native validation. Keep drivers compatible with the pinned runtime. Without a model, deterministic blocklists still work. **GPU only** never runs on the CPU alone; it shows an error instead.
 
 ## Use
 
-1. Write a productive task and mark it **Working on this**. Active unfinished tasks supply context, but the current prompt silently limits/truncates task titles (S2-07).
-2. Choose a length and start the session.
-3. A page that does not fit is covered. Choose **This page is relevant** to explain why you need it.
+1. Write what you want to get done, such as "Biology chapter 4 summary", and mark it **Working on this**. While you type, Eclipse suggests your earlier tasks.
+2. Choose a length and start the session. If AI is available, it first checks whether the task is clear. If it is not, change the task or choose **Keep it as it is**. Without AI the session starts at once.
+3. A page that does not fit is covered. Choose **This page is relevant** to explain why you need it. The blocklist and used-up limits accept no explanation.
 
-Closing the main window keeps the Rust engine running in the notification area; it does not create a separate background service. **Quit Eclipse** requests release of desktop-owned blocking and runtime shutdown. Independent **Website blocking** in the extension popup stays unchanged, and desktop rule-release failures remain S2-04. Re-enter a destination after a redirect; disabling rules does not restore the original page automatically. For schedules, enable **Start Eclipse when you sign in**.
+**Schedules** start sessions at fixed times. If no task is declared then, Eclipse opens its window and asks for one, and ordinary websites and applications wait. **Skip this session** is always possible. Turn on **Start Eclipse when you sign in** for schedules.
 
-Current source can start manual/scheduled sessions without tasks and exposes open-ended starts. The intended mandatory task gate and selected-duration manual flow are not yet enforced (ECL-052/ECL-053). Ordinary AI requests require session/task/consent; pending work and disputes need further hardening. Outside-session deterministic blocking is not AI classification. Recreational limits and desktop app monitoring are planned, not operational features.
+**Applications** (Windows): under **Settings → Applications** you can allow Eclipse to see which program is in front, and separately to read window titles. During sessions, Eclipse then minimizes programs that do not fit. It never closes them.
 
-The extension's **Page extraction** (`extractionEnabled`) separately authorizes seven-field metadata snapshots for the panel, including outside focus sessions. Desktop page-reading consent (`pageReadingConsent`) authorizes necessary local assessment content only with an eligible session/task. Neither opt-in implies the other; neither grants desktop activity-monitoring consent. Known sampler/visibility defects mean the intended exclusions are not yet fully satisfied. Use synthetic pages for acceptance and never send real captured content to coding agents or external AI services.
+**Limits**: under **Settings → Limits** you choose minutes per day for a website or a program. Limits also work without a session and never use AI. A limit for a program needs the permission above. If Eclipse cannot see whether the target is in use, the limit says so.
+
+Closing a window keeps Eclipse running in the notification area. **Quit Eclipse** ends every restriction of Eclipse and the AI runtime. The separate **Website blocking** switch in the extension popup stays as it is. After a redirect to the block page, enter the address again.
+
+**Page extraction** in the extension is a separate permission for the metadata panel. No permission includes another one. Use synthetic pages for tests, and never send real page content to external AI services.
+
+Your earlier tasks stay in the list until you remove them or choose **Delete finished tasks**.
 
 ## Build It Yourself
 
@@ -88,8 +94,10 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 | AI runs on the CPU although there is a GPU, or **GPU only** shows an error | The reason is shown under **Settings → AI**, with details in `ai.log` (**Settings → Privacy → Open data folder**). Update the GPU driver, close programs that use much GPU memory, then choose **Try again**. "No GPU support" means that a CPU-only `llama-server` is in use: install Eclipse again, or choose **Use the included version** under **Advanced**. |
 | AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, choose a smaller model or lower the limits under **Advanced**. |
 | Page checks take too long | Use the GPU, a smaller model, or a longer limit. |
-| A page is not checked | Assessment needs a session, an active task and page-reading consent. Applicable privacy/whitelist rules can skip it. Login-page detection is intended to skip assessment but is incomplete (S2-01), not a guaranteed exclusion. Reload pages opened before extension installation. |
-| A website stays blocked without a session | Check **Website blocking** in the extension popup and **Also block outside sessions** in Eclipse. |
+| A page is not checked | A check needs a session, a clear task and the permission to read pages. Private sites, the whitelist and pages with a password field are skipped. Reload pages that were open before the extension was installed. The popup shows the reason. |
+| A website stays blocked without a session | Check **Website blocking** in the extension popup, and **Also block outside sessions** and **Limits** in Eclipse. |
+| A program is minimized again and again | It is on your list, its limit is used up, or it does not fit your task. The window of Eclipse says which. Add it to **Allowed applications**, or explain it there. |
+| A limit says **Not tracked** | Connect Chrome, or allow Eclipse to see the program in front. Time before that is not counted. |
 | Eclipse does not start | Another copy may be running. Look in the notification area. Settings are in `%LOCALAPPDATA%\ProjectEclipse`; a damaged file is kept and replaced. |
 
 ## Remove
