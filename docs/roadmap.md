@@ -4,7 +4,7 @@
 
 The application/package/manifest development baseline remains **0.4.1**, with Chrome minimum **116**. No version change, release tag or publication is assigned by this roadmap. The desktop browser integration is present; its existence is not acceptance on Windows, Chrome, WebView2 or real GPUs.
 
-[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 was documentation-only. **The project owner authorized Stages 1-5 of Phase II on the `phase-ii` branch**, created from `main` at `70c653a362eba31289b84cc8303d4418b3fab248`; UI redesign, additional browsers, automatic updates and distribution stay excluded. Progress and evidence are recorded in [Phase II validation](../tests/manual/phase-ii-validation.md). Beyond that authorization, listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
+[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 was documentation-only. **The project owner authorized Stages 1-5 of Phase II on the `phase-ii` branch**, created from `main` at `70c653a362eba31289b84cc8303d4418b3fab248`; the owner later added incognito windows, more browsers, macOS applications, the check of the connection, model downloads and the task history. UI redesign, automatic updates and distribution stay excluded. Progress and evidence are recorded in [Phase II validation](../tests/manual/phase-ii-validation.md). Beyond that authorization, listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
 
 ## Current Capability Map
 
@@ -14,9 +14,12 @@ The application/package/manifest development baseline remains **0.4.1**, with Ch
 | Extension alone | Holds the last rules for a limited time; the older blocking switch continues until it is moved to the application |
 | Browser integration | Sessions, rules, local inference, disputes, tray and installer; the defects of Stage 1 are corrected with regression tests |
 | Sessions | Declared and checked task, chosen duration, schedules that wait for a task |
-| Applications and limits | Implemented on Windows, tested with a simulated desktop; acceptance on a real desktop open |
+| Browsers | Chromium browsers and Firefox; a browser without the extension can be kept minimized during sessions. Safari open |
+| Models | Five evaluated models can be downloaded; Eclipse says which fit the computer |
+| Task history | Search, summary and exceptions per task |
+| Applications and limits | Implemented on Windows and macOS, tested with a simulated desktop; acceptance on a real desktop open |
 | Background operation | Rust logic runs without a window or web view; no separate system service |
-| Platforms | Windows 11 x64 target with incomplete native acceptance; the core compiles and is tested on macOS, without a supported application there |
+| Platforms | Windows 11 x64 with incomplete native acceptance; an unsigned application for Apple Silicon without any |
 
 ## Sequential Stages
 
@@ -60,19 +63,21 @@ Validate Windows 11 with installed Chrome/native host, WebView2, tray/autostart,
 
 Exit gate: platform-specific installation/browser/inference/resource/accessibility evidence, explicit supported versus unverified configurations, and recorded limitations. Additional browsers need separately scoped contracts and acceptance. Signing/publication/distribution choices remain D-05, not an assigned release.
 
-### Phase III - macOS
+### macOS
 
-Not authorized or started. The review in Stage 5 found this remaining work:
+The application, monitoring of applications and the Metal runtime were added to Phase II. Open:
 
-| Area | Exists | Missing |
-| --- | --- | --- |
-| Decisions, sessions, limits, storage, protocol | Shared code, tests run on macOS in CI | |
-| Applications | Interface `activity::Desktop`; names without `.app` | An implementation with the macOS workspace API, bundle identifiers, hiding instead of minimizing, Accessibility permission for titles |
-| Browser connection | Unix socket and host manifest folder | Check with installed Chrome, signed host |
-| Inference | CPU and device discovery through llama.cpp; unified memory counts once | Metal build of the runtime, choice of the layer count for unified memory, measurements |
-| Processes | Watching process ends the runtime after a crash | Check on real hardware, app sleep |
-| Shell | Tauri code without Windows calls outside marked places | Menu bar behavior, autostart, WebKit check, packaging, signing and notarization |
-| Hardware | | Everything for Apple Silicon with 8 GB, including the MacBook Neo minimum target |
+| Area | Missing |
+| --- | --- |
+| Real computer | Every check in [desktop acceptance](../tests/manual/desktop-acceptance.md#macos), first of all on 8 GB, the MacBook Neo minimum target |
+| Unified memory | Measurements. Today the estimate counts it once |
+| Distribution | Apple developer account, signature, notarization, disk image |
+| Safari | An extension inside the application: Xcode, native code in Swift, signature |
+| Intel | Not planned; the runtime is for Apple Silicon only |
+
+### Browsers
+
+Open: a run in Google Chrome, Brave, Opera and Vivaldi on real computers, and entries in the extension stores. Firefox keeps the extension permanently only with a signature by Mozilla.
 
 ## Cross-Stage Rules
 

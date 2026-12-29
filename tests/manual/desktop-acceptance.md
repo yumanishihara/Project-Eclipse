@@ -2,7 +2,7 @@
 
 Checks that need a real computer. **None of them has been executed.** Automated coverage is in the [validation record](phase-ii-validation.md).
 
-Use a separate Chrome profile and invented tasks, pages and explanations only. For each check, note the date, commit, Windows and Chrome version, settings, what you expected, what happened, and pass, fail, blocked or not run. Requirement and defect IDs refer to the [register](../../docs/requirements.md). A corrected defect that appears again is a failure.
+Unless something else is said, "browser" means Chrome; [the other browsers](#9-other-browsers) have a section of their own. Use a separate browser profile and invented tasks, pages and explanations only. For each check, note the date, commit, Windows and Chrome version, settings, what you expected, what happened, and pass, fail, blocked or not run. Requirement and defect IDs refer to the [register](../../docs/requirements.md). A corrected defect that appears again is a failure.
 
 To record memory, use Task Manager → Details with the columns **Peak working set**, **Working set** and **Dedicated GPU memory** for `llama-server.exe`, `eclipse-desktop.exe` and `msedgewebview2.exe`. Eclipse shows its own values under **Settings → AI**, and `ai.log` in the data folder records them. Write down which value comes from where. Estimates are not measurements.
 
@@ -14,7 +14,7 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] The first start asks for permission to read pages. Both answers work.
 - [ ] After loading the extension folder, Eclipse shows **Chrome connected** within 30 seconds.
 - [ ] Installing again over a running Eclipse with Chrome open reports no locked file, keeps the settings and reconnects within a minute.
-- [ ] **Repair connection** works after `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.project_eclipse.host` was deleted.
+- [ ] **Repair connections** works after `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.project_eclipse.host` was deleted.
 
 ### 2. Window, Tray and Background
 
@@ -53,6 +53,8 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] Without a model, the session starts and the task is shown as not checked.
 - [ ] A schedule without a task opens the window. Ordinary pages and, with permission, programs wait. Task Manager, settings, the start menu, sign-out, Narrator and Magnifier stay usable. **Skip this session** ends the wait.
 - [ ] A schedule ends at the right time. Test sleep across the start and the end, a restart of Windows during a session, and a changed clock and time zone.
+- [ ] Write a part of an earlier task, with a small error: it is suggested. Its summary and the number of sessions are right under **Settings → Tasks**.
+- [ ] Keep an accepted page for a task. It opens in the next session with this task and not with another one.
 - [ ] After a session, open ten pages and programs: `llama-server.exe` does not start, and the number of saved decisions stays 0.
 
 ### 5. Applications
@@ -65,6 +67,10 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] Password managers and mail programs are not judged.
 - [ ] Test with the screen readers and other tools you rely on. Report programs that should be protected.
 - [ ] An explanation allows a program until the time shown.
+
+- [ ] During a session, turn the extension off at `chrome://extensions`. After about 20 seconds of use, the browser is minimized and not closed, and Eclipse says why. **Set up** keeps it usable for 5 minutes.
+- [ ] Turn the extension on again: the restriction ends within seconds. Restart the browser during a session: it is not minimized.
+- [ ] End the session or add the browser to **Allowed applications** while it is restricted: it stays open. Another browser with the extension is never affected.
 
 ### 6. Limits
 
@@ -87,6 +93,8 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] A text file renamed to `.gguf` is refused with a clear message.
 - [ ] Ten pages that fit a task and ten that do not: note each label and the time.
 - [ ] A sensible explanation is accepted and a meaningless one rejected.
+- [ ] **Download a model**: note which models Eclipse says fit, and compare with the computer. Download Qwen3.5-4B, stop, quit Eclipse, start it and continue. The model is used afterwards, also without the internet.
+- [ ] Turn off the network during a download: Eclipse waits, tries again and says so. **Delete** frees the space.
 
 For the accuracy of the whole pipeline, run this in `apps/desktop`. It uses the prompt, options and decisions of the application with the cases in `evaluations/`. Use `--backend cpu` for the second run, and `--limit 20` to try it first:
 
@@ -99,17 +107,30 @@ cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<f
 - [ ] A removed task, limit and list entry is no longer in any file of `%LOCALAPPDATA%\ProjectEclipse`.
 - [ ] Uninstalling removes the program folder, the autostart entry and the registration of the messaging host. Data is deleted only if chosen.
 
-## Apple Silicon
+### 9. Other Browsers
 
-There is no macOS application yet, and **no compatibility is claimed**, neither for Apple Silicon in general nor for the MacBook Neo (A18 family, 8 GB of unified memory), the intended minimum. CI shows only that the core compiles and that its tests pass on a Mac of GitHub.
+For Edge, Brave, Opera, Vivaldi and Firefox, as far as you use them. Note the version.
 
-These checks can be made on such a computer before Phase III:
+- [ ] Eclipse lists the browser if it is installed, and not if it is not.
+- [ ] The steps under **Set up** are right for this browser. It is shown as connected under its own name, also when two browsers are open.
+- [ ] A site on the blocklist is redirected, a page that does not fit is covered, and an explanation opens it.
+- [ ] The switch for private windows is where Eclipse says. With it, private windows follow the rules; without it, Eclipse says that they are not covered.
+- [ ] One limit counts together in two browsers.
+- [ ] Firefox: after a restart the extension is gone, Eclipse notices it during a session, and loading it again restores access.
+- [ ] Safari on a Mac is listed as not covered.
+
+## macOS
+
+Nobody has used the macOS application on a real computer, and **no compatibility is claimed**, neither for Apple Silicon in general nor for the MacBook Neo (A18 family, 8 GB of unified memory), the intended minimum. CI builds it, starts it and tests the core on a virtual Mac.
+
+Build it as described in the [guide](../../docs/desktop-guide.md#build-it-yourself).
 
 - [ ] Note model, chip, memory and macOS version.
-- [ ] `cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider` in `apps/desktop`.
-- [ ] The same with `ECLIPSE_TEST_LLAMA_SERVER` and `ECLIPSE_TEST_MODEL`, using a `llama-server` with Metal of the release named in `runtime.json`.
-- [ ] Run `llama-server` with the recommended model and a context of 2048, once with `--gpu-layers all` and once with `0`. In Activity Monitor, note the memory, compressed memory, swap and memory pressure while loading, working and idle. Memory is shared, so there is one number, not two.
-- [ ] Repeat with Chrome and ten tabs open. Note the time for one check and whether macOS starts to swap.
-- [ ] End the test program with a signal and check that `llama-server` ends too.
-
-After Phase III, repeat the sections above with menu bar, Accessibility permission, hiding of applications, sleep, and installation.
+- [ ] Moved to **Applications** and allowed in the system settings, it starts. The icon appears in the menu bar. Closing the window keeps it running, and **Quit Eclipse** ends it and `llama-server`.
+- [ ] Sections 3, 4, 6 and 9 above, with Chrome.
+- [ ] Without the Accessibility permission, an application that does not fit is hidden, and comes back from the Dock with its content.
+- [ ] With it, only the window is minimized, and titles are used. Taking the permission away again causes no error.
+- [ ] Finder, Dock, System Settings, Activity Monitor, VoiceOver and the window to force applications to quit are never hidden.
+- [ ] Autostart, sleep during a session, and signing out.
+- [ ] The recommended model on the GPU (Metal). In Activity Monitor, note the memory, compressed memory, swap and memory pressure while loading, working and idle. Memory is shared, so there is one number, not two. Repeat with ten tabs open.
+- [ ] End Eclipse in Activity Monitor and check that `llama-server` ends too.

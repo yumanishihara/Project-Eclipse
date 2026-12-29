@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Project Eclipse consists of a desktop application targeting Windows 11 and a Chrome Manifest V3 extension. The application manages focus sessions and daily limits, checks task relevance with local inference, and can observe which program is in front on Windows; the extension carries out browser decisions. Native Windows acceptance is incomplete. macOS/Apple Silicon and the MacBook Neo minimum target are intended but unverified. Anti-circumvention is not a goal.
+Project Eclipse consists of a desktop application for Windows 11 and macOS and a Manifest V3 extension for Chromium browsers and Firefox. The application manages focus sessions and daily limits, checks task relevance with local inference, and can observe which program is in front; the extension carries out browser decisions. Native Windows acceptance is incomplete. The macOS application can be built but was never used on a real Mac; the MacBook Neo minimum target is unverified. Anti-circumvention is not a goal.
 
 ## Document Responsibilities
 
@@ -44,16 +44,17 @@ The only supported unpacked extension root is `apps/chrome-extension/`. Load tha
 | `apps/chrome-extension/extraction/` | Page metadata, URL and search helpers |
 | `apps/chrome-extension/desktop/` | Connection to the application, rules for blocklist and limits, activity reports |
 | `apps/chrome-extension/assessment/` | Page checks and overlay |
-| `apps/desktop/` | Windows application, messaging host and installer |
+| `apps/desktop/` | Desktop application for Windows and macOS, messaging host and installer |
+| `apps/chrome-extension/browser.js` | What differs between browsers |
 | `apps/chrome-extension/popup/` | State of session and page, older blocking switch |
 | `apps/chrome-extension/pages/` | Static local redirect destination |
-| `tests/integration/browser/` | Tests in Chromium with the messaging host and engine; need Playwright |
+| `tests/integration/browser/` | Tests in Chromium and Firefox with the messaging host and engine; need Playwright |
 | `tests/` | Dependency-free JS unit/top-level integration tests, separately provisioned browser tests, fixtures and manual procedures |
 | `apps/desktop/core/tests/` | Rust integration tests; Rust unit tests also remain inline |
 | `evaluations/` | Synthetic model datasets, offline evaluation tooling/tests and historical outputs; not production inference |
 | `tests/fixture-server.mjs` | Manual-only loopback fixture server |
 
-There is no build step, framework, remote service or dependency requirement for the extension.
+There is no framework, remote service or dependency requirement for the extension, and no build step except the generated manifest for Firefox.
 
 ## Architecture Validation And Governance
 

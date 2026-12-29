@@ -134,20 +134,94 @@ The browser tests of the commits for Stages 2, 3 and 4 had failed in CI. Two cau
 ### Cross-Platform Review
 
 - Shared code (`core` without `platform/`) contains no call to an operating system. Windows calls are in `platform/windows.rs` and `platform/windows_desktop.rs`, macOS and Linux calls in `platform/unix.rs`.
-- Applications are identified by a lowercase name without path, `.exe` or `.app`. Two programs with the same file name are not distinguished. A macOS version should prefer bundle identifiers, which the same field can hold.
+- Applications are identified by a lowercase name without path, `.exe` or `.app`. Two programs with the same file name are not distinguished.
 - Memory is described as RAM and dedicated GPU memory. Unified memory counts as RAM only.
 - The protocol between Chrome, host and application is the same everywhere. Registration and the local connection are specific to each system.
-- The remaining macOS work is in the [roadmap](../../docs/roadmap.md#phase-iii---macos).
+- The remaining macOS work is in the [roadmap](../../docs/roadmap.md#macos).
+
+## Completion of the Requirements
+
+After Stage 5 the owner asked for private browsing, more browsers, macOS applications, a check of the extension connection, model downloads and a task history. The section [Results](phase-ii-report.md#6-tests) of the report has the counts. "Real" below means the real program, "simulated" a stand-in.
+
+### Audit
+
+The status before this work was taken from the source and tests at `231c349`, not from documents. The final status counts what was executed.
+
+| Issue | Before | After | Main evidence |
+| --- | --- | --- | --- |
+| 1 Switching tabs | Implemented, insufficiently verified: Chromium only | Fully implemented and verified by automation | `desktop.test.mjs`, `incognito.test.mjs` (tabs and windows during a check) in Chromium and Edge |
+| 2 Dynamic content | Fully implemented and verified | Same, also in Firefox | `desktop.test.mjs` (address, late title, hostile page), `firefox.test.mjs` |
+| 3 Private browsing | Partially: outside the consent and the rules of the owner | Fully implemented and verified by automation | [Private browsing](#private-browsing) |
+| 4 Background operation | Implemented, insufficiently verified | Same: CI closes the window on Windows; tray, sleep and sign-out need a real computer | Installer job in CI, `sessions.test.mjs` |
+| 5 RAM and VRAM | Implemented, insufficiently verified | Same: compared with real use on the CPU for five models; no GPU | [Models](#models), `resources.rs` |
+| 6 Model installation | Not implemented (choosing a file only) | Fully implemented; complete downloads and real GPUs insufficiently verified | `tests/library.rs`, `models.rs`, `desktop-ui.test.mjs`, Hugging Face |
+| 7 Several browsers | Not implemented | Partially: seven of the Chromium family and Firefox; run in Chromium, Edge and Firefox. Safari is blocked by the need for a signed macOS application | [Browsers](#browsers) |
+| 8 Applications | Partially: Windows only | Implemented for Windows and macOS, insufficiently verified on real desktops | `engine.rs`, `windows_desktop.rs`, `tests/macos.rs` |
+| 9 Simpler extension | Partially: side panel and own switch | Fully implemented and verified by automation. DNR stays as the mechanism (D-07) | `desktop-enforcement.test.mjs`, `privacy.test.mjs` |
+| 10 Connection | Partially: a message when no browser is connected | Implemented, insufficiently verified on real desktops | `engine.rs`: `a_browser_without_its_extension_waits_during_a_session`, `an_extension_that_stops_answering_counts_as_missing`, `desktop-ui.test.mjs` |
+| 11 Task history | Partially: titles, simple suggestions | Fully implemented and verified by automation | `task-suggestions.test.mjs`, `an_accepted_page_can_be_kept_for_one_task_only` |
+| 12 Sessions and limits | Fully implemented and verified by automation | Same | Stage 4, `sessions.test.mjs` |
+| 13 AI only in sessions | Fully implemented and verified by automation | Same | [Borders of a focus session](#borders-of-a-focus-session) |
+
+"Verified by automation" is not acceptance on a real computer. That is open for every issue.
+
+### Private Browsing
+
+Each path that keeps something was read. The left column is the prohibition in ECL-065.
+
+| Must not happen | Why it cannot | Test |
+| --- | --- | --- |
+| Saved or shared decisions, in either direction | `engine/incognito.rs` never calls the cache | `decisions_about_incognito_pages_never_enter_or_leave_the_cache` |
+| Kept explanations | No override is created; the page opens until it is left | `an_accepted_explanation_for_an_incognito_page_leaves_nothing_behind` (reads every file afterwards), `an_exception_from_a_regular_window_is_not_used_in_an_incognito_window` |
+| Traces in the task history | Only overrides can be kept for a task | `an_answer_without_ai_or_from_a_private_page_cannot_be_kept` |
+| State that outlives the page | One entry per document and tab, removed by eight events | `the_decision_about_an_incognito_page_ends_with_its_situation`, `an Incognito page that is left or closed is forgotten` (browser) |
+| Late answers with an effect | The ticket of the entry is compared | `a_late_answer_about_an_incognito_page_changes_nothing` |
+| Reuse in llama.cpp | `cache_prompt: false`, and the slot is overwritten before the next request | `the_runtime_holds_nothing_of_an_incognito_page_when_the_next_request_starts`, `an_incognito_page_shares_no_prompt_state` (real `llama-server`) |
+| Traces in logs, files or extension storage | Logs have no such field; the storage holds only the policy | `nothing about Incognito pages is written to a file` (browser, reads all files and both storage areas) |
+| Loss of the designation | A request without it counts as private | `a_page_of_unknown_origin_counts_as_incognito` |
+
+Regular pages still use saved decisions, and both kinds of windows share one limit counter: `both kinds of windows use one daily limit, without session or AI`.
+
+### Browsers
+
+| Browser | Version | Where | Result |
+| --- | --- | --- | --- |
+| Chromium of Playwright | 1.63.0 | Linux, here and in CI | All browser suites |
+| Microsoft Edge | 159.0.4402.72 | Linux, here | `desktop` 25 of 25 and `incognito` 16 of 16, at `e959f33` |
+| Firefox | 162.0, geckodriver 0.37.1 | Linux, here; the version of the runner in CI | 6 of 6 |
+| Google Chrome, Brave, Opera, Vivaldi, Safari | | | **Not run** |
+
+### Models
+
+The downloader ran against Hugging Face on 29 December 2026: all five models are offered with the expected license, file name, size and SHA-256. Of each, a few megabytes were received, the download was stopped, continued and deleted. No complete model was downloaded. The complete path, with errors, damaged files and a full check, is tested with a local server.
+
+The real header of each file, with its tokenizer, was joined with empty weights and loaded by `llama-server` b13735 on the CPU, 2048 tokens. This shows that Eclipse and the runtime know the architecture and how much memory they use. It **says nothing about answers**.
+
+| Model | Estimate, MiB | Used, MiB |
+| --- | --- | --- |
+| Qwen3.5-4B | 3559 | 3579 |
+| Qwen3.5-9B | 5865 | 5949 |
+| Qwen3-4B-Instruct-2507 | 3358 | 3167 |
+| Granite 4.1 8B | 5804 | 5668 |
+| Granite 4.1 3B | 2747 | 2522 |
+
+Processor with AMX, 4 threads. Used is the peak of the process, which was reached while loading and did not change afterwards.
+
+### Correction to the Browser Tests
+
+In CI the Incognito tests once ran until the end of the job. A request to a page that had just been closed was never answered, and the test waited for it. The tests now give up after 15 seconds, and each file after 5 minutes. No expectation was changed.
 
 ## Not Verified
 
 None of this could be checked in the container or in CI:
 
-- Google Chrome on Windows with the installed messaging host, its blocking rules, alarms and private windows.
+- Google Chrome, Edge, Brave, Opera, Vivaldi and Firefox on Windows or a Mac, with the installed messaging host, its blocking rules, alarms and private windows.
 - Tray, autostart, sign-out, sleep, scaling and Narrator on a real Windows desktop.
 - Observing and minimizing other programs: Store applications, full screen, administrator rights, several screens. Only a window of the test itself was minimized.
 - Any computation on a GPU, dedicated GPU memory, several GPUs, and real memory pressure.
 - The recommended model: loading, memory with its real weights, speed on a PC, accuracy of the prompts, including the new ones for tasks and applications.
-- Everything on Apple Silicon beyond compiling and testing the core.
+- A browser without its extension being minimized on a real desktop.
+- A complete download of a real model.
+- The macOS application on a real Mac: permissions, menu bar, sleep, Metal, memory.
 
 The procedures are in [desktop acceptance](desktop-acceptance.md).

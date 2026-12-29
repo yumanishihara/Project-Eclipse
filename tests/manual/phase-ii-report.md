@@ -4,7 +4,7 @@ Branch `phase-ii`, based on `main` at `70c653a362eba31289b84cc8303d4418b3fab248`
 
 ## Verdict
 
-**Not ready to merge yet.** No known defect is open, and every automated suite passes. But nobody has used this version on a real Windows computer with Chrome, with a GPU or with the recommended model. See [before merging](#9-before-merging).
+**Not ready to merge yet.** No known defect is open, and every automated suite passes. But nobody has used this version on a real Windows computer or Mac, with Chrome, with a GPU or with the recommended model. See [before merging](#9-before-merging).
 
 ## 1. Stages
 
@@ -14,6 +14,7 @@ Branch `phase-ii`, based on `main` at `70c653a362eba31289b84cc8303d4418b3fab248`
 | 2 Core stabilization | Implemented but requires native validation (Chrome on Windows) | `apps/chrome-extension/assessment/`, `desktop/`; `apps/desktop/core/src/engine.rs`, `store.rs`, `cache.rs`, `ipc.rs`, `protocol.rs` |
 | 3 Inference and memory | Implemented but requires hardware validation (GPU, real model) | `core/src/inference/`, `core/src/platform/` |
 | 4 New functions | Implemented but requires native validation (real desktop) | `core/src/engine/start.rs`, `limits.rs`, `desktop.rs`; `usage.rs`, `activity.rs`, `platform/windows_desktop.rs`; `chrome-extension/desktop/activity.js`; `src-tauri/`, `ui/` |
+| Completion | Implemented; private browsing, history and extension verified by automation, the rest needs real computers | [Below](#completion-of-the-requirements) |
 | 5 Integration | Partially completed: automated validation, reviews and documents are done, the physical tests are not | `core/tests/`, `tests/integration/browser/`, `docs/` |
 
 New for the user:
@@ -24,6 +25,18 @@ New for the user:
 - Daily limits for websites and programs, without AI.
 - Earlier tasks are suggested while typing and can be deleted together.
 - Closing a window releases its web view; everything else continues.
+
+### Completion of the Requirements
+
+After Stage 5 the owner asked for more. The status of each of the 13 issues, before and after, is in the [audit](phase-ii-validation.md#audit).
+
+- **Private browsing** follows the same rules once the user allows the extension there. No decision about such a page is kept anywhere (ECL-065, D-06).
+- **Extension**: the side panel is gone, and the desktop application decides about all blocking (D-07). DNR stays as the tool of the browser, because covering a page from a script would let the request reach the website.
+- **Browsers**: one extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox, found and connected by Eclipse. [What was run where](phase-ii-validation.md#browsers). Safari is blocked by the need for a signed application with native code.
+- **Missing extension**: such a browser is minimized during a session, never closed (D-08).
+- **macOS**: an unsigned application with monitoring of applications and Metal.
+- **Models**: five evaluated models can be downloaded, with a statement whether they fit the computer (D-09).
+- **Task history** with better search, summaries and exceptions per task (D-10).
 
 ## 2. Audit Findings
 
@@ -79,7 +92,7 @@ New in Phase II:
 
 ## 4. Production Inference
 
-**The recommended model was not run.** Hugging Face cannot be reached from the environment, and there is no GPU. There are therefore no numbers for accuracy, wrong blocks, wrong allowances or real speed, and the older Ollama results do not replace them. This includes the new prompts for tasks and applications.
+**The recommended model was not run.** The instructions for this work asked to avoid large downloads and heavy AI tests, and the environment has no GPU. There are therefore no numbers for accuracy, wrong blocks, wrong allowances or real speed, and the older Ollama results do not replace them. This includes the new prompts for tasks and applications.
 
 What was run: the complete production pipeline (`core/examples/pipeline.rs`) with a real `llama-server` b13735 and a tiny model with random weights, 40 cases, context 2048. This shows that prompt, grammar, timeout and decision work together, and nothing about quality.
 
@@ -91,43 +104,42 @@ cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<f
 
 ## 5. macOS
 
-Phase III can proceed mainly by adding platform code. A rewrite is not necessary.
+The application can be built for Apple Silicon and starts on a virtual Mac in CI. It observes the application in front, hides it or minimizes its window, and runs llama.cpp with Metal. It is not signed. Open work is in the [roadmap](../../docs/roadmap.md#macos).
 
-- Shared: decisions, sessions, schedules, limits, storage, protocol, inference control.
-- Windows only: `platform/windows.rs`, `platform/windows_desktop.rs`, the installer, registry entries.
-- Prepared: the interface `activity::Desktop`, program names without `.app`, a watching process that ends the runtime, memory that counts unified memory once.
-- Missing: watching and hiding applications, Accessibility permission, a Metal build of the runtime, menu bar, packaging, signing, and every measurement. The full list is in the [roadmap](../../docs/roadmap.md#phase-iii---macos).
-- Risk: an 8 GB Mac shares its memory between macOS, Chrome and the model, which needs about 3 GB. Whether that works is unknown.
+Risk: an 8 GB Mac shares its memory between macOS, the browser and the model, which needs about 3.6 GB. Whether that works is unknown.
 
 ## 6. Tests
 
+State of `e959f33`:
+
 | Suite | Where | Kind | Result |
 | --- | --- | --- | --- |
-| Extension: unit and contract tests (`npm test`) | Linux | Simulated Chrome | 413 passed |
-| Rust core, unit | Linux | Unit | 94 passed |
-| Rust engine (`tests/engine.rs`) | Linux | Simulated AI, desktop and disk errors | 54 passed |
-| Rust connection (`tests/ipc.rs`) | Linux | Real local connection | 11 passed |
+| Extension and interface, unit and contract tests (`npm test`) | Linux | Simulated browser | 185 passed. The 413 of Stage 5 included the tests of the removed side panel and its data |
+| Rust core, unit | Linux | Unit | 103 passed |
+| Rust engine (`tests/engine.rs`) | Linux | Simulated AI, desktop and disk errors | 69 passed |
+| Rust connection (`tests/ipc.rs`) | Linux | Real local connection | 12 passed |
+| Model downloads (`tests/library.rs`) | Linux | Local server; Hugging Face on request | 6 passed, also with Hugging Face |
 | Messaging host | Linux | Unit | 1 passed |
-| Runtime (`tests/llama.rs`) | Linux | Real `llama-server`, random model, CPU | 4 passed |
-| Browser: privacy, enforcement, windows, sessions | Linux, Chromium | Real extension, host and core, simulated AI | 11 + 24 + 13 + 4 passed |
+| Runtime (`tests/llama.rs`) | Linux | Real `llama-server`, random model, CPU | 5 passed |
+| Browser: privacy, enforcement, private windows, sessions, windows of Eclipse | Linux, Chromium | Real extension, host and core, simulated AI | 10 + 25 + 16 + 4 + 17 passed |
 | Browser with AI (`llama.test.mjs`) | Linux, Chromium | Everything real except the model | 1 passed |
-| Evaluation scripts | Linux | Unit | 24 + 17 passed |
-| `clippy` without warnings | Linux; for Windows including the Tauri application; for macOS without it | Compilation only | Passed |
-| Windows CI, `231c349` | Windows | All Rust suites; includes naming, reading and minimizing a real window, and a real `llama-server` on the CPU | 94 + 54 + 11 + 1 passed, runtime 3 passed |
-| macOS CI, `231c349` | macOS (Apple Silicon runner) | Rust suites without `llama-server` | 94 + 54 + 11 + 1 passed, runtime tests not executed |
-| Installer CI, `9006da1` | Windows | Install, start, close the window, install over the running copy, uninstall | Passed |
-| CUDA backend | CI | Compilation or stored result | Passed; never run on a GPU |
+| Enforcement and private windows | Linux, Microsoft Edge | The same | 25 + 16 passed |
+| Firefox | Linux | The same | 6 passed |
+| Evaluation scripts | Linux | Unit | 24 passed; CPU-only: 16 or 17 of 17, see below |
+| `clippy` without warnings | Linux; for Windows including the application; for macOS without it | Compilation only | Passed |
+| CI | Linux, Windows, macOS | | CI_PLACEHOLDER |
 
-No test is skipped or failing locally. Tests that need a runtime end early and count as passed when none is configured; the results above are from runs with one.
+`test_low_memory_during_a_run_unloads_and_keeps_results` of `evaluations/cpu-only` fails in most runs on this computer and passes in others. Neither the script nor the test was changed in Phase II, and the application does not use them. The cause was not examined.
 
-Earlier failures in CI: the browser tests of the commits for Stages 2 to 5 failed on the runner. One cause was a real defect, corrected in Stage 3. The others were in the tests: one reached the internet (corrected in `1126617`), one read a field before the window had been updated (corrected in the last commit). Two macOS jobs got no computer from GitHub and did not run.
+Tests that need a runtime, Firefox or Hugging Face end early if it is not configured. The results above are from runs with them.
 
 Not executed: everything under [Not verified](phase-ii-validation.md#not-verified).
 
 ## 7. Git
 
 - New branch `phase-ii`, pushed. No pull request was opened, and nothing was merged. Older branches, `design-journal/`, `CLAUDE.md` and `evaluations/` are unchanged.
-- No new dependency. Only features of the existing `windows` crate were added.
+- New dependencies for the completion: the `objc2` crates, for macOS only. Of existing ones, further features are used: `windows`, `reqwest` (TLS of the system, for downloads) and `sysinfo` (free disk space).
+- `95b4c3d` contained build output by mistake (712 files, 318 MiB). `afa5edf` removes it, but the history keeps it, so a clone is larger. Removing it completely would rewrite history and is the decision of the owner.
 
 | Commit | Content |
 | --- | --- |
@@ -137,6 +149,18 @@ Not executed: everything under [Not verified](phase-ii-validation.md#not-verifie
 | `9006da1` | Phase II Stage 4: task gate, daily limits and application monitoring |
 | `1126617` | Keep browser tests off the internet |
 | `231c349` | Phase II Stage 5: session-boundary tests and reconciled documentation |
+| `beb9c67` | Add the Phase II report and fix a race in a browser test |
+| `95b4c3d` | Cover Incognito windows without ever keeping a decision about them |
+| `afa5edf` | Remove build output that was committed by mistake |
+| `275bf77` | Remove the side panel and move blocking to the desktop policy |
+| `2d75a82` | Cover several browsers and watch their extensions |
+| `1e0e0e5` | Cover applications on macOS |
+| `84bf35c` | Download evaluated models and say which suit the computer |
+| `e837147` | Keep a useful history of tasks |
+| `e25d253` | Keep a closed page from stopping the browser tests |
+| `e959f33` | Use the real sizes of the models and check more of the installer |
+
+Later commits complete the documents and correct what CI finds.
 
 Review one commit after the other. Start with the decisions D-01 to D-04 in `docs/requirements.md`, then `core/src/engine.rs` and `core/src/engine/`.
 
@@ -146,7 +170,7 @@ git fetch origin phase-ii && git log --stat 70c653a..origin/phase-ii
 
 ## 8. Physical Tests
 
-[Windows 11 and Apple Silicon checklists](desktop-acceptance.md).
+[Windows 11 and macOS checklists](desktop-acceptance.md).
 
 ## 9. Before Merging
 
@@ -157,11 +181,12 @@ These parts of the Windows checklist are required, about one to two hours:
 3. **Sessions**: a schedule without a task, with Task Manager and settings still usable; skip; quit.
 4. **Applications**: minimize a program with unsaved text, and restore it several times.
 5. **Limits**: one website and one program with 2 minutes.
-6. **Model**: load the real model, on the CPU and on the GPU, note RAM and GPU memory, and see the process end after the session.
-7. The accuracy run above. If the new task check rejects many good tasks, its prompt needs work.
+6. **Private browsing and connection**: one blocked page in an Incognito window with and without the permission; turn the extension off during a session, see the browser minimized, and set it up again.
+7. **Model**: download the recommended model in Eclipse, load it, on the CPU and on the GPU, note RAM and GPU memory, and see the process end after the session.
+8. The accuracy run above. If the new task check rejects many good tasks, its prompt needs work.
 
-After merging: several GPUs, Store applications, Narrator, sleep across a schedule, and memory pressure.
+After merging: the other browsers, the macOS application, several GPUs, Store applications, Narrator, sleep across a schedule, and memory pressure.
 
 Risks: a small model may misjudge applications by their short titles; the list of protected programs is certainly incomplete; the installer is not signed.
 
-Not part of Phase II: visual redesign, other browsers, automatic updates, signing and distribution, and the macOS application.
+Not part of Phase II: visual redesign, automatic updates, Safari, signing and distribution.

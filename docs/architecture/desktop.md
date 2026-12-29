@@ -1,12 +1,12 @@
 # Desktop Architecture
 
-The desktop application in `apps/desktop/` decides what a focus session allows, in Chrome and on the desktop, and keeps the daily limits. The Chrome extension reports pages and carries out decisions locally. Windows 11 x64 is the current product target; native Windows acceptance remains incomplete. This document describes source behavior, not proof that intended requirements are satisfied. [Requirements](../requirements.md) owns requirement status, defects and unresolved designs; the [roadmap](../roadmap.md) assigns later stages.
+The desktop application in `apps/desktop/` decides what a focus session allows, in browsers and on the desktop, and keeps the daily limits. The browser extension reports pages and carries out decisions locally. Windows 11 x64 is the main target, macOS on Apple Silicon the second one; native acceptance remains incomplete on both. This document describes source behavior, not proof that intended requirements are satisfied. [Requirements](../requirements.md) owns requirement status, defects and unresolved designs; the [roadmap](../roadmap.md) assigns later stages.
 
 ## Components
 
 ```mermaid
 flowchart LR
-  subgraph Chrome
+  subgraph Browser
     Page[Content script: overlay and text sample] <--> Worker[Service worker]
     Worker --> DNR[Blocking rules]
   end
@@ -17,7 +17,7 @@ flowchart LR
     UI[Main window, settings, tray] <--> Engine
     Watch[Foreground window] <--> Engine
   end
-  Host <-->|Named pipe| Engine
+  Host <-->|Named pipe or Unix socket| Engine
   Manager <-->|Loopback HTTP| Llama[llama-server]
 ```
 
@@ -27,12 +27,14 @@ flowchart LR
 | `core/src/engine/start.rs` | The way into a session: declared task, check by AI, waiting schedule |
 | `core/src/engine/limits.rs`, `usage.rs` | Daily limits and today's counters |
 | `core/src/engine/desktop.rs`, `activity.rs` | Judging and minimizing applications; program names, protected programs, cool-down |
+| `core/src/browsers.rs`, `engine/browsers.rs` | The known browsers; which of them are connected, and what happens to one that is not |
+| `core/src/library.rs`, `engine/models.rs` | Downloading evaluated models; which of them fit this computer |
 | `core/src/rules.rs`, `schedule.rs` | Website patterns, private sites, time windows |
 | `core/src/store.rs`, `cache.rs` | Atomic state file with backup; decision cache |
 | `core/src/inference/` | Loading, memory limits, fallback, prompt, GGUF check, `llama-server` control |
 | `core/src/ipc.rs`, `protocol.rs`, `framing.rs` | Authenticated local connection and message validation |
-| `core/src/platform/` | Foreground window (`windows_desktop.rs`), OS transport, paths, resource samples and process primitives. Windows is the current target; Unix supports development/tests and portability groundwork, not accepted macOS support |
-| `native-host/` | Bridge started by Chrome. It has no rules, storage or logs |
+| `core/src/platform/` | Foreground window (`windows_desktop.rs`, `macos_desktop.rs`), OS transport, paths, resource samples and process primitives. Linux is only for development and tests |
+| `native-host/` | Bridge started by the browser. It has no rules, storage or logs |
 | `src-tauri/` | Windows, tray, dialogs, autostart, installer |
 | `ui/` | HTML, CSS and TypeScript without a framework |
 
@@ -103,11 +105,17 @@ Off by default. With permission, Eclipse sees the file name of the program in fr
 
 Windows reports a change of the foreground window as an event (`SetWinEventHook`); a look every second covers the rest. A window is judged after it stayed in front for two seconds. Counters in titles are ignored. The answer is kept for the session like that of a page, and dropped if the situation changed meanwhile.
 
-The only action is to minimize the window. Eclipse never closes a program, so no unsaved work is lost. If a window returns, Eclipse waits 3 seconds, and 30 seconds after three times within two minutes. It explains itself at most once a minute. Programs with administrator rights are not affected, because Windows does not allow it.
+On macOS, the workspace of the system tells which application is in front. The title and minimizing one window need the Accessibility permission. Eclipse asks for it only when the user turns on window titles, and uses it for nothing else. Without it, the application is hidden.
 
-`activity.rs` lists the protected programs: the Windows shell, sign-in and security dialogs, Task Manager, settings, uninstallers, accessibility tools, and Eclipse itself. They can neither be blocked nor limited. Password managers and similar programs are private. Browsers are left to the extension.
+The only action is to minimize the window, or to hide the application. Eclipse never closes a program, so no unsaved work is lost. If a window returns, Eclipse waits 3 seconds, and 30 seconds after three times within two minutes. It explains itself at most once a minute. Programs with administrator rights are not affected, because Windows does not allow it.
+
+`activity.rs` lists the protected programs: the Windows shell, sign-in and security dialogs, Task Manager, settings, uninstallers, accessibility tools, their counterparts on macOS, and Eclipse itself. They can neither be blocked nor limited. Password managers and similar programs are private. Browsers are left to the extension, unless it is [missing](#missing-extension).
+
+### Explanations
 
 A dispute sends the explanation with the same page to the model. An accepted one allows that page for a limited time. If AI is unavailable, the page is allowed for 10 minutes and marked as not checked.
+
+In the window of Eclipse, the user can keep an accepted page for one current task. The task then holds a digest of the page, its host name and the time, at most 50 of them. Row 7 applies to such a page whenever this task is current. The blocklist and limits stay stronger, another title for the task removes its exceptions, and pages of private windows and unchecked explanations cannot be kept.
 
 ### Incognito Windows
 
@@ -127,6 +135,39 @@ The state of the page in use is `Current`: one entry for one document in one tab
 
 Chrome lets only the user allow an extension in Incognito windows. Eclipse explains it during setup, in the settings, in the status and in the popup. Chrome restarts the extension when this changes, so pages that are already open have to be reloaded. Chrome does not show pages of a spanning extension in an Incognito tab, therefore a website on the blocklist shows Chrome's own message. The website is not contacted.
 
+## Browsers
+
+`apps/chrome-extension/` is the only source. Every browser of the Chromium family loads this folder as it is. `scripts/firefox-extension.mjs` makes the folder for Firefox and changes only the manifest. `browser.js` in the extension holds the one difference at run time: not every Firefox names documents, so the content script chooses a random name there.
+
+| Browser | Extension | Evidence |
+| --- | --- | --- |
+| Chrome | Same folder | Automated tests with the open-source Chromium on Linux. Google Chrome itself: not run |
+| Edge | Same folder | Automated tests with Microsoft Edge 159 on Linux, including InPrivate |
+| Brave, Opera, Vivaldi | Same folder | Not run. The place where Opera looks for the messaging host is not documented by a source we found |
+| Firefox | Generated manifest, from version 128 | Automated tests with Firefox 162 on Linux, including private windows |
+| Safari | None | Blocked, see below |
+
+**Finding and connecting.** Eclipse looks for installed browsers in the registry on Windows and among the applications on macOS. It registers the messaging host for each of them, in the place that browser reads. The registration names the one extension that may start the host. When a browser starts the host, Eclipse goes through the parent processes to find out which browser it is.
+
+**Installing.** Eclipse opens the folder of the extension and names the page of the browser. The user does the rest, because browsers allow a program to install extensions only through their stores or through the policies of an organization. Firefox removes an extension without a signature by Mozilla when it is closed, so it has to be loaded again after each start. Permanent installation needs an entry in the stores of Chrome, Edge, Opera and Firefox; none exists.
+
+**Safari** loads extensions only as part of a macOS application. That needs Xcode, a native part in Swift instead of the messaging host, and for everyday use a signature with an Apple developer account. Safari also has no counterpart for all of the rules used here. Eclipse shows Safari as not covered. The user can add it to the blocked applications.
+
+### Missing Extension
+
+Without its extension, a browser would be a way around all rules for websites. `engine/browsers.rs` watches the connections (D-08):
+
+| Situation | Result |
+| --- | --- |
+| The extension answers at least every 50 seconds | Connected. Nothing happens |
+| The browser is in front without a connection for less than 20 seconds | Nothing, because it may just be starting |
+| Longer, during a session or while a scheduled one waits, with the permission for applications | The browser is minimized like a program that does not fit, with the same cool-down. The window says why and offers **Set up** |
+| **Set up** was chosen | The browser stays usable for 5 minutes |
+| The extension answers | The restriction ends at once |
+| The browser is on the list of allowed applications | Never restricted for this reason |
+| No permission for applications, or a connection that cannot be assigned to a browser | Nothing is minimized. The settings show what is known |
+| Connected, but not allowed in private windows | Not restricted. The status says that private windows are not covered |
+
 ## Outdated Results
 
 The engine captures the policy `revision` and the situation (session, tasks, consent, blocked entry) before each request to the model, for pages, disputes, applications and tasks. A result is dropped if anything changed meanwhile, even if it changed back. Leaving a page, a tab or the session also cancels the request in `llama-server`.
@@ -143,7 +184,7 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 | `preflight {page, incognito}` | A decision without reading the page, or `assess` |
 | `assess {context, page, content, incognito}` | Decision for the supplied text |
 | `cancel {context}` | Stop a check. For an Incognito page, also end its current state |
-| `browser {incognitoAccess}` | Whether the browser allows the extension in Incognito windows |
+| `browser {incognitoAccess}` | Whether the browser allows the extension in Incognito windows. Repeated every 15 seconds as a sign of life |
 | `dispute {context, assessmentId, explanation}` | Explain a blocked page |
 | `activity {limits}` | Which daily limits the tab in use belongs to |
 | `open_app` | Show or start the application |
@@ -154,9 +195,11 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 
 `llama-server` is a separate process, so a crash does not end Eclipse. It listens on a random loopback port and requires a random key that is passed through its environment. A grammar allows only the three labels. The page is marked as untrusted data in the prompt, and characters that could form control tokens are replaced.
 
-`runtime.json` pins the llama.cpp release/commit/checksum and Windows x64 Vulkan archive. `scripts/build-cuda.ps1` builds the additional CUDA backend; the bundle collector adds it when available, otherwise warns that CUDA is absent. The CPU backend remains available. Inclusion of a backend does not establish compatibility or measured inference on a GPU family. Models are user-selected files, not bundled or automatically downloaded. The current recommendation remains Qwen3.5-4B Q4_K_M; there is no default selected model path.
+`runtime.json` pins the llama.cpp release/commit and the archives with their checksums: Vulkan for Windows x64, Metal for macOS arm64. `scripts/build-cuda.ps1` builds the additional CUDA backend; the bundle collector adds it when available, otherwise warns that CUDA is absent. The CPU backend remains available. Inclusion of a backend does not establish compatibility or measured inference on a GPU family. Models are not bundled and never downloaded without being asked for. The recommendation remains Qwen3.5-4B Q4_K_M; there is no default selected model path.
 
 Before loading, the manager asks llama.cpp for its devices and estimates RAM and dedicated GPU memory for whole-GPU, split and CPU-only placement. Dedicated GPUs precede integrated GPUs and CUDA precedes Vulkan. Integrated GPUs and unified memory count as ordinary system RAM, not as an additional budget. The estimate uses the layout in the model header, the context length and measured working memory of the pinned release; it is not a guaranteed limit. On the CPU, Eclipse uses the faster arrangement of the weights if there is room for it and the compact one (`--no-repack`) otherwise.
+
+The estimate was compared with what `llama-server` used on the CPU for the five models on the list, with their real headers and empty weights: at most 84 MiB too low and 225 MiB too high, for 2.5 to 5.9 GB. [Validation](../../tests/manual/phase-ii-validation.md#models) has the numbers. Nothing was measured on a GPU.
 
 llama.cpp identifies devices by its own index and a name, without a hardware address. Eclipse therefore finds the performance counters of a GPU by name. If two GPUs have the same name, the one with less free memory counts. If no counter fits, the free memory is unknown and is not guessed. Only the GPU in use is watched for memory pressure.
 
@@ -181,6 +224,15 @@ The model is loaded when a session needs it and released when the session ends, 
 
 The model file is read again only if its path, size or time changed. Looking for devices, loading and requests have time limits and stop when they are no longer needed. A new runtime starts only after the previous process has ended. If Eclipse crashes, the runtime ends too: by a job object on Windows, a parent-death signal on Linux and a watching process on macOS.
 
+### Model Library
+
+`library.rs` lists the five models that were evaluated for Eclipse and whose license was checked. Each has its number of correct decisions among 60, measured with Ollama and not in Eclipse. A file the user chooses is called what it is: not evaluated.
+
+- **Fit.** Eclipse asks llama.cpp for GPUs without loading a model and calculates for each model whether it runs on the GPU, shared between GPU and CPU, on the CPU, or not at all. It assumes that the system and a browser need 3 GB of RAM, and that a tenth of the GPU memory is in use. If the recommendation does not fit, the best model that does is named. The user decides.
+- **Download.** From `huggingface.co`, the repository of the publisher or of Unsloth. Before the first byte, Eclipse checks the license and the free disk space, and notes commit, size and SHA-256. An interrupted download continues where it stopped, also after a restart, and is repeated after 2, 5, 15, 30 and 60 seconds.
+- **Check.** Size, SHA-256 and GGUF header have to be right. Otherwise the file is deleted and not used.
+- **Afterwards.** The model is selected if the user has not chosen another one meanwhile. It is recognized later without the internet. Eclipse deletes only files it downloaded. There is no search for new versions.
+
 GGUF use depends on application header validation and the selected llama.cpp runtime. No universal model compatibility, accuracy, latency or hardware claim is made. See ECL-057 to ECL-060 for intended runtime obligations.
 
 ## Loss of the Connection
@@ -193,19 +245,20 @@ GGUF use depends on application header validation and the selected llama.cpp run
 
 ## Privacy and Security
 
-- There is no telemetry and no remote service. The application connects only to its own `llama-server`. The WebView2 installer may download the Microsoft runtime if it is missing.
+- There is no telemetry and no remote service. The application connects only to its own `llama-server`, and to Hugging Face while the user downloads a model. That request contains nothing about the user, tasks or pages. The WebView2 installer may download the Microsoft runtime if it is missing.
 - Reading a page requires a session, a valid task and the permission for it. This includes [Incognito windows](#incognito-windows) if the user allows the extension there; no decision about their pages is ever saved or used again. Permissions for page reading, page extraction, applications and window titles are independent of each other. Separately opted-in metadata extraction has a different lane and can operate outside sessions, including ordinary sensitive sites.
 - Not read: form values, editable and hidden text, frames, and pages with a password field. Only the page in the tab in use is read.
 - Addresses lose credentials, query and fragment before they leave the extension.
 - Raw page text and explanations are transient, not written to disk/logs. Saved decisions contain keyed labels/timestamps; state/backup files hold tasks, lists, schedules, session recovery, settings and bounded temporary overrides. Connection credentials and content-free diagnostics have separate purposes. The authoritative [data inventory](../requirements.md#data-governance) specifies retention/boundaries. A deletion is confirmed only after it reached the disk.
 - The named pipe accepts only the same Windows user and no remote clients. Both sides prove that they know a key from the private data folder. Other programs of the same user are not a boundary: they could also read that key.
-- Chrome starts the host only for the extension IDs in its registration, and the application checks the ID again.
+- The browser starts the host only for the extension IDs in its registration, and the application checks the ID again.
 - The web view has a strict content security policy and can call only the commands in `src-tauri/src/main.rs`. File paths come from native dialogs.
 - Eclipse can be quit, uninstalled or disabled at any time. This is intentional.
 
 ## Known Limits
 
-- Chrome only. Other browsers are recognized as browsers but not covered. Applications are covered on Windows only, by program and title, not by content.
+- Safari, Arc and other browsers without the extension are recognized but not covered. Applications are covered by program and title, not by content.
+- A second profile of a browser without the extension is not noticed while another profile of the same browser is connected.
 - The list of private websites cannot be complete.
 - A page can remove or cover the overlay with enough effort. The overlay is an aid for the user, not a security boundary.
 - Content that changes without a new address or title is checked again after some seconds, and less often on pages that change all the time.
@@ -215,6 +268,6 @@ GGUF use depends on application header validation and the selected llama.cpp run
 
 Platform-independent decisions, schedules, protocol models and inference supervision remain in `core/`; OS primitives stay explicit in `platform/` and shell/build/installer code. Windows named pipes, registry registration, job objects, NSIS and DLL collection are current Windows implementations, not portable contracts.
 
-The foreground window has a trait (`activity::Desktop`) with an implementation for Windows only. Without one, the settings say that applications cannot be seen.
+The foreground window has a trait (`activity::Desktop`) with implementations for Windows and macOS. Without one, the settings say that applications cannot be seen.
 
-macOS, especially Apple Silicon and the intended MacBook Neo minimum target, remains unverified. Unix sockets/data paths are groundwork, not completed product support. Runtime library collection, native registration/distribution, macOS lifecycle/child cleanup, unified-memory measurement and WebKit UI acceptance are listed under [Phase III](../roadmap.md#phase-iii---macos). Computers without discrete GPUs require CPU/integrated-device validation, not an assumption that dedicated VRAM exists. Cross-platform design review applies to each stage; no new monitor, permission, service or framework is authorized by these expectations.
+On macOS, `npm run bundle:mac` makes an application for Apple Silicon with llama.cpp and Metal. It has only a local signature, so macOS warns before the first start, and permissions may have to be given again after each build. CI builds and starts it on a virtual Mac. Nobody has used it on a real one. Open work is in the [roadmap](../roadmap.md#macos). Computers without discrete GPUs require CPU/integrated-device validation, not an assumption that dedicated VRAM exists.
