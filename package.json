@@ -3,10 +3,10 @@
   "version": "0.4.1",
   "private": true,
   "type": "module",
-  "description": "Local Chrome extension for voluntary website blocking and opt-in metadata display.",
+  "description": "Local website and application blocking that knows your task.",
   "license": "MIT",
   "engines": {
-    "node": ">=22.7.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "test": "node --test \"tests/unit/*.test.mjs\" \"tests/integration/*.test.mjs\"",

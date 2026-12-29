@@ -29,6 +29,7 @@ pub enum UiAction {
         title: Option<String>,
         active: Option<bool>,
         done: Option<bool>,
+        summary: Option<String>,
     },
     RemoveTask {
         id: String,
@@ -81,6 +82,14 @@ pub enum UiAction {
         id: String,
     },
     RemoveOverride {
+        id: String,
+    },
+    /// Keeps what is temporarily allowed for later sessions with one current task.
+    KeepOverride {
+        id: String,
+        task: String,
+    },
+    RemoveException {
         id: String,
     },
     /// Leaves a browser alone for a while, to install or repair its extension.

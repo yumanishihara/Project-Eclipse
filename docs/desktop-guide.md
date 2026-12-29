@@ -41,7 +41,7 @@ Your earlier tasks stay in the list until you remove them or choose **Delete fin
 
 ## Build It Yourself
 
-Install [Rust](https://rustup.rs) 1.90 or newer, the Visual Studio C++ build tools/Windows SDK, and the WebView2 runtime required by Tauri. Use Node.js 24 as configured in CI; the locked desktop Vite dependency requires at least Node 22.12 within the 22.x line. The root dependency-free test package's Node 22.7 minimum is not the desktop build minimum. In Windows PowerShell, if the npm PowerShell shim is disabled by execution policy, use the installed `npm.cmd` entry point without changing policy. Then, in `apps/desktop`:
+Install [Rust](https://rustup.rs) 1.90 or newer, the Visual Studio C++ build tools/Windows SDK, and the WebView2 runtime required by Tauri. Use Node.js 24 as configured in CI; the locked desktop Vite dependency requires at least Node 22.12 within the 22.x line. The tests at the root need Node 22.18 or newer, which reads the TypeScript of the interface directly. In Windows PowerShell, if the npm PowerShell shim is disabled by execution policy, use the installed `npm.cmd` entry point without changing policy. Then, in `apps/desktop`:
 
 ```powershell
 npm ci

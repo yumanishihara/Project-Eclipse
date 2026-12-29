@@ -167,6 +167,10 @@ mod tests {
             done: false,
             check: Default::default(),
             created_at: 0,
+            summary: String::new(),
+            sessions: 0,
+            last_used: None,
+            exceptions: Vec::new(),
         };
         Persisted { tasks: vec![task], ..Default::default() }
     }

@@ -376,3 +376,32 @@ test("a model is downloaded, interrupted, continued and used", async () => {
   assert.match((await backend.snapshot()).settings.model.modelPath, /Test-Q4_K_M\.gguf$/);
   assert.equal((await backend.snapshot()).models.filter((model) => model.installed).length, 1);
 });
+
+test("earlier tasks have a summary, are found by it and keep what the user allowed", async () => {
+  if ((await backend.snapshot()).session) await backend.action("stopSession");
+  for (const { id } of (await backend.snapshot()).tasks) await backend.action("removeTask", { id });
+  await backend.action("addTask", { title: "Synthetic lab report" });
+  await backend.action("startSession", { minutes: 30 });
+  await started();
+  // An application that AI blocks, and an explanation that it accepts.
+  await until(async () => { await backend.send({ window: { program: "bad-tool.exe" } }); return (await backend.snapshot()).blocked[0]; }, "the application was judged", 20000);
+  const [entry] = (await backend.snapshot()).blocked;
+  await backend.send({ dispute: { id: entry.assessmentId, explanation: "because it is a source" } });
+  await changed();
+  await settings.locator("#nav-session").click();
+  await settings.getByRole("button", { name: "Keep for this task" }).click();
+  await settings.locator("#nav-tasks").click();
+  await settings.getByText("Always allowed while you work on this task:").waitFor();
+  await settings.getByLabel("Summary for yourself").fill("Photosynthesis experiment");
+  await settings.getByLabel("Summary for yourself").press("Tab");
+  await until(async () => (await backend.snapshot()).tasks[0].summary === "Photosynthesis experiment", "the summary is saved");
+  await shot(settings, "tasks");
+  await backend.action("stopSession");
+  const [task] = (await backend.snapshot()).tasks;
+  await backend.action("updateTask", { id: task.id, active: false, done: true });
+  await changed();
+  await main.locator("textarea, input[type=text], #input").first().fill("photosyntesis");
+  await main.getByRole("button", { name: "Synthetic lab report", exact: true }).waitFor();
+  await settings.getByRole("button", { name: "Remove", exact: true }).click();
+  await until(async () => (await backend.snapshot()).tasks[0].exceptions.length === 0, "the exception is removed");
+});

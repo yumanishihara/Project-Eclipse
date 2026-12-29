@@ -787,7 +787,7 @@ impl Engine {
             now,
             onboarded: state.onboarded,
             notice: inner.notice.clone(),
-            tasks: state.tasks.clone(),
+            tasks: shown_tasks(&state.tasks),
             session: state.session.clone(),
             gate: inner.gate(),
             limits: inner.limit_statuses(),
@@ -866,6 +866,7 @@ impl Engine {
                 | UiAction::RemoveSchedule { .. }
                 | UiAction::RemoveSite { .. }
                 | UiAction::RemoveOverride { .. }
+                | UiAction::RemoveException { .. }
                 | UiAction::RemoveFinishedTasks {}
                 | UiAction::RemoveLimit { .. }
         );
@@ -881,6 +882,7 @@ impl Engine {
                     }
                     (task.active, task.done, task.created_at) = (true, false, now);
                     if task.title != title {
+                        // Only upper and lower case differ, so it stays the same task.
                         (task.title, task.check) = (title, TaskCheck::Unchecked);
                     }
                     inner.state.tasks.sort_by_key(|task| task.created_at);
@@ -895,17 +897,28 @@ impl Engine {
                         done: false,
                         check,
                         created_at: now,
+                        summary: String::new(),
+                        sessions: 0,
+                        last_used: None,
+                        exceptions: Vec::new(),
                     });
                 }
                 true
             }
-            UiAction::UpdateTask { id, title, active, done } => {
+            UiAction::UpdateTask { id, title, active, done, summary } => {
                 let title = title.map(|title| task_title(&title)).transpose()?;
                 let before = inner.state.active_tasks();
                 let task = inner.state.tasks.iter_mut().find(|task| task.id == id).ok_or("This task was removed.")?;
                 if let Some(title) = title.filter(|title| *title != task.title) {
+                    if title.to_lowercase() != task.title.to_lowercase() {
+                        // What was allowed for the old task says nothing about the new one.
+                        task.exceptions.clear();
+                    }
                     task.title = title;
                     task.check = TaskCheck::Unchecked;
+                }
+                if let Some(summary) = summary {
+                    task.summary = clean_text(&summary, MAX_SUMMARY_CHARS);
                 }
                 task.done = done.unwrap_or(task.done);
                 task.active = active.unwrap_or(task.active) && !task.done;
@@ -1055,6 +1068,28 @@ impl Engine {
             }
             UiAction::RemoveOverride { id } => {
                 inner.state.overrides.retain(|granted| granted.id != id);
+                true
+            }
+            UiAction::KeepOverride { id, task } => {
+                let kept = inner.state.overrides.iter().find(|granted| granted.id == id);
+                let kept = kept.filter(|granted| granted.expires_at > now).ok_or("This is no longer allowed.")?.clone();
+                if kept.provisional {
+                    return Err("AI has not checked this, so it can only be allowed for a short time.".into());
+                }
+                let task = inner.state.tasks.iter_mut().find(|other| other.id == task && other.is_current());
+                let task = task.ok_or("Choose a task that you are working on.")?;
+                task.exceptions.retain(|known| known.page_key != kept.page_key);
+                if task.exceptions.len() >= MAX_EXCEPTIONS {
+                    return Err("Remove an exception of this task before adding more.".into());
+                }
+                let Override { page_key, host, .. } = kept;
+                task.exceptions.push(Exception { id: new_id(), page_key, host, created_at: now });
+                false
+            }
+            UiAction::RemoveException { id } => {
+                for task in &mut inner.state.tasks {
+                    task.exceptions.retain(|kept| kept.id != id);
+                }
                 true
             }
             UiAction::SetUpBrowser { id } => {
@@ -1207,6 +1242,15 @@ fn context(inner: &Inner) -> Context {
     }
 }
 
+/// The digests are of no use to the windows.
+fn shown_tasks(tasks: &[Task]) -> Vec<Task> {
+    let mut tasks = tasks.to_vec();
+    for kept in tasks.iter_mut().flat_map(|task| &mut task.exceptions) {
+        kept.page_key.clear();
+    }
+    tasks
+}
+
 fn override_key(install_key: &str, page_key: &str) -> String {
     keyed_digest(install_key, &["override", page_key])
 }
@@ -1215,6 +1259,13 @@ impl Inner {
     fn has_override(&self, page: &PageRef, context: &Context) -> bool {
         let page_key = override_key(&self.state.install_key, &page.page_key);
         let now = now_ms();
+        // Kept for a task that is current and valid in this session. Other tasks do not count.
+        let current = self.state.tasks.iter().filter(|task| task.is_current() && task.is_valid());
+        if context.session_id.is_some()
+            && current.flat_map(|task| &task.exceptions).any(|kept| kept.page_key == page_key)
+        {
+            return true;
+        }
         self.state.overrides.iter().any(|granted| {
             granted.page_key == page_key
                 && granted.tasks_key == context.tasks_key

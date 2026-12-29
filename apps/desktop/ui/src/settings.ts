@@ -76,6 +76,7 @@ function choice(id: string, label: string, value: string, options: [string, stri
 
 function overview() {
   const { session, settings, gate } = state;
+  const current = state.tasks.filter(({ active, done }) => active && !done);
   const length = h("input", { type: "number", id: "length", min: 1, max: 1440, value: settings.defaultSessionMinutes, "data-draft": true, "aria-label": "Minutes" }) as HTMLInputElement;
   return [
     session
@@ -100,9 +101,12 @@ function overview() {
       hint(`${state.tasks.filter(({ active, done }) => active && !done).length} active tasks. Add tasks in the main window.`)),
     card("Temporarily allowed",
       state.overrides.length === 0 && hint("Pages and applications appear here when you explained why they are relevant."),
-      h("ul", { class: "list" }, ...state.overrides.map(({ id, host, expiresAt, provisional }) => h("li", {},
+      h("ul", { class: "list" }, ...state.overrides.map(({ id, host, createdAt, expiresAt, provisional }) => h("li", {},
         h("span", {}, `${host}, until ${clock(expiresAt)}${provisional ? " (not checked by AI)" : ""}`),
-        button(`override-${id}`, "Remove", () => act("removeOverride", { id })))))),
+        h("span", { class: "row" },
+          ...(provisional ? [] : current.filter((task) => !task.exceptions.some((kept) => kept.host === host && kept.createdAt >= createdAt))
+            .map((task) => button(`keep-${id}-${task.id}`, current.length > 1 ? `Keep for “${task.title}”` : "Keep for this task", () => act("keepOverride", { id, task: task.id }, "Kept for this task.")))),
+          button(`override-${id}`, "Remove", () => act("removeOverride", { id }))))))),
     card("Defaults",
       number("default-minutes", "Session length in minutes", settings.defaultSessionMinutes, 1, 720, (value) => update({ defaultSessionMinutes: value })),
       startsWithWindows !== null && toggle("autostart", "Start Eclipse when you sign in", startsWithWindows, (value) => run(async () => { startsWithWindows = await backend.autostart(value); }, "Saved."),
@@ -373,8 +377,29 @@ function browser() {
   ];
 }
 
+const day = (time: number) => new Date(time).toLocaleDateString([], { dateStyle: "medium" });
+
+function history() {
+  const used = (task: backend.Task) => task.lastUsed ?? task.createdAt;
+  const tasks = [...state.tasks].sort((a, b) => used(b) - used(a));
+  return [
+    card("Your tasks",
+      hint("Eclipse suggests these while you type a task. Only the tasks themselves are saved, on this computer, not the pages or programs you used. A task is checked again when a session needs it."),
+      tasks.length === 0 && hint("Tasks that you enter appear here."),
+      tasks.some((task) => task.done) && h("div", { class: "row" }, button("remove-finished", "Remove finished tasks", () => act("removeFinishedTasks", {}, "Removed.")))),
+    ...tasks.map((task) => card(task.title,
+      hint([task.done ? "Finished" : task.active ? "Current" : "Paused", task.sessions === 1 ? "1 session" : `${task.sessions} sessions`, task.lastUsed ? `last on ${day(task.lastUsed)}` : null].filter(Boolean).join(", ")),
+      h("div", { class: "field" }, h("label", { for: `summary-${task.id}` }, "Summary for yourself"),
+        h("input", { id: `summary-${task.id}`, maxlength: 300, value: task.summary, placeholder: "Optional. AI does not see it.", onchange: (event: Event) => act("updateTask", { id: task.id, summary: (event.target as HTMLInputElement).value }, "Saved.") })),
+      task.exceptions.length > 0 && h("div", {}, hint("Always allowed while you work on this task:"),
+        h("ul", { class: "list" }, ...task.exceptions.map(({ id, host, createdAt }) => h("li", {}, h("span", {}, `${host}, since ${day(createdAt)}`),
+          button(`exception-${id}`, "Remove", () => act("removeException", { id }, "Removed.")))))),
+      h("div", { class: "row" }, button(`forget-${task.id}`, "Remove this task", () => act("removeTask", { id: task.id }, "Removed.")))))
+  ];
+}
+
 const sections: [string, string, () => (Node | string)[]][] = [
-  ["session", "Focus session", overview], ["schedules", "Schedules", schedules], ["websites", "Websites", websites],
+  ["session", "Focus session", overview], ["tasks", "Tasks", history], ["schedules", "Schedules", schedules], ["websites", "Websites", websites],
   ["applications", "Applications", applications], ["limits", "Limits", limits],
   ["ai", "AI", ai], ["privacy", "Privacy", privacy], ["browser", "Browsers and help", browser]
 ];

@@ -228,7 +228,7 @@ async fn pages_are_not_read_without_consent_tasks_or_model() {
     assert!(fixture.preflight(URL).unwrap().message.contains("AI assessment is off"));
     fixture.act(UiAction::UpdateSettings { patch: json!({ "aiEnabled": true }) });
     let id = fixture.engine.snapshot().tasks[0].id.clone();
-    fixture.act(UiAction::UpdateTask { id, title: None, active: Some(false), done: None });
+    fixture.act(UiAction::UpdateTask { id, title: None, active: Some(false), done: None, summary: None });
     assert!(fixture.preflight(URL).unwrap().message.contains("No current task"));
 }
 
@@ -914,7 +914,7 @@ async fn a_session_needs_a_task_that_makes_sense() {
     let fixture = Fixture::empty();
     fixture.act(UiAction::AddTask { title: "Study".into() });
     let id = fixture.engine.snapshot().tasks[0].id.clone();
-    fixture.act(UiAction::UpdateTask { id, title: None, active: None, done: Some(true) });
+    fixture.act(UiAction::UpdateTask { id, title: None, active: None, done: Some(true), summary: None });
     assert!(fixture.engine.apply(UiAction::StartSession { minutes: 25 }).is_err());
 }
 
@@ -945,7 +945,13 @@ async fn an_unclear_task_never_starts_a_session_silently() {
 
     // One is changed and checked again, the other is confirmed.
     let [changed, confirmed] = [1, 2].map(|index: usize| snapshot.tasks[index].id.clone());
-    fixture.act(UiAction::UpdateTask { id: changed, title: Some("Write the essay".into()), active: None, done: None });
+    fixture.act(UiAction::UpdateTask {
+        id: changed,
+        title: Some("Write the essay".into()),
+        active: None,
+        done: None,
+        summary: None,
+    });
     fixture.act(UiAction::ConfirmTask { id: confirmed });
     assert!(fixture.engine.snapshot().session.is_none());
     fixture.manager.step().await;
@@ -1025,7 +1031,7 @@ async fn tasks_of_a_running_session_count_only_after_their_check() {
     assert_eq!(fixture.factory.last_input().unwrap().tasks, ["Study biology", "unclear"]);
     // Without any valid task only the blocklist applies, and the model is released.
     for task in fixture.engine.snapshot().tasks {
-        fixture.act(UiAction::UpdateTask { id: task.id, title: None, active: None, done: Some(true) });
+        fixture.act(UiAction::UpdateTask { id: task.id, title: None, active: None, done: Some(true), summary: None });
     }
     assert!(fixture.engine.snapshot().session.is_some());
     assert_eq!(fixture.preflight(URL).unwrap().source, Source::Fallback);
@@ -1088,7 +1094,13 @@ async fn a_schedule_continues_with_a_task_and_after_a_restart() {
     fixture.engine.check_tasks().await;
     assert_eq!((gate(&fixture), fixture.preflight(URL).unwrap().source), (Some(GateState::Unclear), Source::Gate));
     let id = fixture.engine.snapshot().tasks[0].id.clone();
-    fixture.act(UiAction::UpdateTask { id, title: Some("Study biology".into()), active: None, done: None });
+    fixture.act(UiAction::UpdateTask {
+        id,
+        title: Some("Study biology".into()),
+        active: None,
+        done: None,
+        summary: None,
+    });
     fixture.manager.step().await;
     fixture.engine.check_tasks().await;
     let session = fixture.engine.snapshot().session.unwrap();
@@ -1162,13 +1174,13 @@ async fn finished_tasks_are_a_history_that_can_be_deleted() {
     fixture.act(UiAction::AddTask { title: "Confidential essay".into() });
     fixture.act(UiAction::AddTask { title: "Study".into() });
     let id = fixture.engine.snapshot().tasks[0].id.clone();
-    fixture.act(UiAction::UpdateTask { id: id.clone(), title: None, active: None, done: Some(true) });
+    fixture.act(UiAction::UpdateTask { id: id.clone(), title: None, active: None, done: Some(true), summary: None });
     assert!(fixture.engine.apply(UiAction::AddTask { title: "study".into() }).is_err(), "already in the list");
     // Declared again: the same entry, not a second one.
     fixture.act(UiAction::AddTask { title: "Confidential essay".into() });
     let tasks = fixture.engine.snapshot().tasks;
     assert_eq!((tasks.len(), &tasks[1].id, tasks[1].active, tasks[1].done), (2, &id, true, false));
-    fixture.act(UiAction::UpdateTask { id, title: None, active: None, done: Some(true) });
+    fixture.act(UiAction::UpdateTask { id, title: None, active: None, done: Some(true), summary: None });
     fixture.act(UiAction::RemoveFinishedTasks {});
     assert_eq!(fixture.engine.snapshot().tasks.len(), 1);
     for entry in std::fs::read_dir(fixture.directory.path()).unwrap() {
@@ -1479,7 +1491,13 @@ async fn a_late_answer_about_a_task_changes_nothing() {
         match change {
             "cancel" => fixture.act(UiAction::StopSession {}),
             // The mock would accept the old title.
-            "edit" => fixture.act(UiAction::UpdateTask { id, title: Some("unclear".into()), active: None, done: None }),
+            "edit" => fixture.act(UiAction::UpdateTask {
+                id,
+                title: Some("unclear".into()),
+                active: None,
+                done: None,
+                summary: None,
+            }),
             "remove" => fixture.act(UiAction::RemoveTask { id }),
             _ => fixture.settings(json!({ "aiEnabled": false })),
         }
@@ -1684,4 +1702,68 @@ async fn private_windows_are_reported_for_each_browser() {
     assert_eq!(snapshot.incognito_access, Some(false));
     engine.browser_disconnected("2:");
     assert_eq!(engine.snapshot().incognito_access, Some(true));
+}
+
+#[tokio::test]
+async fn an_accepted_page_can_be_kept_for_one_task_only() {
+    let fixture = Fixture::ready().await;
+    let snapshot = || fixture.engine.snapshot();
+    let id = fixture.assess(URL, "bad").await.assessment_id.unwrap();
+    fixture.engine.dispute("d", &id, "because").await.unwrap();
+    let task = snapshot().tasks[0].clone();
+    assert_eq!((task.sessions, task.last_used.is_some()), (1, true));
+    assert!(task.exceptions.is_empty(), "nothing is kept without a decision of the user");
+    let granted = snapshot().overrides[0].id.clone();
+    fixture.act(UiAction::KeepOverride { id: granted, task: task.id.clone() });
+    assert_eq!(snapshot().tasks[0].exceptions[0].host, "example.org");
+
+    // In another session, even with a second task.
+    fixture.act(UiAction::StopSession {});
+    assert!(fixture.preflight(URL).is_none_or(|decision| decision.source != Source::Override));
+    fixture.act(UiAction::AddTask { title: "Second".into() });
+    fixture.start(60).await;
+    assert_eq!(fixture.preflight(URL).unwrap().source, Source::Override);
+    assert!(fixture.preflight("https://example.org/other").is_none());
+    // Not when only the other task is current.
+    let act = |active| UiAction::UpdateTask {
+        id: task.id.clone(),
+        title: None,
+        active: Some(active),
+        done: None,
+        summary: None,
+    };
+    fixture.act(act(false));
+    assert!(fixture.preflight(URL).is_none());
+    fixture.act(act(true));
+    assert_eq!(fixture.preflight(URL).unwrap().source, Source::Override);
+    // The user's own rules stay stronger.
+    fixture.act(UiAction::AddSite { list: SiteList::Strict, pattern: "example.org".into() });
+    assert_eq!(fixture.preflight(URL).unwrap().source, Source::Strict);
+    fixture.act(UiAction::RemoveSite { list: SiteList::Strict, pattern: "example.org".into() });
+
+    // Another task under the same entry starts without exceptions.
+    let rename = |title: &str| UiAction::UpdateTask {
+        id: task.id.clone(),
+        title: Some(title.into()),
+        active: None,
+        done: None,
+        summary: Some("  Chapter 4,\n exam in May ".into()),
+    };
+    fixture.act(rename("STUDY biology"));
+    assert_eq!(snapshot().tasks[0].exceptions.len(), 1);
+    assert_eq!(snapshot().tasks[0].summary, "Chapter 4, exam in May");
+    fixture.act(rename("Plan a holiday"));
+    assert!(snapshot().tasks[0].exceptions.is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_without_ai_or_from_a_private_page_cannot_be_kept() {
+    let fixture = Fixture::ready().await;
+    let id = fixture.assess(URL, "bad").await.assessment_id.unwrap();
+    fixture.factory.script(Script::Raw("nonsense".into()));
+    fixture.engine.dispute("d", &id, "because").await.unwrap();
+    let snapshot = fixture.engine.snapshot();
+    let (granted, task) = (snapshot.overrides[0].clone(), snapshot.tasks[0].id.clone());
+    assert!(granted.provisional);
+    assert!(fixture.engine.apply(UiAction::KeepOverride { id: granted.id, task }).is_err());
 }

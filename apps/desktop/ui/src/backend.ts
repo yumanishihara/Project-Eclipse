@@ -3,14 +3,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 export type TaskCheck = "unchecked" | "accepted" | "unclear" | "confirmed" | "notChecked";
-export interface Task { id: string; title: string; active: boolean; done: boolean; check: TaskCheck; createdAt: number }
+export interface Task { id: string; title: string; active: boolean; done: boolean; check: TaskCheck; createdAt: number; summary: string; sessions: number; lastUsed: number | null; exceptions: Exception[] }
+/** A page or application that the user allowed for one task. */
+export interface Exception { id: string; host: string; createdAt: number }
 export interface Gate { state: "checking" | "needsTask" | "unclear"; minutes: number | null; scheduleId: string | null; endsAt: number | null }
 export interface UsageLimit { id: string; kind: "website" | "application"; target: string; minutesPerDay: number; enabled: boolean }
 export interface LimitStatus extends UsageLimit { usedSeconds: number; usedUp: boolean; problem: string | null }
 export interface Restriction { name: string; source: string; message: string; assessmentId: string | null; browser: string | null }
 export interface Session { id: string; startedAt: number; endsAt: number | null; scheduleId: string | null }
 export interface Schedule { id: string; name: string; days: number[]; startMinute: number; endMinute: number; enabled: boolean }
-export interface Override { id: string; host: string; expiresAt: number; provisional: boolean }
+export interface Override { id: string; host: string; createdAt: number; expiresAt: number; provisional: boolean }
 export interface BlockedPage { assessmentId: string; title: string; host: string; application: boolean; blockedAt: number; resolved: boolean }
 export type SiteList = "strict" | "whitelist" | "privacy" | "blockedApps" | "allowedApps";
 

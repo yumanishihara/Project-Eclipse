@@ -3,7 +3,10 @@
 use crate::util::Millis;
 use serde::{Deserialize, Serialize};
 
-pub const MAX_TASKS: usize = 50;
+/// Including the finished ones, which are the history.
+pub const MAX_TASKS: usize = 200;
+pub const MAX_SUMMARY_CHARS: usize = 300;
+pub const MAX_EXCEPTIONS: usize = 50;
 pub const MAX_TASK_CHARS: usize = 200;
 pub const MAX_LIST_ENTRIES: usize = 1000;
 pub const MAX_SCHEDULES: usize = 50;
@@ -49,6 +52,29 @@ pub struct Task {
     #[serde(default)]
     pub check: TaskCheck,
     #[serde(default)]
+    pub created_at: Millis,
+    /// Written by the user, to recognize the task later. AI does not see it.
+    #[serde(default)]
+    pub summary: String,
+    /// In how many sessions it was a current task.
+    #[serde(default)]
+    pub sessions: u32,
+    #[serde(default)]
+    pub last_used: Option<Millis>,
+    #[serde(default)]
+    pub exceptions: Vec<Exception>,
+}
+
+/// A page or application that AI accepted after an explanation and that the user then kept for
+/// this one task. Never created by itself, and never for a page in a private window.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exception {
+    pub id: String,
+    /// As in [`Override`]: a keyed digest instead of the address.
+    #[serde(default)]
+    pub page_key: String,
+    pub host: String,
     pub created_at: Millis,
 }
 

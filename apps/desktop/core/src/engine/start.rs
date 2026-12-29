@@ -107,6 +107,9 @@ impl Inner {
             Start::Manual { minutes } => (now + Millis::from(minutes) * MINUTE, None),
             Start::Scheduled { schedule_id, end } => (end, Some(schedule_id)),
         };
+        for task in self.state.tasks.iter_mut().filter(|task| task.is_current()) {
+            (task.sessions, task.last_used) = (task.sessions.saturating_add(1), Some(now));
+        }
         self.state.session = Some(Session { id: new_id(), started_at: now, ends_at: Some(ends_at), schedule_id });
         true
     }
