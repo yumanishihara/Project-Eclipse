@@ -18,6 +18,9 @@ before(async () => {
   build();
   browser = await start();
   backend = await startBackend(browser.dataDir);
+  // Every permission for AI is given. Only the session is missing.
+  await backend.action("finishOnboarding", { consent: true });
+  await backend.action("addTask", { title: "Write the synthetic report" });
   page = await browser.context.newPage();
 });
 after(async () => {
@@ -39,6 +42,9 @@ test("only a limited website in the tab in use is counted, without session or AI
   assert.equal(await used(), before, "another tab is in use");
   await other.close();
   assert.equal(await backend.send({ requests: true }), 0);
+  const { ai, tasks: [{ id }] } = await backend.snapshot();
+  assert.equal(ai.phase, "idle", "the model was not loaded");
+  await backend.action("removeTask", { id });
 });
 
 test("a used-up limit blocks the open page and new visits until it is changed", async () => {
@@ -74,7 +80,6 @@ test("a used-up limit blocks the open page and new visits until it is changed", 
 test("a scheduled session waits for a task, and the page leads to Eclipse", async (t) => {
   const now = new Date();
   if (now.getHours() === 23 && now.getMinutes() > 55) return t.skip("The schedule would end during the test.");
-  await backend.action("finishOnboarding", { consent: true });
   await page.goto(url("reading.com", "good reading"));
   const schedule = { id: "", name: "Now", days: [0, 1, 2, 3, 4, 5, 6], startMinute: 0, endMinute: 1439, enabled: true };
   await backend.action("saveSchedule", { schedule });

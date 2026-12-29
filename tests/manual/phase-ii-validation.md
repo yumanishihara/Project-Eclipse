@@ -110,3 +110,46 @@ The browser test for leaving a tab passed in Stage 2 for the wrong reason: it di
 Reviewed: registration of the messaging host, components, runtimes, missing models, existing settings. Registration is repeated by the installer, by each start and by **Repair connection**. A missing or unsuitable model or runtime is named in the settings, and the selected model is never replaced. Settings survive an update.
 
 One defect was found by reading and corrected: during an update the installer stopped the messaging host, but the extension starts it again within a second, which can lock the file while it is replaced. The installer now removes the registration first and adds it again afterwards. CI installs over a running copy, but without Chrome, so the race itself was not reproduced.
+
+## Stage 5: Integration
+
+### Borders of a Focus Session
+
+| Requirement | Test |
+| --- | --- |
+| AI only during a session or its start, with permission | `ai_is_used_during_focus_sessions_only`, `an_unclear_task_never_starts_a_session_silently` (nothing is judged before the start), `desktop_permissions_are_separate_and_start_switched_off` |
+| Ending or canceling stops running requests | `answers_after_the_end_of_a_session_are_dropped`, `a_late_answer_about_a_task_changes_nothing`, `a_late_answer_about_an_application_changes_nothing`, `ipc.rs::a_cancelled_assessment_stops_at_once` |
+| Late answers have no effect | the same, and `an_answer_to_a_dispute_never_applies_to_a_new_situation` |
+| Changing websites and programs outside a session asks nothing | `ordinary_use_never_reaches_the_model`; `sessions.test.mjs` with Chromium and all permissions given |
+| Limits never load the model | `website_limits_work_without_session_task_or_ai`, `application_limits_work_outside_sessions_and_know_only_names`, `sessions.test.mjs` |
+| User rules and AI decisions stay separate | `website_limits_work_without_session_task_or_ai`, `strict_sites_cannot_be_disputed`, `desktop-enforcement.test.mjs` (manual, blocklist and limit rules) |
+| The model is released afterwards | `ai_is_used_during_focus_sessions_only`, `llama.rs` with a real runtime |
+
+### Results
+
+LOCAL_RESULTS
+
+CI_RESULTS
+
+The browser tests of the commits for Stages 2, 3 and 4 had failed in CI. Two causes were found. One was the defect described under [Correction to Stage 2](#correction-to-stage-2). The other was in the tests: private windows of Chromium try HTTPS first, so on a computer with internet access an invented host name reached a real server. The tests now cannot leave the computer.
+
+### Cross-Platform Review
+
+- Shared code (`core` without `platform/`) contains no call to an operating system. Windows calls are in `platform/windows.rs` and `platform/windows_desktop.rs`, macOS and Linux calls in `platform/unix.rs`.
+- Applications are identified by a lowercase name without path, `.exe` or `.app`. Two programs with the same file name are not distinguished. A macOS version should prefer bundle identifiers, which the same field can hold.
+- Memory is described as RAM and dedicated GPU memory. Unified memory counts as RAM only.
+- The protocol between Chrome, host and application is the same everywhere. Registration and the local connection are specific to each system.
+- The remaining macOS work is in the [roadmap](../../docs/roadmap.md#phase-iii---macos).
+
+## Not Verified
+
+None of this could be checked in the container or in CI:
+
+- Google Chrome on Windows with the installed messaging host, its blocking rules, alarms and private windows.
+- Tray, autostart, sign-out, sleep, scaling and Narrator on a real Windows desktop.
+- Observing and minimizing other programs: Store applications, full screen, administrator rights, several screens. Only a window of the test itself was minimized.
+- Any computation on a GPU, dedicated GPU memory, several GPUs, and real memory pressure.
+- The recommended model: loading, memory with its real weights, speed on a PC, accuracy of the prompts, including the new ones for tasks and applications.
+- Everything on Apple Silicon beyond compiling and testing the core.
+
+The procedures are in [desktop acceptance](desktop-acceptance.md).

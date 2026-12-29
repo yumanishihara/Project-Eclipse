@@ -1,13 +1,10 @@
 //! Stored AI classifications.
 //!
 //! Entries hold a label and two timestamps under a keyed digest. The digest covers
-//! the page address, the page content, the active tasks, the model, the prompt and
-//! the policy version, so a changed context never finds an old entry. Neither page
-//! content nor addresses are written to disk.
-//!
-//! Sessions are deliberately not part of the key: two sessions with the same tasks
-//! ask the same question about the same page. Overrides, in contrast, are bound to
-//! one session.
+//! the session, the page or application, its content or title, the active tasks, the
+//! model, the prompt and the policy version, so a changed context never finds an old
+//! entry. Neither content nor addresses are written to disk, and nothing is kept
+//! after the session.
 
 use crate::model::Label;
 use crate::util::Millis;

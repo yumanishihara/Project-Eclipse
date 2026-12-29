@@ -8,17 +8,19 @@ The application/package/manifest development baseline remains **0.4.1**, with Ch
 
 ## Current Capability Map
 
-| Capability | Inspected baseline |
+| Capability | State on `phase-ii` |
 | --- | --- |
-| Canonical applications | One extension in `apps/chrome-extension/`; Rust/Tauri desktop in `apps/desktop/`; no reorganization required |
+| Canonical applications | One extension in `apps/chrome-extension/`; Rust/Tauri desktop in `apps/desktop/` |
 | Standalone extension | Manual DNR blocking, independent seven-field metadata capture and read-only own-window panel; native acceptance open |
-| Desktop browser integration | Tasks, manual/scheduled sessions, rules, local inference, disputes, tray and installer mechanisms exist; known defects mean several requirements are partial |
-| Session start contract | Task-declaration gates and required manual-duration flow are not enforced |
-| Background operation | Rust logic continues with the main window hidden; no separate UI-free service is shipped |
-| New functionality | Desktop monitoring, recreational time limits and redesigned UI are not implemented by Stage 1 |
-| Platforms | Windows 11 x64 target with incomplete native acceptance; Unix test groundwork is not supported macOS/Linux distribution |
+| Browser integration | Sessions, rules, local inference, disputes, tray and installer; the defects of Stage 1 are corrected with regression tests |
+| Sessions | Declared and checked task, chosen duration, schedules that wait for a task |
+| Applications and limits | Implemented on Windows, tested with a simulated desktop; acceptance on a real desktop open |
+| Background operation | Rust logic runs without a window or web view; no separate system service |
+| Platforms | Windows 11 x64 target with incomplete native acceptance; the core compiles and is tested on macOS, without a supported application there |
 
 ## Sequential Stages
+
+Stages 1 to 5 were implemented on the `phase-ii` branch. The gates below stay as the reference for review. What could not be verified without hardware is listed in [Phase II validation](../tests/manual/phase-ii-validation.md#not-verified). UI redesign was excluded from Stage 4 by the owner.
 
 ### Stage 1 - Governance And Requirements Reconciliation
 
@@ -58,6 +60,20 @@ Validate Windows 11 with installed Chrome/native host, WebView2, tray/autostart,
 
 Exit gate: platform-specific installation/browser/inference/resource/accessibility evidence, explicit supported versus unverified configurations, and recorded limitations. Additional browsers need separately scoped contracts and acceptance. Signing/publication/distribution choices remain D-05, not an assigned release.
 
+### Phase III - macOS
+
+Not authorized or started. The review in Stage 5 found this remaining work:
+
+| Area | Exists | Missing |
+| --- | --- | --- |
+| Decisions, sessions, limits, storage, protocol | Shared code, tests run on macOS in CI | |
+| Applications | Interface `activity::Desktop`; names without `.app` | An implementation with the macOS workspace API, bundle identifiers, hiding instead of minimizing, Accessibility permission for titles |
+| Browser connection | Unix socket and host manifest folder | Check with installed Chrome, signed host |
+| Inference | CPU and device discovery through llama.cpp; unified memory counts once | Metal build of the runtime, choice of the layer count for unified memory, measurements |
+| Processes | Watching process ends the runtime after a crash | Check on real hardware, app sleep |
+| Shell | Tauri code without Windows calls outside marked places | Menu bar behavior, autostart, WebKit check, packaging, signing and notarization |
+| Hardware | | Everything for Apple Silicon with 8 GB, including the MacBook Neo minimum target |
+
 ## Cross-Stage Rules
 
 - Review portability, essential access, independent consent and data minimization in every stage, not just Stage 5. Keep shared logic OS-independent and isolate necessary OS implementations.
@@ -70,7 +86,7 @@ Exit gate: platform-specific installation/browser/inference/resource/accessibili
 
 The [repository-validation report](../tests/manual/repository-validation.md) records a historical 323-check consolidation run versus a 332-test pre-consolidation baseline, with migration accounting. Neither is a current total. Preserve these files unchanged as history.
 
-Execute and record [blocking](../tests/manual/blocking.md), [metadata](../tests/manual/metadata.md), [side-panel](../tests/manual/sidepanel.md) and [desktop acceptance](../tests/manual/desktop-acceptance.md) on appropriate native environments. Requirements ECL-031/ECL-032/ECL-033/ECL-036/ECL-051 remain verification gaps; known S2/S3 defects are not passing expectations. Stage 1 does not run resource-heavy AI evaluations or establish product acceptance.
+Execute and record [blocking](../tests/manual/blocking.md), [metadata](../tests/manual/metadata.md), [side-panel](../tests/manual/sidepanel.md) and [desktop acceptance](../tests/manual/desktop-acceptance.md) on appropriate native environments. Requirements ECL-031/ECL-032/ECL-033/ECL-036/ECL-051 remain verification gaps; a corrected defect that appears again is a failure.
 
 ## Historical Provenance
 

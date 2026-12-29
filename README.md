@@ -8,6 +8,8 @@ The Windows application currently does:
 - Manage tasks, focus sessions and schedules.
 - Check pages against the current tasks with a local AI model through llama.cpp.
 - Let users explain why a blocked page is relevant.
+- Minimize applications that do not fit the current tasks, if the user allows it.
+- Apply optional daily time limits to websites and applications, without AI.
 
 The Chrome extension currently does:
 - Block the websites on the user's blocklist using DNR, with or without the Windows application.
@@ -40,8 +42,8 @@ The system consists of two major components:
   the user's current task.
 - **Native Messaging Host:** Connects the Chrome extension to the
   application.
-- **Application Monitoring (Planned):** Extends context-aware interventions
-  beyond the browser.
+- **Application Monitoring:** Extends context-aware interventions
+  beyond the browser, only with permission.
 
 ## Setup
 The [desktop guide](docs/desktop-guide.md) explains how to install and build the

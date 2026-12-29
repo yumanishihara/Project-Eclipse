@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Project Eclipse consists of a desktop application targeting Windows 11 and a Chrome Manifest V3 extension. The application manages focus sessions and checks task relevance with local inference; the extension carries out browser decisions. Native Windows acceptance is incomplete. The extension also works alone: voluntary blocking, independently opt-in metadata capture, and a read-only side panel. Task-declaration start gates, desktop activity monitoring and optional recreational time limits are not implemented. macOS/Apple Silicon and the MacBook Neo minimum target are intended but unverified. Anti-circumvention is not a goal.
+Project Eclipse consists of a desktop application targeting Windows 11 and a Chrome Manifest V3 extension. The application manages focus sessions and daily limits, checks task relevance with local inference, and can observe which program is in front on Windows; the extension carries out browser decisions. Native Windows acceptance is incomplete. The extension also works alone: voluntary blocking, independently opt-in metadata capture, and a read-only side panel. macOS/Apple Silicon and the MacBook Neo minimum target are intended but unverified. Anti-circumvention is not a goal.
 
 ## Document Responsibilities
 
@@ -10,7 +10,7 @@ Project Eclipse consists of a desktop application targeting Windows 11 and a Chr
 | [Chrome extension](chrome-extension.md) | Implemented architecture, data/API contracts, security boundaries and decision rationale |
 | [Desktop](desktop.md) | Decision rules, protocol, AI runtime, privacy and security of the application |
 | [Desktop guide](../desktop-guide.md) | Installation, use, building and troubleshooting |
-| [Requirements](../requirements.md) | Stable requirement IDs, implementation status, acceptance expectations and unresolved review items |
+| [Requirements](../requirements.md) | Stable requirement IDs, implementation status, acceptance expectations and decisions and corrected defects |
 | [Roadmap](../roadmap.md) | Sequential development stages, scope/verification gates and deferred work, not implementation authorization |
 
 Manual acceptance procedures live in [desktop](../../tests/manual/desktop-acceptance.md), [blocking](../../tests/manual/blocking.md), [metadata](../../tests/manual/metadata.md) and [side panel](../../tests/manual/sidepanel.md). These are procedures, not evidence that Chrome checks passed.
@@ -46,7 +46,7 @@ The only supported unpacked extension root is `apps/chrome-extension/`. Load tha
 | `apps/chrome-extension/blocking/` | Canonical DNR rules and serialized preference reconciliation |
 | `apps/chrome-extension/content.js` | Authorized capture orchestration and bounded refresh |
 | `apps/chrome-extension/extraction/` | Metadata, URL/search helpers and private session cache/lifecycle controller |
-| `apps/chrome-extension/desktop/` | Connection to the application, blocklist rules |
+| `apps/chrome-extension/desktop/` | Connection to the application, rules for blocklist and limits, activity reports |
 | `apps/chrome-extension/assessment/` | Page checks and overlay |
 | `apps/desktop/` | Windows application, messaging host and installer |
 | `apps/chrome-extension/popup/` | Verified independent switches and gesture-based panel opener |
@@ -74,7 +74,7 @@ Structural success is not authorization. [AGENTS.md](../../AGENTS.md) still requ
 
 Declared scripts cover all accessible HTTP(S) websites, including ordinary sensitive sites, not an allowlist. Chrome site-access settings and browser restrictions still govern injection. Broad access can expose sensitive titles, descriptions, headings and submitted searches even without body excerpts. Filters and URL redaction are not exhaustive secret detection.
 
-Metadata captured under `extractionEnabled` stays in the extension and temporary session cache; it is not durable browsing history. Independent `pageReadingConsent` authorizes necessary local assessment content only during a focus session with an active task; known visibility/sampler defects remain to be fixed. Neither lane grants desktop-monitoring permission. [Data governance](../requirements.md#data-governance) distinguishes transient content, policy copies and authorized desktop persistence. Only local application assessment may use consented live content in its prompt; coding-agent prompts, diagnostics and tests use synthetic data. Blocking remains voluntary and bypassable.
+Metadata captured under `extractionEnabled` stays in the extension and temporary session cache; it is not durable browsing history. Independent `pageReadingConsent` authorizes necessary local assessment content only during a focus session with an active task. Observing applications and reading window titles are two further permissions. None of the four includes another. [Data governance](../requirements.md#data-governance) distinguishes transient content, policy copies and authorized desktop persistence. Only local application assessment may use consented live content in its prompt; coding-agent prompts, diagnostics and tests use synthetic data. Blocking remains voluntary and bypassable.
 
 ## Historical Provenance
 

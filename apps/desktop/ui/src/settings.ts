@@ -175,7 +175,7 @@ function applications() {
     card("Permission",
       toggle("applications", "Eclipse may see which application you use", settings.applicationMonitoring, (value) => update({ applicationMonitoring: value }), "Used during sessions and for daily limits. Eclipse sees the name of the program in front. It never reads its content, your keys or your screen. This is separate from page checks."),
       toggle("titles", "Also read window titles during sessions", settings.windowTitles, (value) => update({ windowTitles: value }), "Titles show what you do in a program, so AI can judge better. They can contain names of files or people. They are used on this computer only and are not saved. Without titles, AI sees only the name.")),
-    siteList("blockedApps", "Blocked applications", "Always minimized during sessions, without AI. Eclipse never closes a program.", settings.strictApps, undefined, "game.exe"),
+    siteList("blockedApps", "Blocked applications", `Always minimized during sessions${settings.strictOutsideSessions ? " and, like your website blocklist, outside of them" : ""}, without AI. Eclipse never closes a program.`, settings.strictApps, undefined, "game.exe"),
     siteList("allowedApps", "Allowed applications", "Never checked and never minimized by AI.", settings.allowedApps, undefined, "game.exe")
   ];
 }

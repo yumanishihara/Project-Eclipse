@@ -1270,3 +1270,129 @@ async fn a_waiting_schedule_covers_applications_too() {
     assert!(apps.fixture.engine.snapshot().session.is_some());
     assert_eq!(apps.use_app("game.exe", "", 5).await, 0, "without AI only explicit rules apply");
 }
+
+// ----- The borders of a session -----
+
+#[tokio::test]
+async fn a_late_answer_about_a_task_changes_nothing() {
+    for change in ["cancel", "edit", "remove", "ai off"] {
+        let fixture = Fixture::empty();
+        fixture.engine.set_model_path(&gguf(&fixture.directory)).unwrap();
+        fixture.act(UiAction::AddTask { title: "Study".into() });
+        fixture.act(UiAction::StartSession { minutes: 25 });
+        fixture.manager.step().await;
+        fixture.factory.set_task_delay(std::time::Duration::from_millis(80));
+        let id = fixture.engine.snapshot().tasks[0].id.clone();
+        let engine = fixture.engine.clone();
+        let running = tokio::spawn(async move { engine.check_tasks().await });
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert_eq!(fixture.factory.task_checks(), 1, "the check is running");
+        fixture.factory.set_task_delay(std::time::Duration::ZERO);
+        match change {
+            "cancel" => fixture.act(UiAction::StopSession {}),
+            // The mock would accept the old title.
+            "edit" => fixture.act(UiAction::UpdateTask { id, title: Some("unclear".into()), active: None, done: None }),
+            "remove" => fixture.act(UiAction::RemoveTask { id }),
+            _ => fixture.settings(json!({ "aiEnabled": false })),
+        }
+        running.await.unwrap();
+        let snapshot = fixture.engine.snapshot();
+        assert_eq!(snapshot.session.is_some(), change == "ai off", "{change}");
+        let check = snapshot.tasks.first().map(|task| task.check);
+        let expected = match change {
+            "cancel" => Some(TaskCheck::Unchecked),
+            "edit" => Some(TaskCheck::Unclear),
+            "remove" => None,
+            _ => Some(TaskCheck::NotChecked),
+        };
+        assert_eq!(check, expected, "{change}");
+    }
+}
+
+#[tokio::test]
+async fn a_late_answer_about_an_application_changes_nothing() {
+    for change in ["stop", "permission", "title", "allowed", "other window"] {
+        let apps = Apps::ready(true).await;
+        apps.fixture.factory.set_delay(std::time::Duration::from_millis(80));
+        apps.desktop.show("tool.exe", "bad things");
+        let start = apps.now.get();
+        let after = |seconds| start + std::time::Duration::from_secs(seconds);
+        apps.fixture.engine.look_and_ask(&apps.desktop, start).await;
+        let question = apps.fixture.engine.look_and_ask(&apps.desktop, after(3));
+        let interruption = async {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            match change {
+                "stop" => apps.fixture.act(UiAction::StopSession {}),
+                "permission" => apps.fixture.settings(json!({ "applicationMonitoring": false })),
+                "title" => apps.fixture.settings(json!({ "windowTitles": false })),
+                "allowed" => {
+                    apps.fixture.act(UiAction::AddSite { list: SiteList::AllowedApps, pattern: "tool".into() })
+                }
+                _ => {
+                    apps.desktop.show("explorer.exe", "");
+                    apps.fixture.engine.look_and_ask(&apps.desktop, after(4)).await;
+                }
+            }
+        };
+        tokio::join!(question, interruption);
+        assert_eq!(apps.fixture.factory.requests(), 1, "{change}: it was asked");
+        assert_eq!(apps.desktop.minimized(), 0, "{change}");
+        let snapshot = apps.fixture.engine.snapshot();
+        assert!(snapshot.restriction.is_none() && snapshot.blocked.is_empty(), "{change}");
+        assert_eq!(snapshot.cached_decisions, 0, "{change}");
+    }
+}
+
+#[tokio::test]
+async fn ordinary_use_never_reaches_the_model() {
+    let apps = Apps::ready(true).await;
+    let (fixture, factory) = (&apps.fixture, &apps.fixture.factory);
+    fixture.act(limit(LimitKind::Website, "example.org", 30));
+    fixture.act(limit(LimitKind::Application, "game.exe", 30));
+    fixture.act(UiAction::StopSession {});
+    fixture.manager.step().await;
+    let counts = || (factory.starts(), factory.requests(), factory.task_checks());
+    let before = counts();
+    let titles = apps.desktop.titles_read.lock().unwrap().len();
+    for number in 0..5 {
+        let url = format!("https://example.org/{number}");
+        assert_eq!(fixture.preflight(&url).unwrap().source, Source::Inactive);
+        assert_eq!(fixture.assess(&url, "bad").await.source, Source::Inactive);
+        apps.use_app("game.exe", "bad", 4).await;
+        apps.use_app("tool.exe", "bad", 4).await;
+        fixture.act(UiAction::AddTask { title: format!("Task number {number}") });
+        fixture.engine.check_tasks().await;
+        fixture.engine.tick_at(now_ms());
+        fixture.manager.step().await;
+    }
+    assert_eq!(counts(), before);
+    assert_eq!(apps.desktop.titles_read.lock().unwrap().len(), titles);
+    assert_eq!((fixture.manager.status().phase, apps.desktop.minimized()), (AiPhase::Idle, 0));
+    assert_eq!(fixture.engine.snapshot().cached_decisions, 0);
+}
+
+#[tokio::test]
+async fn limits_and_starts_that_cannot_be_saved_are_refused() {
+    let fixture = Fixture::empty();
+    fixture.act(UiAction::AddTask { title: "Study".into() });
+    fixture.act(limit(LimitKind::Website, "example.org", 30));
+    let engine = reopen_with_usage(&fixture, 30 * 60);
+    let id = engine.snapshot().limits[0].limit.id.clone();
+    let disk = FullDisk::new(&fixture, "state.tmp");
+    for action in [
+        limit(LimitKind::Website, "other.example", 30),
+        UiAction::RemoveLimit { id: id.clone() },
+        UiAction::StartSession { minutes: 10 },
+        UiAction::SaveSchedule { schedule: all_day() },
+    ] {
+        assert!(engine.apply(action.clone()).is_err(), "{action:?}");
+    }
+    let snapshot = engine.snapshot();
+    assert_eq!((snapshot.limits.len(), snapshot.limits[0].used_up), (1, true));
+    assert!(snapshot.session.is_none() && snapshot.gate.is_none() && snapshot.schedules.is_empty());
+    drop(disk);
+    // A removed limit leaves no counter behind.
+    engine.apply(UiAction::RemoveLimit { id: id.clone() }).unwrap();
+    let file = std::fs::read_to_string(fixture.directory.path().join("usage.json")).unwrap_or_default();
+    assert!(!file.contains(&id));
+}
