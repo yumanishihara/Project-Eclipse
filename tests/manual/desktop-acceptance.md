@@ -93,6 +93,10 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] A text file renamed to `.gguf` is refused with a clear message.
 - [ ] Ten pages that fit a task and ten that do not: note each label and the time.
 - [ ] A sensible explanation is accepted and a meaningless one rejected.
+- [ ] Keep your usual programs open, with Chrome and ten tabs. The model loads or Eclipse says how much memory is missing. Nothing has to be closed.
+- [ ] Time the first check after the start of the model and nine more, on the CPU and on the GPU. `ai.log` has the loading time and the time of the first answer inside llama.cpp. Set **Reuse decisions within a session for hours** to 0 so that every visit is checked.
+- [ ] Check a long page, also with **Text sample in characters** at 4000. After **Longest check in seconds** (20) the page stays open and a note says that it was not checked.
+- [ ] Set the longest check to 3 seconds with **CPU only**: checks that take longer leave the page open. After several in a row Eclipse reports an AI error and starts the model again by itself. Set it back to 20.
 - [ ] **Download a model**: note which models Eclipse says fit, and compare with the computer. Download Qwen3.5-4B, stop, quit Eclipse, start it and continue. The model is used afterwards, also without the internet.
 - [ ] Turn off the network during a download: Eclipse waits, tries again and says so. **Delete** frees the space.
 

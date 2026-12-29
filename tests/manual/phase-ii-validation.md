@@ -96,7 +96,9 @@ A context of 512 is too small for any page with text, 768 for most longer pages,
 | `political_test_cases.json` | 94 of 94 | 94 of 94 | 0 | 0 | 5.9 s | 7.3 s |
 | `production_test_cases.json` | 43 of 46 | 44 of 46 | 0 | 2 | 3.5 s | 18.6 s |
 
-No check ran out of time (limit 20 s). `production_test_cases.json` is new, with answers fixed before the run: 23 of 23 tasks, 9 of 12 applications and 6 of 6 pages with text were labelled as expected. In the application, a task that is not PRODUCTIVE leads to a question.
+No check ran out of time (limit 20 s). `production_test_cases.json` is new, with answers fixed before the run: 28 of 28 tasks, 9 of 12 applications and 6 of 6 pages with text were labelled as expected. For applications, 10 of 12 decisions to block or allow were right. In the application, a task that is not PRODUCTIVE leads to a question.
+
+All 212 cases together: 208 right decisions (98.1%) and 202 exact labels (95.3%). Of 120 cases that should be allowed, 1 was blocked (0.8%). Of 92 that should be blocked, 3 were allowed (3.3%). Without the 28 tasks, which are never blocked or allowed: 180 of 184, 174 of 184, 1 of 97 and 3 of 87.
 
 - Errors: five unclear pages were taken for useful ones and one for a useless one (TC-58, a video without a topic). TC-45 took industrial music for the Industrial Revolution. Steam and Spotify without a specific activity were NEUTRAL, which is allowed by default, and Windows Terminal without a title was PRODUCTIVE.
 - A page with 1000 characters of text took about 9 s, and 18.6 s when the beginning of the prompt was not in memory yet. A slower processor can therefore exceed the limit of 20 s. The page then stays open.
