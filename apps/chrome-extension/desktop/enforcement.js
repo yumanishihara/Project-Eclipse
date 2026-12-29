@@ -211,6 +211,8 @@ export function createEnforcement({ onChange, reconnect }) {
     limitHeld: () => limitsNow().length > 0,
     // False while the browser does not enforce what the policy says.
     healthy: () => !failed,
+    // The connection was lost during a session. Closing Eclipse ends it properly instead.
+    interrupted: () => !connected && Boolean(record?.policy.sessionActive) && Date.now() < Math.min(record.policy.sessionEndsAt ?? Infinity, record.contactAt + LEASE_MS),
     sessionActive: () => Boolean(connected && record?.policy.sessionActive)
   };
 }

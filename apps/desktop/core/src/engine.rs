@@ -36,6 +36,7 @@ mod limits;
 mod models;
 mod start;
 
+pub use desktop::Indicator;
 use models::LibraryAction;
 use start::{task_title, Start};
 
@@ -228,6 +229,7 @@ pub struct Engine {
     changes: watch::Sender<u64>,
     /// Changes when the user has to see the window of Eclipse.
     attention: watch::Sender<u64>,
+    indicator: watch::Sender<Option<Indicator>>,
     library: Library,
     look_for_hardware: Notify,
 }
@@ -297,6 +299,7 @@ impl Engine {
             policy,
             changes,
             attention: watch::Sender::new(0),
+            indicator: watch::Sender::new(None),
         });
         engine.tick_at(now_ms());
         let inner = engine.lock();
@@ -372,6 +375,7 @@ impl Engine {
             let judges = settings.page_reading_consent || (settings.application_monitoring && inner.desktop.supported);
             demand.wanted = inner.task_to_check().is_some()
                 || (state.session.is_some() && judges && !state.valid_tasks().is_empty());
+            demand.pages = settings.page_reading_consent;
             demand.model = settings.model.clone();
             demand.resources = settings.resources.clone();
             demand.retry = inner.retry;
@@ -383,6 +387,7 @@ impl Engine {
             changed
         });
         self.changes.send_modify(|count| *count += 1);
+        self.show_indicator(inner, std::time::Instant::now());
     }
 
     /// Publishes a change. `reassess` makes the browser check its pages again, and nobody
@@ -570,25 +575,37 @@ impl Engine {
     /// Traditional blocking: the strict rules were already checked, so the page is allowed.
     fn fallback(&self, inner: &Inner, error: Option<InferenceError>) -> Decision {
         let settings = &inner.state.settings;
-        let message = match error {
-            Some(InferenceError::Timeout) => "The assessment took too long. Only your blocklist applies.",
-            Some(InferenceError::Busy) => "Too many pages are being assessed. Only your blocklist applies.",
-            Some(InferenceError::InvalidOutput) => "The model gave no valid answer. Only your blocklist applies.",
-            Some(_) => "The assessment failed. Only your blocklist applies.",
-            None if !settings.ai_enabled => "AI assessment is off. Only your blocklist applies.",
-            None if !settings.page_reading_consent => "Page reading is not allowed. Only your blocklist applies.",
-            None if inner.state.active_tasks().is_empty() => "No current task is set. Only your blocklist applies.",
-            None if inner.task_to_check().is_some() => "Your task is being checked. Only your blocklist applies.",
+        let reason = match error {
+            None if settings.ai_enabled && !settings.page_reading_consent => "Page reading is not allowed.",
+            error => self.fallback_reason(inner, error),
+        };
+        let message = format!("{reason} Only your blocklist applies.");
+        plain(inner, Action::Allow, Source::Fallback, &message)
+    }
+
+    /// Why AI gave no decision.
+    fn fallback_reason(&self, inner: &Inner, error: Option<InferenceError>) -> &'static str {
+        let settings = &inner.state.settings;
+        match error {
+            Some(InferenceError::Timeout) => "The assessment took too long.",
+            Some(InferenceError::Busy) => "The AI model was busy with other checks.",
+            Some(InferenceError::InvalidOutput) => "The model gave no valid answer.",
+            Some(_) => "The assessment failed.",
+            None if !settings.ai_enabled => "AI assessment is off.",
+            None if inner.state.active_tasks().is_empty() => "No current task is set.",
+            None if inner.task_to_check().is_some() => "Your task is being checked.",
             None if inner.state.valid_tasks().is_empty() => {
-                "Your task is not clear yet. Change or confirm it in Eclipse. Only your blocklist applies."
+                "Your task is not clear yet. Change or confirm it in Eclipse."
             }
             None => match self.manager.status().phase {
-                AiPhase::Loading => "The AI model is loading. Only your blocklist applies.",
-                AiPhase::Suspended => "AI is paused to free memory. Only your blocklist applies.",
-                _ => "AI is not available. Only your blocklist applies.",
+                AiPhase::Loading => "The AI model is loading.",
+                AiPhase::Suspended => "AI is paused to free memory.",
+                AiPhase::Failed => "AI is not available because of an error. Open Eclipse to try again.",
+                AiPhase::NoModel => "AI is not available: no usable model is selected in Eclipse.",
+                AiPhase::NoRuntime => "AI is not available: the llama.cpp runtime is missing.",
+                _ => "AI is not available.",
             },
-        };
-        plain(inner, Action::Allow, Source::Fallback, message)
+        }
     }
 
     pub async fn dispute(

@@ -5,7 +5,9 @@
 //! - `{"action": <UiAction>}`
 //! - `{"snapshot": true}`
 //! - `{"dispute": {"id": "...", "explanation": "..."}}`
-//! - `{"ai": "crash" | "hang" | "invalid"}` (simulated classifier only)
+//! - `{"ai": "crash" | "hang" | "invalid" | "stuck" | "well"}` (simulated classifier only)
+//! - `{"delay": <milliseconds>}` (simulated classifier only)
+//! - `{"indicator": true}`: what is shown next to the application in use
 //! - `{"close": true}`
 //!
 //! Without arguments a **simulated** keyword classifier is used. With
@@ -85,9 +87,16 @@ async fn main() {
             match command {
                 "crash" => mock.crash(),
                 "hang" => mock.script(Script::Hang),
+                "stuck" => mock.set_stuck(true),
+                "well" => mock.set_stuck(false),
                 _ => mock.script(Script::Raw("invalid".into())),
             }
             Ok(Value::Null)
+        } else if let Some(delay) = request.get("delay").and_then(Value::as_u64) {
+            mock.set_delay(std::time::Duration::from_millis(delay));
+            Ok(Value::Null)
+        } else if request.get("indicator").is_some() {
+            Ok(json!(*engine.indicator().borrow()))
         } else if let Some(window) = request.get("window") {
             // {"window":{"program":"game.exe","title":"..."}}
             let text = |key: &str| window[key].as_str().unwrap_or_default().to_string();

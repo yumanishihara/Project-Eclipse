@@ -300,7 +300,7 @@ function ai() {
     modelList(),
     card("Decisions",
       toggle("neutral", "Also block pages without a clear connection to your tasks", settings.blockNeutral, (value) => update({ blockNeutral: value }), "Stricter. Otherwise only clearly unrelated pages are blocked."),
-      choice("display", "While a page is checked", settings.assessingDisplay, [["indicator", "Show a small notice"], ["overlay", "Cover the page"], ["none", "Show nothing"]], (value) => update({ assessingDisplay: value })),
+      choice("display", "While something is checked", settings.assessingDisplay, [["indicator", "Show a small notice"], ["overlay", "Cover the page"], ["none", "Show nothing"]], (value) => update({ assessingDisplay: value })),
       number("timeout", "Longest check in seconds", settings.assessmentTimeoutSeconds, 3, 120, (value) => update({ assessmentTimeoutSeconds: value }), "After this time the page stays open."),
       number("cache", "Reuse decisions within a session for hours", settings.cacheHours, 0, 168, (value) => update({ cacheHours: value })),
       number("override", "Allow explained pages for minutes", settings.overrideMinutes, 5, 480, (value) => update({ overrideMinutes: value }))),

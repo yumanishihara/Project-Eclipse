@@ -222,7 +222,7 @@ test("settings are saved and wrong numbers are refused", async () => {
   await settings.getByRole("button", { name: "AI", exact: true }).click();
   await settings.getByLabel("Longest check in seconds").fill("30");
   await settings.getByLabel("Longest check in seconds").press("Enter");
-  await until(async () => { const v = (await backend.snapshot()).settings.assessmentTimeoutSeconds; if (v !== 30) throw new Error(JSON.stringify({ v, shown: await settings.getByLabel("Longest check in seconds").inputValue(), toast: await settings.locator(".toast").allTextContents(), focus: await settings.evaluate(() => document.activeElement?.outerHTML) })); return true; }, "saved");
+  await until(async () => (await backend.snapshot()).settings.assessmentTimeoutSeconds === 30, "saved");
   await settings.getByLabel("Longest check in seconds").fill("9999");
   await settings.getByLabel("Longest check in seconds").press("Tab");
   await settings.locator(".toast.bad").waitFor();
@@ -360,6 +360,21 @@ test("applications need a permission of their own, and a minimized one is explai
   await main.getByText("No session").waitFor();
 });
 
+test("a session without working AI says so and offers another attempt", async () => {
+  await backend.action("startSession", { minutes: 30 });
+  const problem = main.locator("#ai-problem");
+  const shown = (expected) => until(async () => { await changed(); return await problem.isVisible() === expected; }, `the reason is ${expected ? "" : "not "}shown`, 20000);
+  await until(async () => (await backend.snapshot()).ai.phase === "ready", "the model is ready", 20000);
+  await shown(false);
+  await backend.send({ ai: "crash" });
+  await shown(true);
+  await problem.getByText("AI does not work, so only your lists apply.").waitFor();
+  await problem.getByRole("button", { name: "Try again" }).click();
+  await shown(false);
+  assert.equal((await backend.snapshot()).ai.phase, "ready");
+  await backend.action("stopSession");
+});
+
 test("no errors or policy violations were reported", () => { assert.deepEqual(problems, []); });
 
 test("browsers without the extension are listed with their setup", async () => {
@@ -425,7 +440,7 @@ test("earlier tasks have a summary, are found by it and keep what the user allow
   await backend.action("startSession", { minutes: 30 });
   await started();
   // An application that AI blocks, and an explanation that it accepts.
-  await until(async () => { await backend.send({ window: { program: "bad-tool.exe" } }); const s = await backend.snapshot(); if (!s.blocked[0]) throw new Error(JSON.stringify({ ai: s.ai, session: s.session, gate: s.gate, tasks: s.tasks, settings: s.settings, supported: s.desktopSupported, restriction: s.restriction })); return s.blocked[0]; }, "the application was judged", 20000);
+  await until(async () => { await backend.send({ window: { program: "bad-tool.exe" } }); return (await backend.snapshot()).blocked[0]; }, "the application was judged", 20000);
   const [entry] = (await backend.snapshot()).blocked;
   await backend.send({ dispute: { id: entry.assessmentId, explanation: "because it is a source" } });
   await changed();

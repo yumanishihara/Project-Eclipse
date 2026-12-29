@@ -300,6 +300,22 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     tray.build(app)?;
 
+    let mut indicator = engine.indicator();
+    #[cfg(not(windows))]
+    let tray = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        while indicator.changed().await.is_ok() {
+            let shown = indicator.borrow_and_update().clone();
+            #[cfg(windows)]
+            platform::show_indicator(shown.as_ref());
+            // macOS shows the text next to the icon in the menu bar.
+            #[cfg(not(windows))]
+            if let Some(tray) = tray.tray_by_id("eclipse") {
+                let _ = tray.set_title(shown.map(|shown| shown.text));
+            }
+        }
+    });
+
     let hidden = std::env::args().any(|argument| argument == HIDDEN) && engine.snapshot().onboarded;
     if !hidden {
         open_main_window(&handle)?;

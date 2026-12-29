@@ -14,6 +14,11 @@ mod system;
 mod system;
 #[cfg(windows)]
 mod windows_desktop;
+#[cfg(windows)]
+mod windows_indicator;
+
+#[cfg(windows)]
+pub use windows_indicator::show_indicator;
 
 pub use system::{
     bind_child_lifetime, connect, create_private_dir, installed_browsers, prepare_background_process, process_memory,

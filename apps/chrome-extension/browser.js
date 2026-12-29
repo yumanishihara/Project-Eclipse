@@ -14,9 +14,19 @@ export function documentOf(sender, message) {
   return !chromium() && own(message.document) ? message.document : null;
 }
 
+// An address as a page sees its own one. The browser reports two parts that it hides from the
+// page: the text a link points to (":~:", common in search results), and a name with a password.
+function visible(address) {
+  if (!URL.canParse(address)) return null;
+  const url = new URL(address);
+  url.username = url.password = "";
+  url.hash = url.hash.split(":~:")[0];
+  return url.href.replace(/#$/, "");
+}
+
 // Whether the frame still shows the document of the sender at the same address.
 export function sameDocument(frame, sender, sourceUrl) {
-  if (!frame || frame.url !== sourceUrl) return false;
+  if (!frame || (frame.url !== sourceUrl && (visible(frame.url) ?? "") !== visible(sourceUrl))) return false;
   return frame.documentId === sender.documentId && (chromium() ? typeof frame.documentId === "string" : true);
 }
 

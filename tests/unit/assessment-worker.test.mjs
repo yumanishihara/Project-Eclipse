@@ -8,7 +8,7 @@ const sourceUrl = "https://example.com/a?q=1";
 
 function setup(t, { connected = true, active = true } = {}) {
   const state = {
-    frame: { documentId: "doc", url: sourceUrl }, sent: [], messages: [], connected, strictHeld: false,
+    frame: { documentId: "doc", url: sourceUrl }, sent: [], messages: [], badge: [], connected, strictHeld: false,
     tab: { id: 7, windowId: 1, active: true }, window: { focused: true, state: "normal" },
     policy: { revision: 5, strict: [], sessionActive: active, strictAlways: false, gate: false, limits: [], sessionEndsAt: null, hasTasks: true, ai: { phase: "ready" }, display: "indicator", excerptChars: 1000, timeoutMs: 20000 },
     answer: () => ({ outcome: "assess", revision: 5 })
@@ -17,6 +17,7 @@ function setup(t, { connected = true, active = true } = {}) {
     runtime: { id: "eclipse", getURL: (path) => `chrome-extension://eclipse/${path}` },
     webNavigation: { async getFrame() { return state.frame; } },
     windows: { async get() { return state.window; } },
+    action: { async setBadgeText(value) { state.badge.push(value); }, async setBadgeBackgroundColor() {}, async setTitle({ title }) { state.title = title; } },
     tabs: { async get() { if (!state.tab) throw new Error("closed"); return state.tab; },
       async query(filter) { return filter.active ? [state.tab].filter(Boolean) : [{ id: 7 }, { id: 8 }]; }, async sendMessage(tab, message, options) { state.messages.push({ tab, message, options }); throw new Error("no receiver"); } }
   };
@@ -25,7 +26,7 @@ function setup(t, { connected = true, active = true } = {}) {
     connection: { connect() {}, status: () => "connected", async request(type, payload) { state.sent.push({ type, payload }); return state.answer(type); } },
     enforcement: { async load() {}, connected: () => state.connected, policy: () => state.policy, strictHeld: () => state.strictHeld,
       limitHeld: () => Boolean(state.limitHeld),
-      healthy: () => true, sessionActive: () => state.connected && state.policy.sessionActive }
+      interrupted: () => Boolean(state.interrupted), healthy: () => state.healthy ?? true, sessionActive: () => state.connected && state.policy.sessionActive }
   });
   return state;
 }
@@ -237,6 +238,66 @@ test("the reason for not checking pages is announced once", async (t) => {
   state.answer = () => ({ outcome: "decided", decision: { action: "allow", source: "fallback", message: "AI is off.", revision: 5 } });
   const ask = async () => (await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender())).announce;
   assert.deepEqual([await ask(), await ask()], [true, false]);
+});
+
+test("a reason that Eclipse cannot help is announced on every page", async (t) => {
+  for (const [ai, expected] of [[{ phase: "failed" }, true], [{ phase: "suspended" }, true], [{ phase: "loading" }, true], [{ phase: "noRuntime" }, true],
+    [{ phase: "noModel", message: "The file is missing." }, true], [{ phase: "noModel", message: null }, false], [{ phase: "off" }, false]]) {
+    const state = setup(t);
+    state.policy = { ...state.policy, ai };
+    state.answer = () => ({ outcome: "decided", decision: { action: "allow", source: "fallback", message: "Reason.", revision: 5 } });
+    const ask = async () => (await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender())).announce;
+    assert.deepEqual([await ask(), await ask()], [true, expected], ai.phase);
+  }
+});
+
+test("the button of the extension shows whether the session is enforced", async (t) => {
+  const state = setup(t);
+  const shown = async (change) => { Object.assign(state, change); await state.controller.changed(); return state.badge.at(-1)?.text; };
+  const ai = (phase) => ({ policy: { ...state.policy, ai: { phase, message: null } } });
+  assert.equal(await shown({}), "");
+  for (const [phase, text] of [["loading", "…"], ["ready", ""], ["failed", "!"], ["ready", ""], ["suspended", "!"], ["off", ""], ["noModel", ""]]) assert.equal(await shown(ai(phase)), text, phase);
+  assert.equal(await shown({ healthy: false }), "!");
+  assert.equal(await shown({ healthy: true, connected: false, interrupted: true }), "!");
+  assert.match(state.title, /Not connected/);
+  assert.equal(await shown({ interrupted: false }), "", "closed on purpose");
+  assert.equal(state.title, "Project Eclipse");
+  await shown({ connected: true, ...ai("failed") });
+  state.policy = { ...state.policy, sessionActive: false };
+  assert.equal(await shown({}), "", "no session");
+});
+
+test("a page without a decision is marked, and the mark ends with a decision", async (t) => {
+  const state = setup(t);
+  for (const [source, text] of [["fallback", "!"], ["ai", null]]) {
+    state.answer = () => ({ action: "allow", source, message: "", revision: 5 });
+    await state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender());
+    assert.deepEqual(state.badge.at(-1), { tabId: 7, text });
+  }
+});
+
+test("a lost connection is named during a session, and only then", async (t) => {
+  const state = setup(t, { connected: false });
+  const ask = () => state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender());
+  assert.equal((await ask()).code, "desktop_unavailable");
+  state.interrupted = true;
+  const answer = await ask();
+  assert.equal(answer.code, "interrupted");
+  assert.match(answer.message, /not checked until it is back/);
+  assert.equal(state.sent.length, 0);
+});
+
+test("a page is recognized although the browser hides parts of its address from it", async (t) => {
+  const state = setup(t);
+  for (const [reported, seen] of [["https://example.com/a?q=1#:~:text=word", "https://example.com/a?q=1"], ["https://example.com/a?q=1#part:~:text=word", "https://example.com/a?q=1#part"],
+    ["https://name:word@example.com/a?q=1", "https://example.com/a?q=1"]]) {
+    state.frame.url = reported;
+    assert.equal((await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl: seen }, sender())).ok, true, reported);
+  }
+  for (const reported of ["https://example.com/a?q=2", "https://example.com/a?q=1#other", "https://example.org/a?q=1", "http://example.com/a?q=1"]) {
+    state.frame.url = reported;
+    assert.equal((await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender())).code, "superseded", reported);
+  }
 });
 
 test("internal errors are not passed to the page", async (t) => {

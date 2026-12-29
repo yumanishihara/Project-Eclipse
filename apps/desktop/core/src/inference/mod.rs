@@ -76,6 +76,9 @@ pub trait Classifier: Send + Sync {
     async fn classify(&self, input: &ClassificationInput) -> Result<String, InferenceError>;
     /// Replaces what the runtime still holds of the last request, so that nothing can be reused.
     async fn clear(&self);
+    /// Reads the instructions for pages again, so that the next page needs less time. Fails if the
+    /// runtime does not answer.
+    async fn warm(&self) -> Result<(), InferenceError>;
     /// Tokens the last request took over from an earlier one, if the runtime reports it.
     fn reused_tokens(&self) -> Option<u64> {
         None

@@ -261,17 +261,8 @@ impl RuntimeFactory for LlamaFactory {
             starting: Default::default(),
         };
         // Fills the prompt cache, so that the first page is not slower than the others.
-        let warm_up = ClassificationInput {
-            subject: Subject::Page,
-            tasks: vec!["Study".into()],
-            url: "https://example.com/".into(),
-            host: "example.com".into(),
-            page: Default::default(),
-            explanation: None,
-            incognito: false,
-        };
-        match tokio::time::timeout_at(deadline, server.classify(&warm_up)).await {
-            Ok(Ok(_)) => {
+        match tokio::time::timeout_at(deadline, server.warm()).await {
+            Ok(Ok(())) => {
                 server.details = format!(
                     "layers on the GPU: {}; memory: {buffers}; context {} tokens; batch: llama.cpp default; \
                      loaded in {:.1} s; first answer in {:.1} s{unguarded}",
@@ -595,6 +586,19 @@ impl Classifier for LlamaServer {
             }
             return Err(InferenceError::Runtime(format!("llama.cpp reported error {}.", status.as_u16())));
         }
+    }
+
+    async fn warm(&self) -> Result<(), InferenceError> {
+        let page = ClassificationInput {
+            subject: Subject::Page,
+            tasks: vec!["Study".into()],
+            url: "https://example.com/".into(),
+            host: "example.com".into(),
+            page: Default::default(),
+            explanation: None,
+            incognito: false,
+        };
+        self.classify(&page).await.map(|_| ())
     }
 
     /// The server has one slot with the state of the last prompt. A new prompt without reuse

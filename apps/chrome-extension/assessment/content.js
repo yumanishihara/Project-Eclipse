@@ -24,6 +24,10 @@
   const MAX_CHECK_MS = 60000;
   const IDLE_CHECK_MS = 30000;
   const QUICK_CHANGES = 5;
+  // A page without a decision is tried again by itself, each time after a longer pause.
+  const RETRY_MS = 15000;
+  const MAX_RETRY_MS = 240000;
+  const FAILED = "Eclipse could not check this page, so it is allowed.";
 
   // Unknown counts as Incognito.
   const incognito = chrome.extension?.inIncognitoContext !== false;
@@ -37,6 +41,9 @@
   let revision = null; // Of the policy that the current state is based on.
   let failed = false; // The AI gave no decision. Try again when it becomes available.
   let retries = 0;
+  let failures = 0; // In a row, for this address.
+  let retryAt = 0; // Independent of the looks at the content, which would postpone it again and again.
+  let explained = null; // The reason that was shown last for this address.
   let blockedBy = null;
   let state = { state: "none", message: "" }; // For the popup.
 
@@ -83,6 +90,8 @@
   }
 
   function apply(decision) {
+    failures = 0;
+    explained = null;
     const source = decision?.source ?? "none";
     const blocked = decision?.action === "block";
     state = { state: source === "ai" || source === "cache" ? "checked" : source === "fallback" ? "unchecked" : source, blocked, message: decision?.message ?? "" };
@@ -95,8 +104,12 @@
   function unchecked(message, kind = "failed", show = true) {
     release();
     failed = true;
+    failures += 1;
+    retryAt = Date.now() + Math.min(RETRY_MS * 2 ** (failures - 1), MAX_RETRY_MS);
     state = { state: kind, blocked: false, message };
-    if (show && message) overlay.note(message, 5000);
+    if (!show || !message || message === explained) return;
+    explained = message;
+    overlay.note(message, 5000);
   }
 
   // Resolves when the document is parsed and its title stopped changing.
@@ -135,7 +148,10 @@
     }
     stale = false;
     const routeChanged = lastURL !== null && lastURL !== url;
-    if (lastURL !== url) retries = quiet = changes = 0;
+    if (lastURL !== url) {
+      retries = quiet = changes = failures = 0;
+      explained = null;
+    }
     lastURL = url;
     lastCheck = Date.now();
     dirty = false;
@@ -152,7 +168,9 @@
     revision = first?.revision ?? first?.decision?.revision ?? null;
     if (first?.ok !== true) {
       if (first?.code === "superseded" && again()) return;
-      return unchecked(first?.message ?? "", "failed", false);
+      // Without a session nobody expects a check.
+      if (first?.code === "desktop_unavailable") return unchecked(first.message, "failed", false);
+      return unchecked(first?.code === "interrupted" ? first.message : FAILED);
     }
     if (first.outcome !== "assess") {
       sample = null;
@@ -190,7 +208,7 @@
     } else if (result?.code === "inactive") {
       stale = true;
     } else if (result?.code !== "superseded" || !again()) {
-      unchecked("Eclipse could not check this page, so it is allowed.");
+      unchecked(FAILED);
     }
   }
 
@@ -202,6 +220,16 @@
     const byRule = ["strict", "limit", "gate"];
     if (answer?.ok === true && byRule.includes(answer.decision?.source)) apply(answer.decision);
     else if (answer !== null && byRule.includes(blockedBy)) release();
+  }
+
+  // This page is visible, but another window was in use. If the browser did not report the return,
+  // the page would stay without a check.
+  async function confirmInactive() {
+    lastCheck = Date.now();
+    const answer = await send({ type: "ECLIPSE_PREFLIGHT", sourceUrl: location.href }, 6000);
+    if (!inactive || answer?.outcome !== "assess") return;
+    inactive = false;
+    schedule(0);
   }
 
   // Something changed while Eclipse checked the page: ask again, with a limit.
@@ -234,8 +262,12 @@
   // Same address, new content: for example the next video in a playlist or a late title.
   function watch() {
     if (!chrome.runtime?.id) return retire();
-    if (!sample || stale || waiting || !inView()) return;
     const elapsed = Date.now() - lastCheck;
+    if (inactive && elapsed >= IDLE_CHECK_MS && document.visibilityState === "visible") return void confirmInactive();
+    if (waiting || !inView()) return;
+    // The first check did not take place, or it had no result.
+    if ((stale && elapsed >= RETRY_MS) || (failed && Date.now() >= retryAt)) return void assess();
+    if (!sample || stale) return;
     const interval = Math.min(MIN_CHECK_MS * 2 ** Math.max(quiet, changes - QUICK_CHANGES, 0), MAX_CHECK_MS);
     if (pageTitle() && pageTitle() !== stableTitle(sample.title) && changes < QUICK_CHANGES && elapsed >= MIN_CHECK_MS) {
       // The other parts of the page follow the title.

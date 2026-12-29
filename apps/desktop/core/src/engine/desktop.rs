@@ -14,8 +14,14 @@ use std::time::Instant;
 
 /// A window must be in use this long before it is judged. Switching through windows is not use.
 const SETTLE: Duration = Duration::from_secs(2);
-/// After a failed check the same window is not tried again for this long.
+/// After a failed check the same window is not tried again for this long, and after each further
+/// failure for twice as long, up to the second value.
 const RETRY: Duration = Duration::from_secs(30);
+const MAX_RETRY: Duration = Duration::from_secs(600);
+/// How long the user can read that an application was not checked.
+const NOTE_TIME: Duration = Duration::from_secs(6);
+/// The same reason is given again for the same application only after this time.
+const REPEAT_NOTE: Duration = Duration::from_secs(600);
 /// Without a new look the last one says nothing about now.
 const LOOK_LIFETIME: Duration = Duration::from_secs(4);
 const LOOK_INTERVAL: Duration = Duration::from_secs(1);
@@ -31,14 +37,39 @@ pub(super) struct DesktopState {
     pub title_access: bool,
     current: Option<InUse>,
     cooldown: Cooldown,
-    /// Checked without a result. Not asked again before the time.
-    failed: Option<(String, Instant)>,
-    asking: Option<String>,
+    /// Checked without a result: the key, when, and how often.
+    failed: Option<(String, Instant, u32)>,
+    asking: Option<Asking>,
+    /// Why the application in use was not checked, and until when that is shown.
+    note: Option<(String, Instant)>,
+    /// What was explained last, for which application, and when.
+    explained: Option<(String, String, Instant)>,
+}
+
+/// The check that runs now.
+struct Asking {
+    key: String,
+    ticket: String,
+    name: String,
+}
+
+/// For the small window next to the application in use. It follows the check itself: it exists
+/// only while the model works on this application, or shortly after a check without a result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Indicator {
+    pub text: String,
+    /// False if the application was not checked.
+    pub checking: bool,
+    /// The window of the application, to choose the screen. Only the platform understands it.
+    #[serde(skip)]
+    pub window: isize,
 }
 
 struct InUse {
     app: String,
     title: Option<String>,
+    window: isize,
     since: Instant,
     seen: Instant,
 }
@@ -56,6 +87,7 @@ struct Question {
     page: PageRef,
     input: ClassificationInput,
     key: String,
+    ticket: String,
     context: Context,
     revision: u64,
     timeout: Duration,
@@ -185,6 +217,37 @@ impl Engine {
     /// One look at the foreground window, including the reaction to it.
     pub fn look(&self, desktop: &dyn Desktop, now: Instant) -> Look {
         let mut inner = self.lock();
+        let look = self.look_at(&mut inner, desktop, now);
+        self.show_indicator(&inner, now);
+        look
+    }
+
+    /// What the platform shows next to the application in use.
+    pub fn indicator(&self) -> watch::Receiver<Option<Indicator>> {
+        self.indicator.subscribe()
+    }
+
+    pub(super) fn show_indicator(&self, inner: &Inner, now: Instant) {
+        let state = &inner.desktop;
+        let display = inner.state.settings.assessing_display;
+        let shown = state.current.as_ref().filter(|_| inner.looks()).and_then(|current| {
+            let (text, checking) = match (&state.asking, &state.note) {
+                (Some(asking), _) if display != AssessingDisplay::None => {
+                    (format!("Checking {}…", asking.name), true)
+                }
+                (None, Some((text, until))) if now < *until => (text.clone(), false),
+                _ => return None,
+            };
+            Some(Indicator { text, checking, window: current.window })
+        });
+        self.indicator.send_if_modified(|current| {
+            let changed = *current != shown;
+            *current = shown;
+            changed
+        });
+    }
+
+    fn look_at(&self, inner: &mut Inner, desktop: &dyn Desktop, now: Instant) -> Look {
         inner.desktop.supported = true;
         if !inner.looks() {
             if inner.desktop.current.is_some() {
@@ -198,35 +261,36 @@ impl Engine {
             .and_then(|Foreground { program, window, process }| Some((window, process, normalize_app(&program).ok()?)))
         else {
             // The time until now still belongs to the application used before.
-            self.track_now(&mut inner, now);
+            self.track_now(inner, now);
             self.manager.cancel(CONTEXT);
-            inner.desktop.current = None;
+            (inner.desktop.current, inner.desktop.asking, inner.desktop.note) = (None, None, None);
             return Look::default();
         };
         let title = inner.reads_title(&app).then(|| desktop.title(window)).flatten().map(|title| stable_title(&title));
         let same = inner.desktop.current.as_ref().is_some_and(|known| known.app == app && known.title == title);
         if same {
-            self.track_now(&mut inner, now);
+            self.track_now(inner, now);
             inner.desktop.current.iter_mut().for_each(|known| known.seen = now);
         } else {
-            self.track_now(&mut inner, now);
+            self.track_now(inner, now);
             self.manager.cancel(CONTEXT);
-            inner.desktop.asking = None;
-            inner.desktop.current = Some(InUse { app: app.clone(), title: title.clone(), since: now, seen: now });
+            (inner.desktop.asking, inner.desktop.note) = (None, None);
+            inner.desktop.current =
+                Some(InUse { app: app.clone(), title: title.clone(), window, since: now, seen: now });
         }
-        let context = context(&inner);
+        let context = context(inner);
         if inner.focused() {
             inner.browsers.observe(&app, process, now);
         }
         let look = match inner.app_rule(&app, &context, now) {
             AppRule::Allow => return Look::default(),
-            AppRule::Block(source, message) => self.restrict(&mut inner, &app, source, message, None, now),
+            AppRule::Block(source, message) => self.restrict(inner, &app, source, message, None, now),
             AppRule::Assess => {
                 let settled = inner.desktop.current.as_ref().is_some_and(|known| now - known.since >= SETTLE);
                 if !settled {
                     return Look::default();
                 }
-                self.judge(&mut inner, &app, title, context, now)
+                self.judge(inner, &app, title, context, now)
             }
         };
         match (look.minimize, look.all) {
@@ -281,29 +345,56 @@ impl Engine {
             let message = format!("{} does not seem to help with your current tasks.", display_name(app));
             return self.restrict(inner, app, Source::Ai, message, id, now);
         }
-        let recently = |time: Instant| now.saturating_duration_since(time) < RETRY;
-        if !self.manager.is_ready()
-            || inner.desktop.asking.as_ref() == Some(&key)
-            || inner.desktop.failed.as_ref().is_some_and(|(failed, time)| *failed == key && recently(*time))
+        if !self.manager.is_ready() {
+            // While the model is loading, the check follows by itself.
+            if matches!(status.phase, AiPhase::Failed | AiPhase::Suspended | AiPhase::NoModel | AiPhase::NoRuntime) {
+                let reason = self.fallback_reason(inner, None);
+                self.explain(inner, app, reason, now);
+            }
+            return Look::default();
+        }
+        let waits = |(failed, time, count): &(String, Instant, u32)| {
+            let pause = MAX_RETRY.min(RETRY * 2u32.saturating_pow(count.saturating_sub(1)));
+            *failed == key && now.saturating_duration_since(*time) < pause
+        };
+        if inner.desktop.asking.as_ref().is_some_and(|asking| asking.key == key)
+            || inner.desktop.failed.as_ref().is_some_and(waits)
         {
             return Look::default();
         }
-        inner.desktop.asking = Some(key.clone());
+        let ticket = new_id();
+        inner.desktop.asking = Some(Asking { key: key.clone(), ticket: ticket.clone(), name: display_name(app) });
+        inner.desktop.note = None;
         let timeout = Duration::from_secs(inner.state.settings.assessment_timeout_seconds.into());
-        let question = Question { page, input, key, context, revision: inner.revision, timeout };
+        let question = Question { page, input, key, ticket, context, revision: inner.revision, timeout };
         Look { question: Some(Box::new(question)), ..Default::default() }
+    }
+
+    /// Says why the application stays open without a check, but not again and again.
+    fn explain(&self, inner: &mut Inner, app: &str, reason: &str, now: Instant) {
+        let repeated = inner.desktop.explained.as_ref().is_some_and(|(known, last, time)| {
+            known == app && last == reason && now.saturating_duration_since(*time) < REPEAT_NOTE
+        });
+        if !repeated {
+            inner.desktop.explained = Some((app.into(), reason.into(), now));
+            let text = format!("{} was not checked. {reason}", display_name(app));
+            inner.desktop.note = Some((text, now + NOTE_TIME));
+        }
     }
 
     /// The answer is used by the next look, if the window is still the same.
     async fn ask(&self, question: Question) {
-        let Question { page, input, key, context, revision, timeout } = question;
+        let Question { page, input, key, ticket, context, revision, timeout } = question;
         let result = self.manager.classify(CONTEXT, &input, timeout).await;
         let mut inner = self.lock();
-        if inner.desktop.asking.as_ref() == Some(&key) {
+        let now = Instant::now();
+        let current = inner.desktop.asking.as_ref().is_some_and(|asking| asking.ticket == ticket);
+        if current {
             inner.desktop.asking = None;
         }
         match result {
             Ok(label) if inner.revision == revision => {
+                inner.desktop.failed = None;
                 let lifetime = Millis::from(inner.state.settings.cache_hours.max(1)) * 60 * MINUTE;
                 inner.cache.put(key, label, now_ms(), lifetime);
                 if blocks(&inner.state.settings, label) {
@@ -312,8 +403,17 @@ impl Engine {
                 self.changes.send_modify(|count| *count += 1);
             }
             Ok(_) | Err(InferenceError::Cancelled) => {}
-            Err(_) => inner.desktop.failed = Some((key, Instant::now())),
+            Err(error) => {
+                let earlier = inner.desktop.failed.as_ref().filter(|(failed, ..)| *failed == key);
+                let count = earlier.map_or(1, |(.., count)| count + 1);
+                inner.desktop.failed = Some((key, now, count));
+                if let (true, Some(app)) = (current, app_of(&page)) {
+                    let reason = self.fallback_reason(&inner, Some(error));
+                    self.explain(&mut inner, app, reason, now);
+                }
+            }
         }
+        self.show_indicator(&inner, now);
     }
 
     /// For tests: a look and, if necessary, the question that follows from it.

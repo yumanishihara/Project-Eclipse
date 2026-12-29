@@ -2,7 +2,7 @@
 import * as backend from "./backend";
 import type { BlockedPage, Snapshot, Task } from "./backend";
 import { clock, duration, errorText, h, rerender } from "./dom";
-import { aiStatus, browserStatus, type Status } from "./status";
+import { aiProblem, aiStatus, browserStatus, type Status } from "./status";
 import { suggest } from "./suggest";
 
 let state: Snapshot;
@@ -147,6 +147,7 @@ function renderStream() {
   const greeting = state.tasks.some(({ active }) => active)
     ? "I compare what you open during a session with these tasks."
     : "What are you working on? Tell me your task, then start a session.";
+  const problem = aiProblem(state);
   const finished = state.tasks.filter(({ done }) => done).length;
   rerender(stream,
     state.notice && h("article", { class: "bubble notice" }, h("p", {}, state.notice), h("button", { type: "button", class: "link", id: "dismiss", onclick: () => act("dismissNotice") }, "Dismiss")),
@@ -154,6 +155,8 @@ function renderStream() {
     ...state.tasks.map(taskBubble),
     finished > 0 && h("button", { type: "button", class: "link", id: "remove-finished", onclick: () => act("removeFinishedTasks") }, "Delete finished tasks"),
     state.session && !state.browserConnections && h("article", { class: "bubble notice" }, h("p", {}, "No browser is connected, so websites are not covered now. This is normal while it is closed.")),
+    problem && h("article", { class: "bubble notice", id: "ai-problem" }, h("p", {}, problem.text),
+      problem.retry && h("button", { type: "button", class: "link", id: "retry-ai", onclick: () => act("retryAi") }, "Try again")),
     ...[...state.blocked].sort((a, b) => a.blockedAt - b.blockedAt).flatMap(blockedBubble),
     state.restriction && h("article", { class: "bubble notice" }, h("p", {}, state.restriction.message),
       state.restriction.browser && h("button", { type: "button", class: "link", id: "set-up-browser", onclick: () => run(async () => { await backend.dispatch("setUpBrowser", { id: state.restriction!.browser }); await backend.openSettings(); }) }, "Set up"),

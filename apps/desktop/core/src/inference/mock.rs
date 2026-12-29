@@ -37,6 +37,9 @@ struct Shared {
     /// What a real runtime would still hold: the title of the last page.
     held: Mutex<Option<String>>,
     held_before: Mutex<Option<String>>,
+    warms: AtomicUsize,
+    /// The runtime runs, but does not answer any more.
+    stuck: AtomicBool,
 }
 
 pub struct MockFactory {
@@ -126,6 +129,13 @@ impl MockFactory {
     }
     pub fn set_task_delay(&self, delay: Duration) {
         *self.shared.task_delay.lock().unwrap() = delay;
+    }
+    /// How often the instructions for pages were read again.
+    pub fn warms(&self) -> usize {
+        self.shared.warms.load(Ordering::SeqCst)
+    }
+    pub fn set_stuck(&self, stuck: bool) {
+        self.shared.stuck.store(stuck, Ordering::SeqCst);
     }
     pub fn max_parallel(&self) -> usize {
         self.shared.max_parallel.load(Ordering::SeqCst)
@@ -233,6 +243,9 @@ impl Classifier for MockClassifier {
         *self.shared.last.lock().unwrap() = Some(input.clone());
         let before = self.shared.held.lock().unwrap().replace(input.page.title.clone());
         *self.shared.held_before.lock().unwrap() = before;
+        if self.shared.stuck.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         let delay = *self.shared.delay.lock().unwrap();
         tokio::time::sleep(delay).await;
         let script = self.shared.script.lock().unwrap().pop_front();
@@ -253,6 +266,14 @@ impl Classifier for MockClassifier {
             "NEUTRAL"
         };
         Ok(format!(r#"{{"classification":"{label}"}}"#))
+    }
+
+    async fn warm(&self) -> Result<(), InferenceError> {
+        self.shared.warms.fetch_add(1, Ordering::SeqCst);
+        if self.shared.stuck.load(Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
+        Ok(())
     }
 
     async fn clear(&self) {

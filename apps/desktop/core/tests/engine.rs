@@ -1775,3 +1775,141 @@ async fn an_answer_without_ai_or_from_a_private_page_cannot_be_kept() {
     assert!(fixture.engine.apply(UiAction::KeepOverride { id, task }).is_err());
     assert_eq!(fixture.engine.snapshot().tasks, before, "the history of tasks knows nothing about it");
 }
+
+impl Apps {
+    fn indicator(&self) -> Option<(String, bool)> {
+        self.fixture.engine.indicator().borrow().clone().map(|shown| (shown.text, shown.checking))
+    }
+
+    fn after(&self, seconds: u32) -> std::time::Instant {
+        self.now.set(self.now.get() + std::time::Duration::from_secs(seconds.into()));
+        self.now.get()
+    }
+
+    /// Looks while the check runs, and returns what was shown during it and afterwards.
+    async fn shown_during_check(&self) -> (Option<(String, bool)>, Option<(String, bool)>) {
+        let check = self.fixture.engine.look_and_ask(&self.desktop, self.after(3));
+        let look = async {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            self.indicator()
+        };
+        let (_, during) = tokio::join!(check, look);
+        (during, self.indicator())
+    }
+}
+
+const SHORT: std::time::Duration = std::time::Duration::from_millis(60);
+
+#[tokio::test]
+async fn the_indicator_follows_the_check_of_an_application() {
+    let apps = Apps::ready(true).await;
+    apps.fixture.factory.set_delay(SHORT);
+    assert_eq!(apps.indicator(), None, "monitoring alone shows nothing");
+    for (title, minimized) in [("bad things", 1), ("good things", 0)] {
+        apps.desktop.show("steam.exe", title);
+        apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(1)).await;
+        assert_eq!(apps.indicator(), None, "not before the check begins");
+        let (during, afterwards) = apps.shown_during_check().await;
+        assert_eq!(during, Some(("Checking Steam…".into(), true)));
+        assert_eq!(afterwards, None, "gone as soon as there is a decision");
+        let before = apps.desktop.minimized();
+        apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(1)).await;
+        assert_eq!(apps.desktop.minimized() - before, minimized, "{title}: the decision is enforced");
+    }
+    // Known applications are neither asked about nor announced again.
+    let requests = apps.fixture.factory.requests();
+    let mut indicator = apps.fixture.engine.indicator();
+    indicator.borrow_and_update();
+    for _ in 0..3 {
+        apps.use_app("steam.exe", "good things", 4).await;
+        apps.use_app("explorer.exe", "", 2).await;
+        apps.use_app("chrome.exe", "", 2).await;
+    }
+    assert_eq!(apps.fixture.factory.requests(), requests);
+    assert!(!indicator.has_changed().unwrap(), "it never appeared");
+}
+
+#[tokio::test]
+async fn the_indicator_ends_with_a_cancelled_check() {
+    for change in ["other window", "stop", "permission", "no window"] {
+        let apps = Apps::ready(true).await;
+        apps.fixture.factory.set_delay(std::time::Duration::from_millis(300));
+        apps.desktop.show("steam.exe", "bad things");
+        apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(1)).await;
+        let check = apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(3));
+        let interruption = async {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            assert!(apps.indicator().is_some_and(|(_, checking)| checking), "{change}");
+            match change {
+                "stop" => apps.fixture.act(UiAction::StopSession {}),
+                "permission" => apps.fixture.settings(json!({ "applicationMonitoring": false })),
+                "no window" => *apps.desktop.current.lock().unwrap() = None,
+                _ => apps.desktop.show("explorer.exe", ""),
+            }
+            apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(1)).await;
+            assert_eq!(apps.indicator(), None, "{change}");
+        };
+        tokio::join!(check, interruption);
+        assert_eq!(apps.indicator(), None, "{change}: the late end shows nothing");
+        assert_eq!(apps.desktop.minimized(), 0, "{change}");
+        assert_eq!(apps.fixture.engine.snapshot().cached_decisions, 0, "{change}");
+    }
+}
+
+#[tokio::test]
+async fn a_failed_check_of_an_application_is_explained_and_repeated_later() {
+    let apps = Apps::ready(true).await;
+    apps.fixture.factory.set_delay(SHORT);
+    apps.fixture.factory.script(Script::Raw("nonsense".into()));
+    apps.desktop.show("steam.exe", "bad things");
+    apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(1)).await;
+    let (during, afterwards) = apps.shown_during_check().await;
+    assert!(during.unwrap().1);
+    assert_eq!(afterwards, Some(("Steam was not checked. The model gave no valid answer.".into(), false)));
+    assert_eq!(apps.fixture.engine.snapshot().cached_decisions, 0, "a failure is not a decision");
+    apps.now.set(std::time::Instant::now());
+    apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(8)).await;
+    assert_eq!(apps.indicator(), None, "the message ends by itself");
+    assert_eq!((apps.desktop.minimized(), apps.fixture.factory.requests()), (0, 1), "it stays usable");
+    apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(30)).await;
+    assert_eq!(apps.fixture.factory.requests(), 2);
+    apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(1)).await;
+    assert_eq!(apps.desktop.minimized(), 1, "the second check succeeded");
+}
+
+#[tokio::test]
+async fn without_ai_the_user_learns_that_applications_are_not_checked() {
+    let apps = Apps::ready(true).await;
+    apps.fixture.factory.crash();
+    apps.fixture.manager.step().await;
+    assert_eq!(apps.fixture.manager.status().phase, AiPhase::Failed);
+    assert_eq!(apps.use_app("steam.exe", "bad things", 4).await, 0);
+    let (text, checking) = apps.indicator().unwrap();
+    assert!(text.starts_with("Steam was not checked. AI is not available") && !checking, "{text}");
+    apps.use_app("steam.exe", "bad things", 8).await;
+    assert_eq!(apps.indicator(), None);
+    apps.use_app("explorer.exe", "", 2).await;
+    apps.use_app("steam.exe", "bad things", 4).await;
+    assert_eq!(apps.indicator(), None, "not again for the same application");
+    // It is checked as soon as AI is back.
+    apps.fixture.act(UiAction::RetryAi {});
+    apps.fixture.manager.step().await;
+    assert_eq!(apps.use_app("steam.exe", "bad things", 4).await, 1);
+}
+
+#[tokio::test]
+async fn switching_quickly_starts_no_check_and_shows_nothing() {
+    let apps = Apps::ready(true).await;
+    let mut indicator = apps.fixture.engine.indicator();
+    indicator.borrow_and_update();
+    for number in 0..30 {
+        apps.use_app(&format!("tool{}.exe", number % 6), "bad things", 1).await;
+    }
+    assert_eq!((apps.fixture.factory.requests(), apps.desktop.minimized()), (0, 0));
+    assert!(!indicator.has_changed().unwrap());
+    apps.fixture.settings(json!({ "assessingDisplay": "none" }));
+    apps.fixture.factory.set_delay(SHORT);
+    apps.use_app("tool0.exe", "bad things", 1).await;
+    assert_eq!(apps.shown_during_check().await, (None, None), "the user turned it off");
+    assert_eq!(apps.fixture.factory.requests(), 1);
+}

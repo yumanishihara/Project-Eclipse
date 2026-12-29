@@ -10,25 +10,35 @@ use super::resources::{
 };
 use super::{
     parse_output, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError,
-    ModelInfo, RuntimeFactory,
+    ModelInfo, RuntimeFactory, Subject,
 };
 use crate::model::{BackendMode, Label, ModelConfig, ResourceConfig};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{watch, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-/// Requests that may wait for the model, besides the running one.
+/// For what the runtime does between two requests, see [`InferenceManager::run`].
 const CLEAR_TIMEOUT: Duration = Duration::from_secs(20);
+const WARM_TIMEOUT: Duration = Duration::from_secs(30);
+/// Requests that may wait for the model, besides the running one.
 const MAX_WAITING: usize = 8;
-/// Failed requests in a row after which the runtime is restarted.
+/// Failed requests in a row after which the runtime is restarted. After as many that took too
+/// long, it is restarted only if it does not answer at all.
 const MAX_REQUEST_FAILURES: u32 = 3;
-/// Failed starts after which only the user can trigger another one.
+/// How long a runtime may take to show that it still answers.
+const PROBE_LIMIT: Duration = Duration::from_secs(45);
+/// Failures after which only the user can trigger another start, by "Try again", a change of the
+/// settings or a new session.
 const MAX_START_FAILURES: u32 = 4;
+/// A model that worked for this long has left its earlier failures behind.
+const STABLE: Duration = Duration::from_secs(600);
+const SLOW: &str = "The model often needs longer than the time allowed for one check, so some pages stay unchecked. \
+                    Allow more time in the settings, use the GPU or choose a smaller model.";
 /// Then the GPU is not used any more, until the settings change or the user tries again.
 const MAX_GPU_FAILURES: u32 = 2;
 /// How often the model file is looked at while no model is loaded, to notice that it was
@@ -82,6 +92,8 @@ pub struct Demand {
     pub enabled: bool,
     /// A session needs AI now.
     pub wanted: bool,
+    /// Pages will be checked, not only applications.
+    pub pages: bool,
     pub model: ModelConfig,
     pub resources: ResourceConfig,
     /// Increased by "Try again" to discard earlier failures.
@@ -97,6 +109,9 @@ struct Lifecycle {
     gpu_failures: u32,
     /// Where the loaded model is.
     usage: Usage,
+    loaded: Option<Instant>,
+    /// What the user should know about the loaded model.
+    note: Option<String>,
     /// When the model file was checked, and whether it can be used.
     checked: Option<(Instant, bool)>,
     not_before: Option<Instant>,
@@ -116,6 +131,12 @@ pub struct InferenceManager {
     slot: Arc<Semaphore>,
     waiting: AtomicUsize,
     request_failures: AtomicU32,
+    /// Requests in a row that took too long, not counting the time they waited for others.
+    timeouts: AtomicU32,
+    /// The runtime works, but it is too slow for the time limit.
+    slow: AtomicBool,
+    /// The loaded model has answered.
+    worked: AtomicBool,
     ticket: AtomicU64,
     contexts: Mutex<HashMap<String, (u64, CancellationToken)>>,
 }
@@ -125,6 +146,7 @@ impl InferenceManager {
         let demand = Demand {
             enabled: false,
             wanted: false,
+            pages: false,
             model: ModelConfig::default(),
             resources: ResourceConfig::default(),
             retry: 0,
@@ -142,6 +164,9 @@ impl InferenceManager {
             slot: Arc::new(Semaphore::new(1)),
             waiting: AtomicUsize::new(0),
             request_failures: AtomicU32::new(0),
+            timeouts: AtomicU32::new(0),
+            slow: AtomicBool::new(false),
+            worked: AtomicBool::new(false),
             ticket: AtomicU64::new(0),
             contexts: Mutex::new(HashMap::new()),
         }
@@ -215,13 +240,16 @@ impl InferenceManager {
         if let Some((_, older)) = self.contexts.lock().unwrap().insert(context.to_string(), (ticket, token.clone())) {
             older.cancel();
         }
+        let started = AtomicBool::new(false);
         let result = tokio::select! {
             biased;
             _ = token.cancelled() => Err(InferenceError::Cancelled),
             // The demand can change between the check above and the registration.
             _ = async {}, if !self.is_wanted() => Err(InferenceError::Unavailable),
-            result = tokio::time::timeout(timeout, self.run(input)) =>
-                result.unwrap_or(Err(InferenceError::Timeout)),
+            // Waiting for other requests says nothing about the runtime.
+            result = tokio::time::timeout(timeout, self.run(input, &started)) => result.unwrap_or_else(|_| {
+                Err(if started.load(Ordering::Relaxed) { InferenceError::Timeout } else { InferenceError::Busy })
+            }),
         };
         {
             let mut contexts = self.contexts.lock().unwrap();
@@ -230,16 +258,24 @@ impl InferenceManager {
             }
         }
         match &result {
-            Ok(_) => self.request_failures.store(0, Ordering::Relaxed),
-            Err(InferenceError::Runtime(_) | InferenceError::Timeout | InferenceError::InvalidOutput) => {
+            Ok(_) => {
+                self.request_failures.store(0, Ordering::Relaxed);
+                self.timeouts.store(0, Ordering::Relaxed);
+                self.slow.store(false, Ordering::Relaxed);
+                self.worked.store(true, Ordering::Relaxed);
+            }
+            Err(InferenceError::Runtime(_) | InferenceError::InvalidOutput) => {
                 self.request_failures.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(InferenceError::Timeout) => {
+                self.timeouts.fetch_add(1, Ordering::Relaxed);
             }
             Err(_) => {}
         }
         result
     }
 
-    async fn run(&self, input: &ClassificationInput) -> Result<Label, InferenceError> {
+    async fn run(&self, input: &ClassificationInput, started: &AtomicBool) -> Result<Label, InferenceError> {
         if self.waiting.fetch_add(1, Ordering::SeqCst) > MAX_WAITING {
             self.waiting.fetch_sub(1, Ordering::SeqCst);
             return Err(InferenceError::Busy);
@@ -252,17 +288,24 @@ impl InferenceManager {
         let permit = self.slot.clone().acquire_owned().await.map_err(|_| InferenceError::Unavailable)?;
         let runtime = self.runtime.lock().unwrap().clone().ok_or(InferenceError::Unavailable)?;
         // After an Incognito page, however its request ends, the next request has to wait until
-        // the runtime holds nothing of it.
+        // the runtime holds nothing of it. After a question about a task or an application, the
+        // runtime has to read the long instructions for pages again. It does so at once, because
+        // on a processor the next page would otherwise take about twice as long.
+        let warm = input.subject != Subject::Page && self.demand.borrow().pages;
         let mut permit = Some(permit);
-        let _clear = Defer(|| {
-            if let (true, Some(permit)) = (input.incognito, permit.take()) {
-                let runtime = runtime.clone();
-                tokio::spawn(async move {
+        let _after = Defer(|| {
+            let Some(permit) = permit.take().filter(|_| input.incognito || warm) else { return };
+            let (runtime, incognito) = (runtime.clone(), input.incognito);
+            tokio::spawn(async move {
+                if incognito {
                     let _ = tokio::time::timeout(CLEAR_TIMEOUT, runtime.clear()).await;
-                    drop(permit);
-                });
-            }
+                } else {
+                    let _ = tokio::time::timeout(WARM_TIMEOUT, runtime.warm()).await;
+                }
+                drop(permit);
+            });
         });
+        started.store(true, Ordering::Relaxed);
         parse_output(&runtime.classify(input).await?)
     }
 
@@ -404,6 +447,7 @@ impl InferenceManager {
         let config_changed = life.applied.as_ref().is_none_or(|applied| {
             applied.model != demand.model || applied.retry != demand.retry || applied.enabled != demand.enabled
         });
+        let begins = demand.wanted && life.applied.as_ref().is_some_and(|applied| !applied.wanted);
         life.applied = Some(demand.clone());
         if config_changed {
             self.unload().await;
@@ -412,6 +456,11 @@ impl InferenceManager {
             life.not_before = None;
             life.checked = None;
             life.gauge.reset();
+        }
+        if begins {
+            // What failed in an earlier session must not leave this one without protection.
+            life.failures = 0;
+            life.not_before = None;
         }
         if !demand.enabled {
             return self.report(AiPhase::Off, None);
@@ -450,21 +499,53 @@ impl InferenceManager {
         } else {
             life.unwanted_since = None;
         }
-        let failed = !runtime.is_alive().await || self.request_failures.load(Ordering::Relaxed) >= MAX_REQUEST_FAILURES;
-        if failed && life.usage != Usage::Cpu {
-            life.gpu_failures += 1;
-        }
         if !runtime.is_alive().await {
-            return self.fail(life, "llama.cpp stopped unexpectedly.".into()).await;
+            return self.fail_loaded(life, "llama.cpp stopped unexpectedly.").await;
         }
         if self.request_failures.load(Ordering::Relaxed) >= MAX_REQUEST_FAILURES {
-            return self.fail(life, "The model stopped giving valid answers.".into()).await;
+            return self.fail_loaded(life, "The model stopped giving valid answers.").await;
         }
+        if self.timeouts.load(Ordering::Relaxed) >= MAX_REQUEST_FAILURES {
+            // Starting a slow model again would only take more time from it.
+            let answers = tokio::select! {
+                answers = tokio::time::timeout(PROBE_LIMIT, self.probe(&runtime)) => answers == Ok(true),
+                _ = self.obsolete(demand, true) => return,
+            };
+            if !answers {
+                return self.fail_loaded(life, "The model stopped answering.").await;
+            }
+            self.timeouts.store(0, Ordering::Relaxed);
+            if !self.slow.swap(true, Ordering::Relaxed) {
+                self.log.write("The model works, but it is slower than the time limit.");
+            }
+        }
+        if self.worked.load(Ordering::Relaxed) && life.loaded.is_some_and(|time| time.elapsed() >= STABLE) {
+            life.failures = 0;
+            if life.usage != Usage::Cpu {
+                life.gpu_failures = 0;
+            }
+        }
+        let note = if self.slow.load(Ordering::Relaxed) { Some(SLOW.into()) } else { life.note.clone() };
+        self.report(AiPhase::Ready, note);
         let memory = self.memory();
         if let Some(reason) = life.gauge.update(&demand.resources, &memory, life.usage, Instant::now()) {
             self.unload().await;
             self.suspend(life, demand, reason);
         }
+    }
+
+    /// Whether the runtime answers at all. Also makes it read the instructions for pages.
+    async fn probe(&self, runtime: &Arc<dyn Classifier>) -> bool {
+        let Ok(_permit) = self.slot.acquire().await else { return false };
+        runtime.warm().await.is_ok()
+    }
+
+    /// The model stopped working after it was loaded.
+    async fn fail_loaded(&self, life: &mut Lifecycle, reason: &str) {
+        if life.usage != Usage::Cpu {
+            life.gpu_failures += 1;
+        }
+        self.fail(life, reason.into()).await;
     }
 
     fn suspend(&self, life: &mut Lifecycle, demand: &Demand, reason: String) {
@@ -477,7 +558,6 @@ impl InferenceManager {
     async fn fail(&self, life: &mut Lifecycle, reason: String) {
         self.log.write(&format!("Failed: {reason}"));
         self.unload().await;
-        self.request_failures.store(0, Ordering::Relaxed);
         life.failures += 1;
         // 15 s, 30 s, 60 s: a crashing runtime must not keep the computer busy.
         life.not_before = Some(Instant::now() + Duration::from_secs(15 << (life.failures - 1).min(4)));
@@ -590,7 +670,11 @@ impl InferenceManager {
                     *self.runtime.lock().unwrap() = Some(runtime);
                     life.unwanted_since = None;
                     life.gauge.reset();
+                    (life.loaded, life.note) = (Some(Instant::now()), note.clone());
                     self.request_failures.store(0, Ordering::Relaxed);
+                    self.timeouts.store(0, Ordering::Relaxed);
+                    self.slow.store(false, Ordering::Relaxed);
+                    self.worked.store(false, Ordering::Relaxed);
                     self.status.send_modify(|status| {
                         status.phase = AiPhase::Ready;
                         status.message = note;
@@ -1223,5 +1307,114 @@ mod tests {
         monitor.set_gpu("Vulkan2", 50);
         assert_eq!(wait(10).await, AiPhase::Suspended);
         assert_eq!(manager.memory().vram_free_mib, None, "no GPU is in use");
+    }
+
+    /// Makes one request after the other fail by taking too long.
+    async fn time_out(manager: &InferenceManager, count: u32) {
+        for _ in 0..count {
+            assert_eq!(manager.classify("t", &input("bad"), LIMIT).await, Err(InferenceError::Timeout));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_model_is_not_restarted_and_works_again() {
+        let (factory, _, manager) = ready().await;
+        factory.set_delay(LIMIT * 2);
+        for _ in 0..5 {
+            time_out(&manager, MAX_REQUEST_FAILURES).await;
+            manager.step().await;
+            let status = manager.status();
+            assert_eq!(status.phase, AiPhase::Ready);
+            assert!(status.message.unwrap().contains("longer than the time allowed"));
+        }
+        assert_eq!((factory.starts(), factory.running()), (1, 1), "the same model all the time");
+        factory.set_delay(Duration::ZERO);
+        assert_eq!(manager.classify("t", &input("bad"), LIMIT).await, Ok(Label::Unproductive));
+        manager.step().await;
+        assert_eq!((manager.status().phase, manager.status().message), (AiPhase::Ready, None));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_model_that_does_not_answer_at_all_is_restarted() {
+        let (factory, _, manager) = ready().await;
+        factory.set_stuck(true);
+        time_out(&manager, MAX_REQUEST_FAILURES).await;
+        manager.step().await;
+        assert_eq!((manager.status().phase, factory.running()), (AiPhase::Failed, 0));
+        factory.set_stuck(false);
+        tokio::time::advance(Duration::from_secs(16)).await;
+        manager.step().await;
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 2));
+        // The end of the session does not wait for the answer.
+        factory.set_stuck(true);
+        time_out(&manager, MAX_REQUEST_FAILURES).await;
+        let looking = tokio::spawn({
+            let manager = manager.clone();
+            async move { manager.step().await }
+        });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        manager.set_demand(|demand| demand.wanted = false);
+        tokio::time::timeout(Duration::from_secs(1), looking).await.unwrap().unwrap();
+        manager.step().await;
+        assert_eq!((manager.status().phase, factory.running()), (AiPhase::Idle, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_for_other_requests_is_not_a_failure_of_the_model() {
+        let (factory, _, manager) = ready().await;
+        factory.set_delay(LIMIT * 3);
+        let long = tokio::spawn({
+            let manager = manager.clone();
+            async move { manager.classify("other", &input("good"), LIMIT * 4).await }
+        });
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        for _ in 0..2 {
+            assert_eq!(manager.classify("t", &input("a"), LIMIT).await, Err(InferenceError::Busy));
+        }
+        assert_eq!(manager.timeouts.load(Ordering::Relaxed), 0);
+        assert_eq!(long.await.unwrap(), Ok(Label::Productive));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_new_session_gets_ai_again_after_failures_in_an_earlier_one() {
+        let (factory, _, manager) = ready().await;
+        for _ in 0..200 {
+            factory.crash();
+            manager.step().await;
+            tokio::time::advance(Duration::from_secs(5)).await;
+        }
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Failed, MAX_START_FAILURES as usize));
+        manager.set_demand(|demand| demand.wanted = false);
+        manager.step().await;
+        manager.set_demand(|demand| demand.wanted = true);
+        manager.step().await;
+        assert_eq!(manager.status().phase, AiPhase::Ready);
+        // Failures long ago do not count either, if the model worked in between.
+        for _ in 0..MAX_START_FAILURES * 2 {
+            assert!(manager.classify("t", &input("good"), LIMIT).await.is_ok());
+            tokio::time::advance(STABLE).await;
+            manager.step().await;
+            factory.crash();
+            manager.step().await;
+            tokio::time::advance(Duration::from_secs(16)).await;
+            manager.step().await;
+            assert_eq!(manager.status().phase, AiPhase::Ready);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_instructions_for_pages_are_read_again_after_other_questions() {
+        let (factory, _, manager) = ready().await;
+        let mut app = input("bad");
+        app.subject = Subject::Application;
+        assert!(manager.classify("desktop", &app, LIMIT).await.is_ok());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(factory.warms(), 0, "nobody checks pages");
+        manager.set_demand(|demand| demand.pages = true);
+        assert!(manager.classify("desktop", &app, LIMIT).await.is_ok());
+        assert!(manager.classify("t", &input("good"), LIMIT).await.is_ok());
+        assert_eq!(factory.warms(), 1, "before the page, and only once");
+        assert!(manager.classify("t", &input("good"), LIMIT).await.is_ok());
+        assert_eq!(factory.warms(), 1);
     }
 }

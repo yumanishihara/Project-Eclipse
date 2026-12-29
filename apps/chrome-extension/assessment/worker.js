@@ -7,13 +7,16 @@
 // about such a page again, and it drops the current one when the page is left, which this worker
 // reports. If Chrome does not say what kind of window it is, the page counts as Incognito.
 import "../extraction/search-query.js";
+import { createBadge, describeProblem } from "../desktop/badge.js";
 import { documentOf, sameDocument, toDocument } from "../browser.js";
 
 const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_DISPUTE", "ECLIPSE_CANCEL", "ECLIPSE_OPEN"];
 const EXTENSION_PAGES = ["GET_DESKTOP_STATUS", "OPEN_DESKTOP"];
-// The same reason for not checking pages is shown again only after this time.
+// A reason that the user chose, such as working without AI, is shown again only after this time.
+// A reason that Eclipse cannot help is shown on every page.
 const ANNOUNCE_MS = 10 * 60 * 1000;
 const INCOGNITO_NOTICE = "Eclipse also checks pages in Incognito windows during focus sessions, on this computer only. Nothing about them is saved.";
+const INTERRUPTED = "The connection to Eclipse was interrupted. Pages are not checked until it is back.";
 const TRACKING = /^(?:utm_\w+|fbclid|gclid|msclkid|mc_[ce]id|igshid|si|feature|t)$/i;
 
 // Identifies a page without sending its raw address: a digest of the address without
@@ -88,6 +91,11 @@ export function createAssessmentController({ connection, enforcement }) {
     connection.request("cancel", { context }).catch(() => {});
   }
 
+  const badge = createBadge();
+  const problem = () => describeProblem({
+    connected: enforcement.connected(), interrupted: enforcement.interrupted(), rulesOk: enforcement.healthy(), policy: enforcement.policy()
+  });
+
   let announced = { message: null, at: 0 };
 
   function announce(message) {
@@ -115,7 +123,7 @@ export function createAssessmentController({ connection, enforcement }) {
     if (typeof sourceUrl !== "string" || sourceUrl.length > 32768) return failure("invalid", "Invalid request.");
     await enforcement.load();
     connection.connect(); // Does nothing while a connection exists.
-    if (!enforcement.connected()) return failure("desktop_unavailable", "Eclipse is not running.");
+    if (!enforcement.connected()) return enforcement.interrupted() ? failure("interrupted", INTERRUPTED) : failure("desktop_unavailable", "Eclipse is not running.");
     const policy = enforcement.policy();
     if (!enforcementActive()) return allow("inactive");
     const url = sanitizeURL(sourceUrl);
@@ -132,7 +140,7 @@ export function createAssessmentController({ connection, enforcement }) {
       if (answer.outcome === "assess" && !await isInUse(sender)) return failure("inactive", "The tab is not in use.");
       const { display, excerptChars, timeoutMs } = enforcement.policy();
       const result = { ok: true, ...answer, display, excerptChars, timeoutMs };
-      if (answer.decision?.source === "fallback") result.announce = announce(answer.decision.message);
+      if (answer.decision?.source === "fallback") result.announce = problem() !== null || announce(answer.decision.message);
       return result;
     }
     if (message.type === "ECLIPSE_ASSESS") {
@@ -146,6 +154,7 @@ export function createAssessmentController({ connection, enforcement }) {
         if (!await fits(decision.revision)) return failure("superseded", "The page or policy changed.");
         if (!await isInUse(sender)) return failure("inactive", "The tab is not in use.");
         const result = { ok: true, decision };
+        badge.mark(sender.tab.id, decision.source === "fallback");
         if (payload.incognito && !disclosed && decision.action === "allow" && decision.source !== "fallback") {
           disclosed = true;
           result.notice = INCOGNITO_NOTICE;
@@ -220,6 +229,7 @@ export function createAssessmentController({ connection, enforcement }) {
   // Tells all tabs about changes that can affect their decision. Progress reports of
   // the AI (for example "loading") are not such a change.
   async function changed() {
+    badge.show(problem());
     const policy = enforcement.policy();
     const now = {
       active: enforcementActive(), revision: policy?.revision ?? null,
@@ -232,7 +242,7 @@ export function createAssessmentController({ connection, enforcement }) {
     last = { ...now, session: enforcement.sessionActive() };
     if (!relevant) return;
     const message = { type: "ECLIPSE_POLICY_CHANGED", active: now.active, revision: now.revision, strictHeld: now.strictHeld, limitHeld: now.limitHeld };
-    if (interrupted) message.notice = "The connection to Eclipse was interrupted. Pages are not checked until it is back.";
+    if (interrupted) message.notice = INTERRUPTED;
     const tabs = await chrome.tabs.query({}).catch(() => []);
     for (const tab of tabs) {
       // Tabs without the content script reject the message. That is expected.

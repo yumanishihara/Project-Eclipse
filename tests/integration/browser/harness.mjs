@@ -232,6 +232,8 @@ export async function browserWorker(browser) {
 }
 
 // Uses the switch "Allow in Incognito" of chrome://extensions, which restarts the extension.
+const inTime = (work, milliseconds) => Promise.race([work, new Promise((_, reject) => setTimeout(() => reject(new Error("No answer.")), milliseconds))]);
+
 export async function allowIncognito(browser, allowed) {
   const settings = await browser.context.newPage();
   await settings.goto("chrome://extensions");
@@ -241,7 +243,8 @@ export async function allowIncognito(browser, allowed) {
     await chrome.developerPrivate.updateExtensionConfiguration({ extensionId, incognitoAccess });
   }, [EXTENSION_ID, allowed]);
   await settings.close();
-  await until(async () => await (await browserWorker(browser)).evaluate(() => chrome.extension.isAllowedIncognitoAccess()) === allowed, "the permission changed");
+  // The old worker can still be listed for a moment, and it never answers.
+  await until(async () => await inTime(browserWorker(browser).then((worker) => worker.evaluate(() => chrome.extension.isAllowedIncognitoAccess())), 2000) === allowed, "the permission changed");
 }
 
 // The overlay is in a closed shadow root. The DevTools protocol can still read it.
