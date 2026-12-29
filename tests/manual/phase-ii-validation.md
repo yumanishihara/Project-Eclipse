@@ -228,6 +228,29 @@ Processor with AMX, 4 threads. Used is the peak of the process, which was reache
 
 In CI the Incognito tests once ran until the end of the job. A request to a page that had just been closed was never answered, and the test waited for it. The tests now give up after 15 seconds, and each file after 5 minutes. No expectation was changed.
 
+## Acceptance Defects
+
+Found by hand with the Windows build of `49aa66d`: websites were no longer blocked, and nothing showed that applications were checked. IDs refer to the [register](../../docs/requirements.md#corrected-implementation-defects).
+
+With a healthy, fast model that build blocked as intended, on Linux and in a new CI job on Windows. The failure needs a slow or failing model. Reproduced with that build:
+
+- After three answers that took too long, the model was unloaded. The next pages stayed open without any note (S5-01).
+- Qwen3.5-4B on a processor with 2 threads: each application check was followed by a page check that ran out of time (S5-02).
+
+Time from the request to the answer, with the instructions of the application and 440 tokens of synthetic page, Qwen3.5-4B Q4_K_M, 2 threads of a server processor, seconds:
+
+| Request | One slot | Two slots |
+| --- | --- | --- |
+| Page after an application | 24.0, 29.3 | 12.8, 13.4, 11.9 |
+| Second and later application | 12.1 | 3.2, 3.2 |
+| Highest memory of the process (MiB) | 3532 | 3715 |
+
+The complete chain with Chromium, this model and the usual limit of 20 seconds, application and page in turn: before, every page ran out of time. Afterwards the unsuitable pages and programs were blocked and the suitable ones stayed open, 6 to 9 seconds each. This is a check of the mechanism with a few invented pages, not a measurement of accuracy. Prompts and options that influence decisions did not change.
+
+Which of these causes applied on the computer of the report is not known. Its `ai.log` would show it.
+
+`tests/integration/browser/protection.test.mjs` covers these cases with the real extension. The label for applications was tested with a real window on Windows in CI.
+
 ## Not Verified
 
 None of this could be checked in the container or in CI:

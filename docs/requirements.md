@@ -146,7 +146,7 @@ Found by source inspection in Stage 1 and corrected in Phase II. "Corrected" mea
 | S3-03 | GPU memory was measured on the largest GPU instead of the one in use. The device is now identified. | Computers with several GPUs |
 | S3-04 | The model file was read repeatedly, starts could not be interrupted, and child processes could remain. Files are read once, starts are cancelable, and the runtime ends with Eclipse on each system. | Crash of Eclipse on real Windows and macOS |
 | S5-01 | Three slow answers in a row unloaded the model, and after four failures it stayed off, also in later sessions. Pages then stayed open, and only one page in ten minutes said why. A slow model now stays loaded, a new session starts it again, pages are repeated by themselves, and every page, the extension and the main window say that nothing is checked. Found in acceptance testing. | The computer on which it was found |
-| S5-02 | Questions about applications and tasks made the next page check slower, which led to S5-01 earlier. The runtime now prepares for pages again at once. | A PC and a GPU |
+| S5-02 | On a processor, each question about an application or a task, also at the start of a session, doubled the time of the next page check. On a slow computer it then always exceeded the limit, and the page stayed open. Pages now have a prompt slot of their own. | A PC and a GPU |
 | S5-03 | Pages opened by a link with a text fragment or with a name and password in the address were never checked, without a word. | |
 | S5-04 | Nothing showed that an application was being checked, or that the check failed. A label follows each check. Found in acceptance testing. | Its look over other programs, several screens, full screen |
 

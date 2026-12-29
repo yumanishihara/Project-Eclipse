@@ -113,6 +113,11 @@ fn scaled(value: i32, dpi: i32) -> i32 {
 /// Draws or, with `DT_CALCRECT`, only measures the text. Every object is released again.
 fn draw(context: HDC, shown: &Shown, area: &mut RECT, format: DRAW_TEXT_FORMAT) {
     let mut text: Vec<u16> = shown.text.encode_utf16().collect();
+    if text.is_empty() {
+        // Windows can ask for the first picture before there is a text, and `DrawTextW` reads the
+        // first character even if the length is 0.
+        return;
+    }
     // SAFETY: the device context belongs to the caller, and the old font is selected again
     // before the new one is deleted.
     unsafe {
@@ -203,10 +208,10 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::GetPixel;
+    use windows::Win32::Graphics::Gdi::{GetPixel, UpdateWindow};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, IsWindowVisible, WindowFromPoint,
-        GWL_EXSTYLE,
+        GWL_EXSTYLE, SW_SHOWNOACTIVATE,
     };
 
     fn wait(what: &str, done: impl Fn() -> bool) {
@@ -223,6 +228,14 @@ mod tests {
         let _screen = crate::platform::SCREEN.lock().unwrap_or_else(|error| error.into_inner());
         show_indicator(None);
         assert!(WINDOW.get().is_none(), "nothing is created without a check");
+        // The first picture may be requested before the first text.
+        let early = window().unwrap();
+        let mut drawn = false;
+        for _ in 0..3 {
+            let _ = unsafe { ShowWindow(early, SW_SHOWNOACTIVATE) };
+            drawn |= unsafe { InvalidateRect(Some(early), None, true).as_bool() && UpdateWindow(early).as_bool() };
+        }
+        assert!(drawn);
         let before = unsafe { GetForegroundWindow() };
         let label = |text: &str| Indicator { text: text.into(), checking: true, window: 0 };
         let text = "Checking Steam…";

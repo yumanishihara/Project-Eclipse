@@ -203,7 +203,9 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 
 Before loading, the manager asks llama.cpp for its devices and estimates RAM and dedicated GPU memory for whole-GPU, split and CPU-only placement. Dedicated GPUs precede integrated GPUs and CUDA precedes Vulkan. Integrated GPUs and unified memory count as ordinary system RAM, not as an additional budget. The estimate uses the layout in the model header, the context length and measured working memory of the pinned release; it is not a guaranteed limit. On the CPU, Eclipse uses the faster arrangement of the weights if there is room for it and the compact one (`--no-repack`) otherwise.
 
-A check has the time set by the user. Waiting for other requests is not counted as a failure of the model. After three checks in a row without an answer in time, the manager asks the runtime itself: if it answers within 45 seconds it stays loaded, and Eclipse says that the model is too slow for the limit; otherwise it is restarted. A runtime that ended or gives invalid answers is restarted after a growing pause. After four failures it waits for the user, a changed setting or the next session. Ten minutes of successful work clear earlier failures. After a question about an application or a task, the runtime reads the instructions for pages again, because the next page would otherwise wait for that.
+A check has the time set by the user. Waiting for other requests is not counted as a failure of the model. After three checks in a row without an answer in time, the manager asks the runtime itself: if it answers within 45 seconds it stays loaded, and Eclipse says that the model is too slow for the limit; otherwise it is restarted. A runtime that ended or gives invalid answers is restarted after a growing pause. After four failures it waits for the user, a changed setting or the next session. Ten minutes of successful work clear earlier failures.
+
+On the CPU, pages have a prompt slot of their own and all other questions use a second one. Requests still run one at a time. Otherwise each question about an application or a task would replace the instructions for pages, and the next page would take about twice as long. The second slot needs about 185 MiB and is left out if RAM is short, on a GPU, which reads the instructions quickly, and with a runtime of the user.
 
 The estimate was compared with what `llama-server` used on the CPU for the five models on the list, with their real headers and empty weights: at most 84 MiB too low and 225 MiB too high, for 2.5 to 5.9 GB. [Validation](../../tests/manual/phase-ii-validation.md#models) has the numbers. Nothing was measured on a GPU.
 
@@ -220,7 +222,8 @@ Memory options of the included llama.cpp:
 | `--load-mode none` on a GPU, `dio` on the CPU | No memory-mapped second copy. Measured on the CPU: 3068 instead of 5136 MiB |
 | `--no-repack` | Only if RAM is short. Saves about 340 MiB on processors with AMX and nothing on others |
 | `--ctx-checkpoints 2` | Limits retained state checkpoints while enabling prompt reuse. None would save 78 MiB and slow down each request by half |
-| `--cache-ram 0`, `--parallel 1` | One request at a time, no prompt cache in RAM |
+| `--cache-ram 0` | No prompt cache in RAM |
+| `--parallel 2`, `--kv-unified`, 1024 more tokens | On the CPU with enough RAM: a second slot for questions about applications and tasks. Otherwise `--parallel 1` |
 
 Smaller batches and a quantized context were measured and not adopted: they save at most 50 MiB and take twice as long. The measurements are in `tests/manual/phase-ii-validation.md`. Historical Ollama measurements under `evaluations/` are not measurements of this production runtime.
 
