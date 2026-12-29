@@ -820,6 +820,21 @@ impl Engine {
         result
     }
 
+    /// Adds the websites that the extension used to block by itself, and applies the blocklist
+    /// at all times, as that switch did.
+    pub fn take_over_blocking(&self) -> Result<(), EngineError> {
+        let missing: Vec<_> = {
+            let inner = self.lock();
+            let listed = &inner.state.settings.strict_list;
+            Settings::default().strict_list.into_iter().filter(|site| !listed.contains(site)).collect()
+        };
+        for pattern in missing {
+            self.apply(UiAction::AddSite { list: SiteList::Strict, pattern }).map_err(EngineError::Invalid)?;
+        }
+        let patch = serde_json::json!({ "strictOutsideSessions": true });
+        self.apply(UiAction::UpdateSettings { patch }).map_err(EngineError::Invalid)
+    }
+
     fn change(&self, inner: &mut Inner, action: UiAction) -> Result<Change, String> {
         let now = now_ms();
         let tasks = inner.state.active_tasks();

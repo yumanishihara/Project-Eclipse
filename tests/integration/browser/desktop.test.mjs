@@ -2,7 +2,7 @@
 // this does not cover.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { blocked, build, EXTENSION_ID, open, overlay, start, startBackend, until } from "./harness.mjs";
+import { blocked, build, EXTENSION_ID, open, overlay, start, startBackend, until, openPopup } from "./harness.mjs";
 
 let browser;
 let backend;
@@ -223,6 +223,23 @@ test("a failing classifier leads to an open page and a message", async () => {
   await page.goto(url("failure.com", "bad failure"));
   await until(async () => (await overlay(page))?.kind === "note" && !/checking/.test((await overlay(page)).text), "message is shown");
   assert.ok((await overlay(page)).text.length > 10);
+});
+
+test("the older blocking switch of the extension can be moved to the application", async () => {
+  const visible = (popup) => popup.evaluate(() => !document.getElementById("legacy-blocking").hidden);
+  let popup = await openPopup(browser);
+  await until(() => popup.evaluate(() => /^Session/.test(document.getElementById("desktop-session").textContent)), "loaded");
+  assert.equal(await visible(popup), false, "new installations never see the switch");
+  // As left behind by an earlier version.
+  assert.equal((await popup.evaluate(() => chrome.runtime.sendMessage({ type: "SET_BLOCKING_ENABLED", enabled: true }))).ok, true);
+  await popup.evaluate(() => location.reload());
+  await until(() => visible(popup), "the older switch is on");
+  await popup.evaluate(() => document.getElementById("move").click());
+  await until(async () => !await visible(popup), "the switch is gone");
+  assert.deepEqual((await browser.worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())).filter(({ id }) => id < 10000), []);
+  assert.equal((await backend.snapshot()).settings.strictOutsideSessions, true);
+  await backend.action("updateSettings", { patch: { strictOutsideSessions: false } });
+  await popup.close();
 });
 
 test("the popup shows the session and opens the desktop application", async () => {

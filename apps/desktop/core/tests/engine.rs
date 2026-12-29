@@ -143,6 +143,20 @@ async fn deterministic_rules_never_ask_the_model() {
 }
 
 #[tokio::test]
+async fn the_older_blocking_switch_of_the_extension_moves_to_the_blocklist() {
+    let fixture = Fixture::empty();
+    fixture.act(UiAction::RemoveSite { list: SiteList::Strict, pattern: "x.com".into() });
+    fixture.act(UiAction::AddSite { list: SiteList::Strict, pattern: "own.example".into() });
+    assert!(fixture.engine.policy().borrow().strict.is_empty(), "the blocklist applies during sessions only");
+    for _ in 0..2 {
+        fixture.engine.take_over_blocking().unwrap();
+        let policy = fixture.engine.policy().borrow().clone();
+        assert_eq!((policy.strict.len(), policy.strict_always, policy.session_active), (6, true, false));
+        assert!(policy.strict.contains(&"x.com".to_string()));
+    }
+}
+
+#[tokio::test]
 async fn conflicting_rules_prefer_the_strict_list() {
     let fixture = Fixture::ready().await;
     for list in [SiteList::Strict, SiteList::Whitelist, SiteList::Privacy] {

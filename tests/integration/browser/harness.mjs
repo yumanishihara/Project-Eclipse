@@ -200,6 +200,12 @@ export async function openIncognito(browser, address, windowId = null) {
   return Object.assign(await attach(target), { tabId: tab.id, windowId: tab.windowId });
 }
 
+// The real popup. The page opened in a tab is not allowed to change settings.
+export async function openPopup(browser) {
+  await (await browserWorker(browser)).evaluate(() => chrome.action.openPopup());
+  return attach(await until(async () => (await targets(browser)).find(({ url }) => url.endsWith("/popup/popup.html")), "the popup is open"));
+}
+
 // The worker that runs now. Playwright loses it when the extension is restarted.
 export async function browserWorker(browser) {
   return attach(await until(async () => (await targets(browser)).find(({ type, url }) => type === "service_worker" && url.includes(EXTENSION_ID)), "the worker runs"));

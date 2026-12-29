@@ -22,7 +22,8 @@ function fixture(t, preference = {}, rules = []) {
         state.writes += 1;
         if (state.writeStorage) await state.writeStorage(value);
         Object.assign(data, value);
-      }
+      },
+      async remove() {}
     } },
     declarativeNetRequest: {
       async getDynamicRules() {
@@ -253,21 +254,15 @@ test("malformed messages and non-popup senders cannot change rules or storage", 
 
 test("worker registers synchronous listeners, dispatches async once, and ignores unrelated messages", async (t) => {
   const f = fixture(t, { blockingEnabled: true });
-  f.data.extractionEnabled = false;
   chrome.storage.session = { async get() { return {}; }, async setAccessLevel() {}, async remove() {} };
   const navigationListeners = {};
   chrome.webNavigation = Object.fromEntries([
-    "onBeforeNavigate", "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "onErrorOccurred"
+    "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated"
   ].map((name) => [name, { addListener(callback) { navigationListeners[name] = callback; } }]));
   const tabListeners = {};
   chrome.windows = { onFocusChanged: { addListener() {} } };
-  chrome.tabs = Object.fromEntries(["onRemoved", "onReplaced", "onActivated", "onAttached", "onDetached"]
+  chrome.tabs = Object.fromEntries(["onRemoved", "onReplaced", "onActivated"]
     .map((name) => [name, { addListener(callback) { tabListeners[name] = callback; } }]));
-  const permissionListeners = {};
-  chrome.permissions = Object.fromEntries(["onAdded", "onRemoved"]
-    .map((name) => [name, { addListener(callback) { permissionListeners[name] = callback; } }]));
-  chrome.runtime.getContexts = async () => [{ contextType: "SIDE_PANEL", documentId: "panel-doc",
-    documentUrl: "chrome-extension://eclipse/sidepanel/sidepanel.html", windowId: 42 }];
   chrome.alarms = { onAlarm: { addListener() {} }, async create() {}, async clear() {} };
   chrome.runtime.connectNative = () => ({ onMessage: { addListener() {} }, onDisconnect: { addListener() {} } });
   const listeners = {};
@@ -276,9 +271,8 @@ test("worker registers synchronous listeners, dispatches async once, and ignores
   }
   await import("../../apps/chrome-extension/background.js?blocking-state-events");
   assert.deepEqual(Object.keys(listeners), ["onInstalled", "onStartup", "onMessage"]);
-  assert.equal(Object.keys(navigationListeners).length, 5);
-  assert.equal(Object.keys(tabListeners).length, 5);
-  assert.equal(Object.keys(permissionListeners).length, 2);
+  assert.equal(Object.keys(navigationListeners).length, 3);
+  assert.equal(Object.keys(tabListeners).length, 3);
   assert.equal(globalThis.eclipseBlocking, undefined);
   assert.equal(listeners.onMessage({ type: "OTHER" }, popup, () => assert.fail()), undefined);
   let count = 0;
@@ -288,8 +282,6 @@ test("worker registers synchronous listeners, dispatches async once, and ignores
   });
   assert.deepEqual(result, { ok: true, blockingEnabled: true });
   assert.equal(count, 1);
-  const extractionState = await new Promise((resolve) => listeners.onMessage({ type: "GET_EXTRACTION_STATE" }, popup, resolve));
-  assert.deepEqual(extractionState, { ok: true, extractionEnabled: false });
   assert.equal(f.data.blockingEnabled, true);
   let closedPopupReplies = 0;
   await new Promise((resolve) => listeners.onMessage(get, popup, () => {
@@ -302,7 +294,6 @@ test("worker registers synchronous listeners, dispatches async once, and ignores
   listeners.onStartup();
   // A subsequent message waits behind lifecycle work in the same queue.
   await new Promise((resolve) => listeners.onMessage(get, popup, resolve));
-  await new Promise((resolve) => listeners.onMessage({ type: "GET_EXTRACTION_STATE" }, popup, resolve));
   assert.equal(f.state.updates, 1);
   assert.equal(f.data.blockingEnabled, true);
 });

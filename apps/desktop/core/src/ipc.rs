@@ -270,6 +270,7 @@ async fn answer(engine: &Engine, open_window: &(dyn Fn() + Send + Sync), prefix:
             engine.cancel(&format!("{prefix}{context}"));
             Ok(Value::Null)
         }
+        Body::TakeOverBlocking {} => engine.take_over_blocking().map(|_| Value::Null),
         Body::Browser { incognito_access } => {
             engine.set_incognito_access(prefix, incognito_access);
             Ok(Value::Null)

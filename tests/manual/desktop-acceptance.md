@@ -45,7 +45,7 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] Popup blocking and **Also block outside sessions** work independently of each other, and neither starts AI.
 - [ ] End `eclipse-desktop.exe` during a session: AI overlays go away, blocklist rules stay and are released at the end of the session or after 30 minutes, plus about a minute for the alarm. Note the real time.
 - [ ] The same with Chrome closed in between, and with the computer asleep.
-- [ ] A page extraction snapshot appears only while **Page extraction** is on, no matter what Eclipse is allowed to do.
+- [ ] After an update from a version with the **Website blocking** switch turned on, the popup still shows it. **Move to Eclipse** adds the five websites to the blocklist, they stay blocked, and the switch disappears.
 
 ### 4. Sessions
 

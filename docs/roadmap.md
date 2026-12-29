@@ -2,7 +2,7 @@
 
 ## Baseline And Authority
 
-The application/package/manifest development baseline remains **0.4.1**, with Chrome minimum **116**. No version change, release tag or publication is assigned by this roadmap. The native side-panel compatibility patch and desktop browser integration are present; their existence is not acceptance on Windows, Chrome, WebView2 or real GPUs.
+The application/package/manifest development baseline remains **0.4.1**, with Chrome minimum **116**. No version change, release tag or publication is assigned by this roadmap. The desktop browser integration is present; its existence is not acceptance on Windows, Chrome, WebView2 or real GPUs.
 
 [Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 was documentation-only. **The project owner authorized Stages 1-5 of Phase II on the `phase-ii` branch**, created from `main` at `70c653a362eba31289b84cc8303d4418b3fab248`; UI redesign, additional browsers, automatic updates and distribution stay excluded. Progress and evidence are recorded in [Phase II validation](../tests/manual/phase-ii-validation.md). Beyond that authorization, listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
 
@@ -11,7 +11,7 @@ The application/package/manifest development baseline remains **0.4.1**, with Ch
 | Capability | State on `phase-ii` |
 | --- | --- |
 | Canonical applications | One extension in `apps/chrome-extension/`; Rust/Tauri desktop in `apps/desktop/` |
-| Standalone extension | Manual DNR blocking, independent seven-field metadata capture and read-only own-window panel; native acceptance open |
+| Extension alone | Holds the last rules for a limited time; the older blocking switch continues until it is moved to the application |
 | Browser integration | Sessions, rules, local inference, disputes, tray and installer; the defects of Stage 1 are corrected with regression tests |
 | Sessions | Declared and checked task, chosen duration, schedules that wait for a task |
 | Applications and limits | Implemented on Windows, tested with a simulated desktop; acceptance on a real desktop open |
@@ -86,8 +86,8 @@ Not authorized or started. The review in Stage 5 found this remaining work:
 
 The [repository-validation report](../tests/manual/repository-validation.md) records a historical 323-check consolidation run versus a 332-test pre-consolidation baseline, with migration accounting. Neither is a current total. Preserve these files unchanged as history.
 
-Execute and record [blocking](../tests/manual/blocking.md), [metadata](../tests/manual/metadata.md), [side-panel](../tests/manual/sidepanel.md) and [desktop acceptance](../tests/manual/desktop-acceptance.md) on appropriate native environments. Requirements ECL-031/ECL-032/ECL-033/ECL-036/ECL-051 remain verification gaps; a corrected defect that appears again is a failure.
+Execute and record [blocking](../tests/manual/blocking.md) and [desktop acceptance](../tests/manual/desktop-acceptance.md) on appropriate native environments. Requirements ECL-031/ECL-032/ECL-036/ECL-051 remain verification gaps; a corrected defect that appears again is a failure.
 
 ## Historical Provenance
 
-The six original architecture specifications and accepted DNR rationale remain at Git `73f44f0`. Earlier sampling designs were replaced by metadata-only panel capture; independently consented local assessment is distinct. Native panel implementation superseded its earlier future-only status. Historical verification does not substitute for current native acceptance. No Web Store publication or future stage completion is evidenced here.
+The six original architecture specifications and accepted DNR rationale remain at Git `73f44f0`. The metadata side panel was removed in Phase II. Historical verification does not substitute for current native acceptance. No Web Store publication or future stage completion is evidenced here.

@@ -6,8 +6,7 @@
   "description": "Voluntary website blocking, and local task-aware page checks with the Eclipse desktop application.",
   "minimum_chrome_version": "116",
   "incognito": "spanning",
-  "permissions": ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "sidePanel", "nativeMessaging", "alarms"],
-  "side_panel": { "default_path": "sidepanel/sidepanel.html" },
+  "permissions": ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "nativeMessaging", "alarms"],
   "action": {
     "default_title": "Project Eclipse",
     "default_popup": "popup/popup.html"
@@ -28,13 +27,6 @@
         "assessment/content.js"
       ],
       "run_at": "document_start",
-      "all_frames": false,
-      "world": "ISOLATED"
-    },
-    {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": ["extraction/page-text.js", "extraction/search-query.js", "content.js"],
-      "run_at": "document_idle",
       "all_frames": false,
       "world": "ISOLATED"
     }

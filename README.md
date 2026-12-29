@@ -12,10 +12,9 @@ The Windows application currently does:
 - Apply optional daily time limits to websites and applications, without AI.
 
 The Chrome extension currently does:
-- Block the websites on the user's blocklist using DNR, with or without the Windows application.
+- Block the websites on the user's blocklist using DNR.
 - Cover pages that do not fit the current tasks.
-- Capture URL, title, publisher, headings of loaded websites.
-- Store snapshots in private session storage, does not store permanent browsing history.
+- Read pages only for a check during a focus session, and store nothing about them.
 
 ## Repository Content
 - [`apps/chrome-extension/`](apps/chrome-extension/) — Chrome extension implementation
@@ -34,7 +33,7 @@ The system consists of two major components:
 - **Service Worker:** Coordinates browser events, message passing,
   and session storage.
 - **Declarative Net Request (DNR):** Enforces network-level blocking rules.
-- **Side Panel:** Provides the user-facing interface.
+- **Popup:** Shows the state of the session and the page.
 
 ### Desktop Application
 - **Decision Engine:** Applies sessions, website lists and AI results.
@@ -49,7 +48,7 @@ The system consists of two major components:
 The [desktop guide](docs/desktop-guide.md) explains how to install and build the
 Windows application, select a model and solve problems.
 
-The Chrome extension can also be used alone:
+To load the Chrome extension from this repository:
 
 1. Clone or download this repository.
 2. Open Google Chrome and navigate to `chrome://extensions/`.

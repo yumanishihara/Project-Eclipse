@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 
 // Manual-only loopback fixture server. No browsing data is collected or logged.
-const panelFixture = new URL("fixtures/sidepanel.html", import.meta.url);
+const pageFixture = new URL("fixtures/page.html", import.meta.url);
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url, "http://127.0.0.1:8765").pathname;
@@ -12,7 +12,7 @@ const server = createServer(async (request, response) => {
     }
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
     response.end(path === "/empty" ? "<!doctype html><html lang=\"en\"><title></title><body></body></html>"
-      : await readFile(panelFixture));
+      : await readFile(pageFixture));
   } catch {
     response.destroy();
   }

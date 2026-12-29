@@ -53,6 +53,8 @@ pub enum Body {
         explanation: String,
     },
     OpenApp {},
+    /// The user moved the older blocking switch of the extension to the application.
+    TakeOverBlocking {},
     /// Whether the browser allows the extension in Incognito windows.
     #[serde(rename_all = "camelCase")]
     Browser {
@@ -139,7 +141,7 @@ fn valid(body: &Body) -> bool {
     let context_ok = |context: &String| !context.is_empty() && context.len() <= 64;
     let short = |text: &String, limit: usize| text.chars().count() <= limit;
     match body {
-        Body::GetPolicy {} | Body::OpenApp {} | Body::Browser { .. } => true,
+        Body::GetPolicy {} | Body::OpenApp {} | Body::TakeOverBlocking {} | Body::Browser { .. } => true,
         Body::Preflight { page, .. } => page_ok(page),
         Body::Activity { limits } => {
             limits.len() <= crate::model::MAX_LIMITS && limits.iter().all(|id| !id.is_empty() && id.len() <= 64)

@@ -33,9 +33,9 @@ Memory and performance depend on model, quantization, runtime/backend, context a
 
 **Limits**: under **Settings → Limits** you choose minutes per day for a website or a program. Limits also work without a session and never use AI. A limit for a program needs the permission above. If Eclipse cannot see whether the target is in use, the limit says so.
 
-Closing a window keeps Eclipse running in the notification area. **Quit Eclipse** ends every restriction of Eclipse and the AI runtime. The separate **Website blocking** switch in the extension popup stays as it is. After a redirect to the block page, enter the address again.
+Closing a window keeps Eclipse running in the notification area. **Quit Eclipse** ends every restriction of Eclipse and the AI runtime. If you used the blocking switch of an earlier version, the extension popup still shows it and offers **Move to Eclipse**. After a redirect to the block page, enter the address again.
 
-**Page extraction** in the extension is a separate permission for the metadata panel. No permission includes another one. Use synthetic pages for tests, and never send real page content to external AI services.
+No permission includes another one. Use synthetic pages for tests, and never send real page content to external AI services.
 
 Your earlier tasks stay in the list until you remove them or choose **Delete finished tasks**.
 
@@ -95,7 +95,7 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 | AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, choose a smaller model or lower the limits under **Advanced**. |
 | Page checks take too long | Use the GPU, a smaller model, or a longer limit. |
 | A page is not checked | A check needs a session, a clear task and the permission to read pages. Private sites, the whitelist and pages with a password field are skipped. Reload pages that were open before the extension was installed. The popup shows the reason. |
-| A website stays blocked without a session | Check **Website blocking** in the extension popup, and **Also block outside sessions** and **Limits** in Eclipse. |
+| A website stays blocked without a session | Check the older blocking switch in the extension popup if it is shown, and **Also block outside sessions** and **Limits** in Eclipse. |
 | A program is minimized again and again | It is on your list, its limit is used up, or it does not fit your task. The window of Eclipse says which. Add it to **Allowed applications**, or explain it there. |
 | A limit says **Not tracked** | Connect Chrome, or allow Eclipse to see the program in front. Time before that is not counted. |
 | Eclipse does not start | Another copy may be running. Look in the notification area. Settings are in `%LOCALAPPDATA%\ProjectEclipse`; a damaged file is kept and replaced. |

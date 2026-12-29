@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
-import { validateSnapshot } from "../../apps/chrome-extension/extraction/cache.js";
+import { validContent } from "../../apps/chrome-extension/assessment/worker.js";
 
 const root = new URL("../../apps/chrome-extension/", import.meta.url);
 const helperSource = await readFile(new URL("extraction/page-text.js", root), "utf8");
@@ -69,30 +69,27 @@ test("empty metadata remains empty rather than invented prose", () => {
   assert.deepEqual(extract({ title: "", body: [] }), { title: "", metaDescription: null, headings: [] });
 });
 
-const raw = "https://example.test/article?discard=synthetic#section";
-const snapshot = (changes = {}) => ({ url: "https://example.test/article", title: "Synthetic title", metaDescription: null, headings: [], searchQuery: null, searchProvider: null, capturedAt: "2026-11-26T20:00:00.000Z", ...changes });
-test("validator accepts exactly seven bounded fields including empty optional metadata", () => {
-  assert.deepEqual(validateSnapshot(snapshot(), raw), snapshot());
-  const maximum = snapshot({ title: "t".repeat(200), metaDescription: "d".repeat(500), headings: Array.from({ length: 15 }, (_, i) => `${i}`.padEnd(200, "h")) });
-  assert.deepEqual(validateSnapshot(maximum, raw), maximum);
-  assert.notEqual(validateSnapshot(maximum, raw), maximum);
+// What the page sends is checked again by the worker, which adds address and search itself.
+const content = (changes = {}) => ({ title: "Synthetic title", description: null, headings: [], excerpt: "", ...changes });
+test("the worker accepts exactly the bounded fields including empty ones", () => {
+  assert.equal(validContent(content()), true);
+  assert.equal(validContent(content({ title: "t".repeat(200), description: "d".repeat(500), headings: Array.from({ length: 15 }, () => "h".repeat(200)), excerpt: "e".repeat(4000) })), true);
 });
 for (const [name, change] of [
-  ["legacy excerpt and wordCount", (p) => ({ ...p, excerpt: "legacy body text", wordCount: 3 })],
-  ["missing metaDescription", (p) => { delete p.metaDescription; return p; }],
+  ["missing description", (p) => { delete p.description; return p; }],
   ["extra identity field", (p) => ({ ...p, tabId: 9 })],
+  ["an address from the page", (p) => ({ ...p, url: "https://example.test/" })],
+  ["a search from the page", (p) => ({ ...p, searchQuery: "synthetic" })],
   ["oversized title", (p) => ({ ...p, title: "t".repeat(201) })],
-  ["oversized description", (p) => ({ ...p, metaDescription: "d".repeat(501) })],
-  ["empty description string", (p) => ({ ...p, metaDescription: "" })],
+  ["oversized description", (p) => ({ ...p, description: "d".repeat(501) })],
   ["too many headings", (p) => ({ ...p, headings: Array.from({ length: 16 }, (_, i) => `Heading ${i}`) })],
   ["oversized heading", (p) => ({ ...p, headings: ["h".repeat(201)] })],
-  ["duplicate headings", (p) => ({ ...p, headings: ["same", "same"] })],
-  ["raw URL", (p) => ({ ...p, url: raw })],
-  ["invalid timestamp", (p) => ({ ...p, capturedAt: "not a timestamp" })],
-  ["spoofed search", (p) => ({ ...p, searchQuery: "synthetic", searchProvider: "Google" })]
+  ["heading that is no text", (p) => ({ ...p, headings: [{}] })],
+  ["oversized text", (p) => ({ ...p, excerpt: "e".repeat(4001) })]
 ]) {
-  test(`validator rejects ${name}`, () => { assert.throws(() => validateSnapshot(change(snapshot()), raw)); });
+  test(`the worker rejects ${name}`, () => { assert.equal(validContent(change(content())), false); });
 }
+const { sanitizeURL, parseSearchQuery } = globalThis.EclipseExtraction;
 for (const [url, provider] of [
   ["https://www.google.com/search?q=synthetic+robot", "Google"],
   ["https://www.bing.com/search?q=synthetic+robot", "Bing"],
@@ -101,14 +98,12 @@ for (const [url, provider] of [
   ["https://m.youtube.com/results?search_query=synthetic+robot", "YouTube"]
 ]) {
   test(`preserves recognized submitted ${provider} search`, () => {
-    const payload = snapshot({ url: globalThis.EclipseExtraction.sanitizeURL(url), searchQuery: "synthetic robot", searchProvider: provider });
-    assert.deepEqual(validateSnapshot(payload, url), payload);
+    assert.doesNotMatch(sanitizeURL(url), /synthetic/);
+    assert.deepEqual(parseSearchQuery(url), { searchQuery: "synthetic robot", searchProvider: provider });
   });
 }
 test("rejects arbitrary q parameters and provider-spoof hosts", () => {
   for (const url of ["https://google.com.example.test/search?q=synthetic", "https://example.test/?q=synthetic", "https://google.com/article?q=synthetic"]) {
-    const payload = snapshot({ url: globalThis.EclipseExtraction.sanitizeURL(url) });
-    assert.deepEqual(validateSnapshot(payload, url), payload);
-    assert.throws(() => validateSnapshot({ ...payload, searchQuery: "synthetic", searchProvider: "Google" }, url));
+    assert.deepEqual(parseSearchQuery(url), { searchQuery: null, searchProvider: null });
   }
 });

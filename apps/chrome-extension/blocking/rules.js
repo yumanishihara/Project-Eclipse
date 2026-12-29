@@ -22,6 +22,12 @@ export function createBlockingRules() {
   }));
 }
 
+// Whether other rules, those of the desktop application, block the same websites.
+export async function coveredByOthers() {
+  const rules = await chrome.declarativeNetRequest.getDynamicRules();
+  return BLOCKED_SITES.every(({ domain }) => rules.some(({ id, condition }) => id > 5 && condition?.requestDomains?.includes(domain)));
+}
+
 // Sort object keys and set-like condition arrays, not just the outer rules array.
 export function normalize(value) {
   if (Array.isArray(value)) return value.map(normalize).sort();
