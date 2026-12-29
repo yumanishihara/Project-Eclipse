@@ -4,7 +4,7 @@
 
 The application/package/manifest development baseline remains **0.4.1**, with Chrome minimum **116**. No version change, release tag or publication is assigned by this roadmap. The native side-panel compatibility patch and desktop browser integration are present; their existence is not acceptance on Windows, Chrome, WebView2 or real GPUs.
 
-[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 is documentation-only. **Stages 2-5 remain pending and require separate implementation instruction.** Listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
+[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 was documentation-only. **The project owner authorized Stages 1-5 of Phase II on the `phase-ii` branch**, created from `main` at `70c653a362eba31289b84cc8303d4418b3fab248`; UI redesign, additional browsers, automatic updates and distribution stay excluded. Progress and evidence are recorded in [Phase II validation](../tests/manual/phase-ii-validation.md). Beyond that authorization, listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
 
 ## Current Capability Map
 

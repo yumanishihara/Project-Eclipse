@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, phase-ii, "claude/**"]
   pull_request:
   workflow_dispatch:
 
@@ -37,6 +37,24 @@ jobs:
         working-directory: apps/desktop
       - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: npm run test:browser
+
+  # Keeps the platform-independent parts working on macOS. The application is not supported there yet.
+  macos:
+    name: macOS core tests
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - run: cargo clippy --locked -p eclipse-core -p eclipse-native-host --all-targets --features eclipse-core/mock-provider -- -D warnings
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
 
   cuda:
     name: CUDA backend of llama.cpp

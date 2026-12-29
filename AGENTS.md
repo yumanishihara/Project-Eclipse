@@ -14,7 +14,7 @@ Before significant work, read this file and the relevant official documents:
 
 Do not maintain parallel authoritative specifications. Report conflicts between requirements, source behavior, or current Chrome APIs; do not silently resolve them or broaden scope.
 
-Requirements own intended product behavior, implementation status, known defects, and unresolved design decisions. Architecture documents describe the actual implementation and its boundaries; source is evidence of behavior, not automatic approval of that behavior. Stage 1 authorizes documentation reconciliation only. Later stages require their own implementation instruction; a planned requirement or backlog entry is not permission to implement it.
+Requirements own intended product behavior, implementation status, known defects, and unresolved design decisions. Architecture documents describe the actual implementation and its boundaries; source is evidence of behavior, not automatic approval of that behavior. The project owner authorized implementation of the Phase II stages listed in the [roadmap](docs/roadmap.md) on the `phase-ii` branch only, excluding UI redesign, additional browsers and distribution (D-05). That authorization does not cover merging into `main`, releases or work beyond those stages; a planned requirement or backlog entry is otherwise not permission to implement it.
 
 README.md is a concise, human-facing introduction to Project Eclipse. It summarizes the project's purpose, current implementation status, repository organization, setup, and license. Detailed technical specifications, implementation requirements, and development procedures belong in the official documentation and AGENTS.md.
 
