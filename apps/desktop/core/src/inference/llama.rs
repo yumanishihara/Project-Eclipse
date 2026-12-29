@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
@@ -256,6 +257,8 @@ impl RuntimeFactory for LlamaFactory {
             details: String::new(),
             context_tokens: config.context_tokens,
             output_tokens: config.max_output_tokens,
+            reused: AtomicU64::new(u64::MAX),
+            starting: Default::default(),
         };
         // Fills the prompt cache, so that the first page is not slower than the others.
         let warm_up = ClassificationInput {
@@ -265,6 +268,7 @@ impl RuntimeFactory for LlamaFactory {
             host: "example.com".into(),
             page: Default::default(),
             explanation: None,
+            incognito: false,
         };
         match tokio::time::timeout_at(deadline, server.classify(&warm_up)).await {
             Ok(Ok(_)) => {
@@ -506,6 +510,37 @@ struct LlamaServer {
     details: String,
     context_tokens: u32,
     output_tokens: u32,
+    reused: AtomicU64,
+    /// Held while the server has not reported the start of a request about an Incognito page.
+    starting: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl LlamaServer {
+    /// Sends a request with `return_progress`. The headers arrive when the slot starts to work
+    /// on it. Until then the request is not cancelled, even if nobody waits any more.
+    async fn begin(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, InferenceError> {
+        let lost = || InferenceError::Runtime("The connection to llama.cpp was lost.".into());
+        let guard = self.starting.clone().lock_owned().await;
+        let started = tokio::spawn(async move {
+            let response = request.send().await;
+            drop(guard);
+            response
+        });
+        started.await.map_err(|_| lost())?.map_err(|_| lost())
+    }
+}
+
+/// Turns the parts of a streamed answer into the form of an ordinary one.
+fn joined(stream: &str) -> Value {
+    let (mut content, mut timings) = (String::new(), Value::Null);
+    for line in stream.lines().filter_map(|line| line.strip_prefix("data: ")) {
+        let part: Value = serde_json::from_str(line).unwrap_or_default();
+        content += part["choices"][0]["delta"]["content"].as_str().unwrap_or_default();
+        if part["timings"].is_object() {
+            timings = part["timings"].clone();
+        }
+    }
+    json!({ "choices": [{ "message": { "content": content } }], "timings": timings })
 }
 
 #[async_trait]
@@ -521,22 +556,29 @@ impl Classifier for LlamaServer {
                 ],
                 "temperature": 0,
                 "max_tokens": self.output_tokens,
-                "cache_prompt": true,
+                "cache_prompt": !input.incognito,
+                "stream": input.incognito,
+                "return_progress": input.incognito,
                 "grammar": GRAMMAR,
                 "chat_template_kwargs": { "enable_thinking": false },
             });
             // Dropping this future closes the connection, which cancels the generation.
-            let response = self
-                .client
-                .post(format!("{}/v1/chat/completions", self.base))
-                .bearer_auth(&self.key)
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| InferenceError::Runtime("The connection to llama.cpp was lost.".into()))?;
+            let lost = |_| InferenceError::Runtime("The connection to llama.cpp was lost.".into());
+            let request = self.client.post(format!("{}/v1/chat/completions", self.base)).bearer_auth(&self.key);
+            let response = if input.incognito {
+                self.begin(request.json(&body)).await?
+            } else {
+                request.json(&body).send().await.map_err(lost)?
+            };
             let status = response.status();
-            let value: Value = response.json().await.map_err(|_| InferenceError::InvalidOutput)?;
+            let value: Value = if input.incognito && status.is_success() {
+                joined(&response.text().await.map_err(lost)?)
+            } else {
+                response.json().await.map_err(|_| InferenceError::InvalidOutput)?
+            };
             if status.is_success() {
+                let reused = value["timings"]["cache_n"].as_u64();
+                self.reused.store(reused.unwrap_or(u64::MAX), Ordering::Relaxed);
                 return value["choices"][0]["message"]["content"]
                     .as_str()
                     .map(String::from)
@@ -552,6 +594,22 @@ impl Classifier for LlamaServer {
             }
             return Err(InferenceError::Runtime(format!("llama.cpp reported error {}.", status.as_u16())));
         }
+    }
+
+    /// The server has one slot with the state of the last prompt. A new prompt without reuse
+    /// replaces the state and its checkpoints. The server has no other cache (`--cache-ram 0`),
+    /// and it cannot save slots to a file without an option that Eclipse does not set.
+    ///
+    /// A request that was cancelled at once may not have reached the slot yet. It has to start
+    /// first, otherwise it would come after the clearing. See [`LlamaServer::begin`].
+    async fn clear(&self) {
+        let _started = self.starting.clone().lock_owned().await;
+        let body = json!({ "prompt": "-", "n_predict": 1, "temperature": 0, "cache_prompt": false });
+        let _ = self.client.post(format!("{}/completion", self.base)).bearer_auth(&self.key).json(&body).send().await;
+    }
+
+    fn reused_tokens(&self) -> Option<u64> {
+        Some(self.reused.load(Ordering::Relaxed)).filter(|count| *count != u64::MAX)
     }
 
     async fn is_alive(&self) -> bool {

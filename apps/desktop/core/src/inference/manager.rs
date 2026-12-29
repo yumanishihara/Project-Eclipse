@@ -23,6 +23,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// Requests that may wait for the model, besides the running one.
+const CLEAR_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_WAITING: usize = 8;
 /// Failed requests in a row after which the runtime is restarted.
 const MAX_REQUEST_FAILURES: u32 = 3;
@@ -112,7 +113,7 @@ pub struct InferenceManager {
     /// The GPU that holds the loaded model.
     gpu: Mutex<Option<Device>>,
     lifecycle: tokio::sync::Mutex<Lifecycle>,
-    slot: Semaphore,
+    slot: Arc<Semaphore>,
     waiting: AtomicUsize,
     request_failures: AtomicU32,
     ticket: AtomicU64,
@@ -138,7 +139,7 @@ impl InferenceManager {
             runtime: Mutex::new(None),
             gpu: Mutex::new(None),
             lifecycle: Default::default(),
-            slot: Semaphore::new(1),
+            slot: Arc::new(Semaphore::new(1)),
             waiting: AtomicUsize::new(0),
             request_failures: AtomicU32::new(0),
             ticket: AtomicU64::new(0),
@@ -243,9 +244,26 @@ impl InferenceManager {
             self.waiting.fetch_sub(1, Ordering::SeqCst);
         });
         // One request at a time: a second one would slow both down and need more memory.
-        let _permit = self.slot.acquire().await.map_err(|_| InferenceError::Unavailable)?;
+        let permit = self.slot.clone().acquire_owned().await.map_err(|_| InferenceError::Unavailable)?;
         let runtime = self.runtime.lock().unwrap().clone().ok_or(InferenceError::Unavailable)?;
+        // After an Incognito page, however its request ends, the next request has to wait until
+        // the runtime holds nothing of it.
+        let mut permit = Some(permit);
+        let _clear = Defer(|| {
+            if let (true, Some(permit)) = (input.incognito, permit.take()) {
+                let runtime = runtime.clone();
+                tokio::spawn(async move {
+                    let _ = tokio::time::timeout(CLEAR_TIMEOUT, runtime.clear()).await;
+                    drop(permit);
+                });
+            }
+        });
         parse_output(&runtime.classify(input).await?)
+    }
+
+    /// See [`Classifier::reused_tokens`].
+    pub fn reused_tokens(&self) -> Option<u64> {
+        self.runtime.lock().unwrap().as_ref()?.reused_tokens()
     }
 
     pub fn cancel(&self, context: &str) {

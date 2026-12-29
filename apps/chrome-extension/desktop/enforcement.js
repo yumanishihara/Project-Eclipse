@@ -209,8 +209,6 @@ export function createEnforcement({ onChange, reconnect }) {
     policy: () => record?.policy ?? null,
     strictHeld: () => strictNow().length > 0,
     limitHeld: () => limitsNow().length > 0,
-    // Without the desktop application: which rule covers this address, if any?
-    heldBy: (matches) => (strictNow().some(matches) ? "strict" : limitsNow().some(matches) ? "limit" : null),
     // False while the browser does not enforce what the policy says.
     healthy: () => !failed,
     sessionActive: () => Boolean(connected && record?.policy.sessionActive)

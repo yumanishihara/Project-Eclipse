@@ -87,7 +87,7 @@ fn page(name: &str) -> Value {
 }
 
 fn assess(context: &str, title: &str) -> Value {
-    json!({ "context": context, "page": page(title), "content": { "title": title } })
+    json!({ "context": context, "page": page(title), "content": { "title": title }, "incognito": false })
 }
 
 #[tokio::test]
@@ -137,7 +137,7 @@ async fn dispute_over_the_channel() {
     let id = answer_to(&mut browser, "1").await["payload"]["assessmentId"].clone();
     send(&mut browser, "2", "dispute", json!({ "context": "t", "assessmentId": id, "explanation": "because" })).await;
     assert_eq!(answer_to(&mut browser, "2").await["payload"]["outcome"], "accepted");
-    send(&mut browser, "3", "preflight", json!({ "page": page("bad") })).await;
+    send(&mut browser, "3", "preflight", json!({ "page": page("bad"), "incognito": false })).await;
     assert_eq!(answer_to(&mut browser, "3").await["payload"]["decision"]["source"], "override");
 }
 
@@ -212,6 +212,47 @@ async fn a_closed_browser_cancels_its_assessments() {
     let mut other = connect(&desktop).await;
     send(&mut other, "2", "assess", assess("t", "good")).await;
     assert_eq!(answer_to(&mut other, "2").await["payload"]["action"], "allow");
+}
+
+#[tokio::test]
+async fn an_incognito_page_stays_one_on_the_whole_way() {
+    let desktop = start().await;
+    let mut browser = connect(&desktop).await;
+    // Said explicitly, or not said at all.
+    for (context, incognito) in [("said", Some(true)), ("unknown", None)] {
+        let mut payload = assess(context, "bad");
+        match incognito {
+            Some(value) => payload["incognito"] = json!(value),
+            None => drop(payload.as_object_mut().unwrap().remove("incognito")),
+        }
+        send(&mut browser, "1", "assess", payload).await;
+        let id = answer_to(&mut browser, "1").await["payload"]["assessmentId"].clone();
+        assert!(desktop.factory.last_input().unwrap().incognito);
+        let snapshot = desktop.engine.snapshot();
+        assert_eq!((snapshot.cached_decisions, snapshot.blocked.len(), desktop.engine.incognito_pages()), (0, 0, 1));
+        let own = format!("{context}:d");
+        let dispute = json!({ "context": own, "assessmentId": id, "explanation": "because" });
+        send(&mut browser, "2", "dispute", dispute).await;
+        assert_eq!(answer_to(&mut browser, "2").await["payload"]["outcome"], "accepted");
+        assert!(desktop.engine.snapshot().overrides.is_empty());
+    }
+    // Leaving the page and losing the browser end the decision.
+    let mut payload = assess("t", "bad");
+    payload["incognito"] = json!(true);
+    send(&mut browser, "3", "assess", payload.clone()).await;
+    answer_to(&mut browser, "3").await;
+    assert_eq!(desktop.engine.incognito_pages(), 1);
+    send(&mut browser, "4", "cancel", json!({ "context": "t" })).await;
+    answer_to(&mut browser, "4").await;
+    assert_eq!(desktop.engine.incognito_pages(), 0);
+    send(&mut browser, "5", "assess", payload).await;
+    answer_to(&mut browser, "5").await;
+    send(&mut browser, "6", "browser", json!({ "incognitoAccess": true })).await;
+    answer_to(&mut browser, "6").await;
+    assert_eq!(desktop.engine.snapshot().incognito_access, Some(true));
+    drop(browser);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!((desktop.engine.incognito_pages(), desktop.engine.snapshot().incognito_access), (0, None));
 }
 
 #[tokio::test]

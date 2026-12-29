@@ -220,7 +220,7 @@ function privacy() {
   const { settings } = state;
   return [
     card("Page checks",
-      toggle("consent", "Eclipse may read pages during sessions", settings.pageReadingConsent, (value) => update({ pageReadingConsent: value }), "Reads the address, title, description, headings and a short text sample. Everything stays on this computer. Page text is not saved."),
+      toggle("consent", "Eclipse may read pages during sessions", settings.pageReadingConsent, (value) => update({ pageReadingConsent: value }), "Reads the address, title, description, headings and a short text sample. Everything stays on this computer. Page text is not saved. This includes Incognito windows if Chrome allows Eclipse there; nothing about their pages is saved, not even a decision."),
       number("excerpt", "Text sample in characters", settings.excerptChars, 0, 4000, (value) => update({ excerptChars: value }), "0 uses only the title, description and headings.")),
     siteList("privacy", "Private websites", "Never read. They stay open unless they are on your blocklist.", settings.privacyList,
       toggle("builtin", "Also protect known banking, health, mail and login sites", settings.builtinPrivacy, (value) => update({ builtinPrivacy: value }), "Includes private network addresses. The list cannot be complete, so add your own sites.")),
@@ -287,6 +287,15 @@ function browser() {
       h("div", { class: "row" }, button("extension-folder", "Open extension folder", () => run(() => backend.openPlace("extensionFolder")), true),
         button("repair", "Repair connection", () => run(backend.repairConnection, "Chrome will connect within a minute."))),
       hint(`The extension must have the ID ${state.extensionId}.`)),
+    card("Incognito windows",
+      hint(state.browserConnections === 0 || state.incognitoAccess === null ? "The state is known when Chrome is connected."
+        : state.incognitoAccess ? "Covered. Sessions, blocklist, page checks and daily limits work as in other windows. Nothing about their pages is saved."
+        : "Not covered. Nothing is checked, blocked or counted in Incognito windows. Only you can allow this, in Chrome:"),
+      state.incognitoAccess === false && h("ol", {},
+        h("li", {}, "Open Chrome and enter chrome://extensions in the address bar."),
+        h("li", {}, "Choose “Details” for Project Eclipse."),
+        h("li", {}, "Turn on “Allow in Incognito”."),
+        h("li", {}, "Reload pages that were already open."))),
     h("details", { id: "other-ids", class: "card" }, h("summary", {}, "Other extension IDs"),
       hint("Only for development copies with another ID. Every extension you add here can read your policy and ask for page checks."),
       h("form", { class: "row", onsubmit: async (event: Event) => { event.preventDefault(); if (await act("addExtensionId", { id: id.value }, "Added.")) (document.getElementById(id.id) as HTMLInputElement).value = ""; } }, id, h("button", { type: "submit" }, "Add")),

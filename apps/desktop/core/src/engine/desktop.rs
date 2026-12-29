@@ -238,6 +238,7 @@ impl Engine {
             host: display_name(app),
             page: PageContent { title, ..Default::default() },
             explanation: None,
+            incognito: false,
         };
         if let Some(label) = inner.cache.get(&key, now_ms()) {
             if !blocks(&inner.state.settings, label) {

@@ -109,6 +109,24 @@ The only action is to minimize the window. Eclipse never closes a program, so no
 
 A dispute sends the explanation with the same page to the model. An accepted one allows that page for a limited time. If AI is unavailable, the page is allowed for 10 minutes and marked as not checked.
 
+### Incognito Windows
+
+The order of the rules is the same, without rows 7 and 8: an Incognito page gets neither a saved decision nor an earlier exception. `engine/incognito.rs` handles these pages separately, so that the paths that save something are not involved at all. The prohibition is ECL-065, the design D-06.
+
+| Path | Regular page | Incognito page |
+| --- | --- | --- |
+| `decisions.json` and its copy in memory | Label under a keyed digest, for the session | Neither read nor written |
+| Accepted explanation | Exception in `state.json` until it expires | Opens the page in use, until it is left |
+| List of blocked pages in the window | Host and time during the session | Not listed. The dispute is on the page itself |
+| Extension session storage | Policy only | Policy only |
+| `ai.log` | No content | No content and no sign that it was an Incognito page |
+| Prompt state in `llama-server` | The common beginning is reused by the next request | `cache_prompt: false`, and the slot is overwritten before the next request, also after a cancellation |
+| `usage.json` | Seconds for each limit | The same counter |
+
+The state of the page in use is `Current`: one entry for one document in one tab. It has a ticket, and an answer counts only if its ticket is still there. The worker reports with `cancel` when the page is left or its tab or window is not in use any more. A cover that is visible at that moment stays, but becomes neutral; the next visit starts with a new check. A message without the designation counts as Incognito.
+
+Chrome lets only the user allow an extension in Incognito windows. Eclipse explains it during setup, in the settings, in the status and in the popup. Chrome restarts the extension when this changes, so pages that are already open have to be reloaded. Chrome does not show pages of a spanning extension in an Incognito tab, therefore a website on the blocklist shows Chrome's own message. The website is not contacted.
+
 ## Outdated Results
 
 The engine captures the policy `revision` and the situation (session, tasks, consent, blocked entry) before each request to the model, for pages, disputes, applications and tasks. A result is dropped if anything changed meanwhile, even if it changed back. Leaving a page, a tab or the session also cancels the request in `llama-server`.
@@ -122,9 +140,10 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 | Request | Purpose |
 | --- | --- |
 | `get_policy` | Current policy |
-| `preflight {page}` | A decision without reading the page, or `assess` |
-| `assess {context, page, content}` | Decision for the supplied text |
-| `cancel {context}` | Stop a check |
+| `preflight {page, incognito}` | A decision without reading the page, or `assess` |
+| `assess {context, page, content, incognito}` | Decision for the supplied text |
+| `cancel {context}` | Stop a check. For an Incognito page, also end its current state |
+| `browser {incognitoAccess}` | Whether the browser allows the extension in Incognito windows |
 | `dispute {context, assessmentId, explanation}` | Explain a blocked page |
 | `activity {limits}` | Which daily limits the tab in use belongs to |
 | `open_app` | Show or start the application |
@@ -175,7 +194,7 @@ GGUF use depends on application header validation and the selected llama.cpp run
 ## Privacy and Security
 
 - There is no telemetry and no remote service. The application connects only to its own `llama-server`. The WebView2 installer may download the Microsoft runtime if it is missing.
-- Reading a page requires a session, a valid task and the permission for it. Private windows are never read or reported; the blocklist and used-up limits apply there. Permissions for page reading, page extraction, applications and window titles are independent of each other. Separately opted-in metadata extraction has a different lane and can operate outside sessions, including ordinary sensitive sites.
+- Reading a page requires a session, a valid task and the permission for it. This includes [Incognito windows](#incognito-windows) if the user allows the extension there; no decision about their pages is ever saved or used again. Permissions for page reading, page extraction, applications and window titles are independent of each other. Separately opted-in metadata extraction has a different lane and can operate outside sessions, including ordinary sensitive sites.
 - Not read: form values, editable and hidden text, frames, and pages with a password field. Only the page in the tab in use is read.
 - Addresses lose credentials, query and fragment before they leave the extension.
 - Raw page text and explanations are transient, not written to disk/logs. Saved decisions contain keyed labels/timestamps; state/backup files hold tasks, lists, schedules, session recovery, settings and bounded temporary overrides. Connection credentials and content-free diagnostics have separate purposes. The authoritative [data inventory](../requirements.md#data-governance) specifies retention/boundaries. A deletion is confirmed only after it reached the disk.

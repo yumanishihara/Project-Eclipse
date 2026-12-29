@@ -11,7 +11,10 @@ const extraction = createExtractionController();
 // The desktop application decides; this worker only forwards requests and enforces.
 const connection = createConnection({
   onPolicy: (policy) => enforcement.setPolicy(policy),
-  onStatus: (status) => { if (status !== "connected") enforcement.setConnected(false); }
+  onStatus: (status) => {
+    if (status !== "connected") enforcement.setConnected(false);
+    else void assessment.reportAccess();
+  }
 });
 const enforcement = createEnforcement({
   onChange: () => { void assessment.changed(); activity.changed(); },

@@ -25,7 +25,6 @@ function setup(t, { connected = true, active = true } = {}) {
     connection: { connect() {}, status: () => "connected", async request(type, payload) { state.sent.push({ type, payload }); return state.answer(type); } },
     enforcement: { async load() {}, connected: () => state.connected, policy: () => state.policy, strictHeld: () => state.strictHeld,
       limitHeld: () => Boolean(state.limitHeld),
-      heldBy: (matches) => (state.strictHeld && state.policy.strict.some(matches) ? "strict" : state.limitHeld && matches("example.com") ? "limit" : null),
       healthy: () => true, sessionActive: () => state.connected && state.policy.sessionActive }
   });
   return state;
@@ -53,19 +52,48 @@ test("a preflight sends a sanitized address and a digest", async (t) => {
   assert.doesNotMatch(JSON.stringify(state.sent), /synthetic-secret|user|pass/);
 });
 
-test("private windows are answered without any request", async (t) => {
+const windows = [["regular", { id: 7, incognito: false }, false], ["Incognito", { id: 7, incognito: true }, true], ["unknown", { id: 7 }, true]];
+
+test("every request says whether the page is an Incognito page, and unknown counts as yes", async (t) => {
+  for (const [label, tab, incognito] of windows) {
+    const state = setup(t);
+    state.answer = (type) => type === "assess" ? { action: "allow", source: "ai", revision: 5 } : { outcome: "assess", revision: 5 };
+    await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender({ tab }));
+    await state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender({ tab }));
+    assert.deepEqual(state.sent.map(({ type, payload }) => [type, payload.incognito]), [["preflight", incognito], ["assess", incognito]], label);
+  }
+});
+
+test("a decision about an Incognito page is dropped when the page is not in use any more", async (t) => {
+  for (const [label, tab, incognito] of windows) {
+    for (const [reason, leave] of [
+      ["other window", async (state) => { state.window.focused = false; await state.controller.updateFocus(); }],
+      ["other tab", async (state) => { state.tab = { id: 8, windowId: 1, active: true }; await state.controller.updateFocus(); }],
+      ["closed or new document", async (state) => { state.controller.leaveTab(7); }],
+      ["new route", async (state) => {
+        state.frame.url = "https://example.com/b";
+        await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl: state.frame.url }, sender({ tab }));
+      }]
+    ]) {
+      const state = setup(t);
+      state.answer = (type) => type === "assess" ? { action: "block", source: "ai", revision: 5 } : { outcome: "assess", revision: 5 };
+      await state.controller.updateFocus();
+      await state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender({ tab }));
+      const { context } = state.sent[0].payload;
+      state.sent.length = 0;
+      await leave(state);
+      const dropped = state.sent.filter(({ type }) => type === "cancel").map(({ payload }) => payload.context);
+      assert.deepEqual(dropped, incognito ? [context] : [], `${label}: ${reason}`);
+    }
+  }
+});
+
+test("an answer about an Incognito page that arrives too late is dropped everywhere", async (t) => {
   const state = setup(t);
+  state.answer = (type) => { if (type === "assess") state.tab.active = false; return { action: "block", source: "ai", revision: 5 }; };
   const answer = await state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl, content }, sender({ tab: { id: 7, incognito: true } }));
-  assert.equal(answer.decision.action, "allow");
-  // The blocklist still applies, without telling the desktop application about the page.
-  state.strictHeld = true;
-  state.policy.strict = ["example.com"];
-  const listed = await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender({ tab: { id: 7, incognito: true } }));
-  assert.deepEqual([listed.decision.action, listed.decision.source], ["block", "strict"]);
-  Object.assign(state, { strictHeld: false, limitHeld: true });
-  const limited = await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl }, sender({ tab: { id: 7, incognito: true } }));
-  assert.deepEqual([limited.decision.action, limited.decision.source], ["block", "limit"]);
-  assert.deepEqual(state.sent, []);
+  assert.equal(answer.code, "inactive");
+  assert.deepEqual(state.sent.map(({ type }) => type), ["assess", "cancel"]);
 });
 
 test("nothing is sent without a session or a connection", async (t) => {

@@ -91,7 +91,7 @@ test("worker dispatches panel reads once, preserves popup controls, and register
   assert.deepEqual(await send({ type: "GET_ACTIVE_TAB_EXTRACTION", windowId: 42 }, popup), { ok: false, error: "VIEW_UNAVAILABLE" });
   assert.deepEqual(await send({ type: "GET_DESKTOP_STATUS" }, popup), {
     ok: true, connection: "connecting", strictHeld: false, limitHeld: false, rulesOk: true, sessionActive: false, sessionEndsAt: null, gate: false, hasTasks: false, ai: null,
-    page: { state: "unsupported" }, privateAccess: null
+    page: { state: "unsupported" }, incognitoAccess: null
   });
   assert.deepEqual(await send({ type: "GET_DESKTOP_STATUS" }, { id: "eclipse", url: "https://example.com/", tab: { id: 1 }, frameId: 0 }),
     { ok: false, code: "invalid", message: "Unauthorized request." });

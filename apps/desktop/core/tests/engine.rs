@@ -697,6 +697,180 @@ async fn answers_after_the_end_of_a_session_are_dropped() {
     }
 }
 
+// ----- Incognito windows -----
+
+/// Every file of Eclipse as text.
+fn files(fixture: &Fixture) -> String {
+    let entries = std::fs::read_dir(fixture.directory.path()).unwrap();
+    entries
+        .filter_map(|entry| std::fs::read(entry.unwrap().path()).ok())
+        .fold(String::new(), |all, data| all + &String::from_utf8_lossy(&data))
+}
+
+impl Fixture {
+    async fn incognito(&self, context: &str, url: &str, title: &str) -> Decision {
+        self.engine.assess_incognito(context, &page(url), &content(title)).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn decisions_about_incognito_pages_never_enter_or_leave_the_cache() {
+    let fixture = Fixture::ready().await;
+    for (title, action) in [("bad", Action::Block), ("good", Action::Allow), ("home", Action::Allow)] {
+        // Every check asks the model, and nothing appears where decisions are kept.
+        for round in 1..=2 {
+            let before = fixture.factory.requests();
+            let decision = fixture.incognito("1:tab", URL, title).await;
+            assert_eq!((decision.action, decision.source), (action, Source::Ai), "{title} {round}");
+            assert_eq!(fixture.factory.requests(), before + 1, "{title} {round}");
+        }
+        // (The list of blocked pages holds the regular page of an earlier round.)
+        let snapshot = fixture.engine.snapshot();
+        assert_eq!((snapshot.cached_decisions, snapshot.blocked.len()), (0, usize::from(title != "bad")));
+        // A regular page with the same address and content has to be checked itself.
+        let before = fixture.factory.requests();
+        assert_eq!(fixture.assess(URL, title).await.source, Source::Ai);
+        assert_eq!(fixture.factory.requests(), before + 1);
+        // Its decision is kept as before, but an Incognito page does not get it.
+        assert_eq!(fixture.assess(URL, title).await.source, Source::Cache);
+        assert_eq!(fixture.incognito("1:tab", URL, title).await.source, Source::Ai);
+        assert_eq!(fixture.factory.requests(), before + 2);
+        fixture.act(UiAction::ClearCache {});
+    }
+}
+
+#[tokio::test]
+async fn an_accepted_explanation_for_an_incognito_page_leaves_nothing_behind() {
+    let fixture = Fixture::ready().await;
+    let secret = "https://secret-incognito.example/page";
+    let id = fixture.incognito("1:tab", secret, "bad private title").await.assessment_id.unwrap();
+    // Another tab, another browser and the window of Eclipse cannot use it.
+    for other in ["1:other:d", "2:tab:d", "ui"] {
+        assert!(fixture.engine.dispute(other, &id, "because").await.is_err(), "{other}");
+    }
+    let rejected = fixture.engine.dispute("1:tab:d", &id, "let me in").await.unwrap();
+    assert_eq!((rejected.outcome, fixture.engine.incognito_pages()), (DisputeOutcome::Rejected, 1));
+    let result = fixture.engine.dispute("1:tab:d", &id, "because private words").await.unwrap();
+    assert_eq!((result.outcome, result.expires_at), (DisputeOutcome::Accepted, None));
+    assert_eq!(fixture.engine.incognito_pages(), 0);
+    assert!(fixture.engine.snapshot().overrides.is_empty());
+    // The same page needs a new check in every kind of window.
+    assert!(fixture.preflight(secret).is_none());
+    assert!(matches!(fixture.engine.preflight_incognito(&page(secret)).unwrap(), Preflight::Assess { .. }));
+    assert_eq!(fixture.incognito("1:tab", secret, "bad private title").await.action, Action::Block);
+    assert_eq!(fixture.assess(secret, "bad private title").await.action, Action::Block);
+    fixture.act(UiAction::ClearCache {});
+    fixture.act(UiAction::AddTask { title: "Saves the state".into() });
+    fixture.engine.close().await;
+    let files = files(&fixture);
+    for text in ["secret-incognito", "private title", "private words", &page(secret).page_key] {
+        assert!(!files.contains(text), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn an_exception_from_a_regular_window_is_not_used_in_an_incognito_window() {
+    let fixture = Fixture::ready().await;
+    let id = fixture.assess(URL, "bad").await.assessment_id.unwrap();
+    fixture.engine.dispute("d", &id, "because").await.unwrap();
+    assert_eq!(fixture.preflight(URL).unwrap().source, Source::Override);
+    assert_eq!(fixture.incognito("1:tab", URL, "bad").await.action, Action::Block);
+}
+
+#[tokio::test]
+async fn rules_of_the_user_apply_to_incognito_pages_without_ai() {
+    let fixture = Fixture::ready().await;
+    fixture.act(UiAction::AddSite { list: SiteList::Strict, pattern: "blocked.example".into() });
+    fixture.act(UiAction::AddSite { list: SiteList::Whitelist, pattern: "allowed.example".into() });
+    for (url, source) in [("https://blocked.example/", Source::Strict), ("https://allowed.example/", Source::Whitelist)]
+    {
+        assert_eq!(fixture.incognito("1:tab", url, "bad").await.source, source);
+        assert!(matches!(fixture.engine.preflight_incognito(&page(url)).unwrap(),
+            Preflight::Decided { decision } if decision.source == source));
+    }
+    assert_eq!((fixture.factory.requests(), fixture.engine.incognito_pages()), (0, 0));
+}
+
+#[tokio::test]
+async fn the_decision_about_an_incognito_page_ends_with_its_situation() {
+    for end in ["left", "task", "session", "consent", "rules", "browser", "time"] {
+        let fixture = Fixture::ready().await;
+        let id = fixture.incognito("1:tab", URL, "bad").await.assessment_id.unwrap();
+        assert_eq!(fixture.engine.incognito_pages(), 1);
+        match end {
+            "left" => fixture.engine.cancel("1:tab"),
+            "task" => {
+                fixture.act(UiAction::AddTask { title: "Another".into() });
+                fixture.engine.check_tasks().await;
+            }
+            "session" => fixture.act(UiAction::StopSession {}),
+            "consent" => fixture.settings(json!({ "pageReadingConsent": false })),
+            "rules" => fixture.settings(json!({ "blockNeutral": true })),
+            "browser" => fixture.engine.connection_changed("1:", false),
+            _ => fixture.engine.tick_at(now_ms() + 61 * 60_000),
+        }
+        assert_eq!(fixture.engine.incognito_pages(), 0, "{end}");
+        assert!(fixture.engine.dispute("1:tab:d", &id, "because").await.is_err(), "{end}");
+    }
+}
+
+#[tokio::test]
+async fn a_late_answer_about_an_incognito_page_changes_nothing() {
+    for dispute in [false, true] {
+        for end in ["left", "session", "browser", "newer"] {
+            let fixture = Fixture::ready().await;
+            let id = fixture.incognito("1:tab", URL, "bad").await.assessment_id.unwrap();
+            fixture.factory.set_delay(std::time::Duration::from_millis(60));
+            let engine = fixture.engine.clone();
+            let running = tokio::spawn(async move {
+                if dispute {
+                    engine.dispute("1:tab:d", &id, "because").await.map(|_| ())
+                } else {
+                    engine.assess_incognito("1:tab", &page(URL), &content("bad")).await.map(|_| ())
+                }
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            match end {
+                "left" => fixture.engine.cancel("1:tab"),
+                "session" => fixture.act(UiAction::StopSession {}),
+                "browser" => fixture.engine.connection_changed("1:", false),
+                _ => {
+                    fixture.incognito("1:tab", "https://example.org/next", "good").await;
+                }
+            }
+            assert_eq!(running.await.unwrap(), Err(EngineError::Superseded), "{dispute} {end}");
+            let snapshot = fixture.engine.snapshot();
+            let kept = (snapshot.cached_decisions, snapshot.blocked.len(), snapshot.overrides.len());
+            assert_eq!((kept, fixture.engine.incognito_pages()), ((0, 0, 0), 0), "{dispute} {end}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_runtime_holds_nothing_of_an_incognito_page_when_the_next_request_starts() {
+    let fixture = Fixture::ready().await;
+    fixture.assess(URL, "good").await;
+    assert_eq!(fixture.factory.held().as_deref(), Some("good"), "regular requests may share a beginning");
+    for script in [None, Some(Script::Fail), Some(Script::Raw("invalid".into()))] {
+        script.into_iter().for_each(|script| fixture.factory.script(script));
+        fixture.incognito("1:tab", URL, "good secret").await;
+        assert!(fixture.factory.last_input().unwrap().incognito);
+        // The next request waits for the clearing, so its own title is what is held afterwards.
+        fixture.assess("https://example.org/next", "good next").await;
+        assert_eq!(fixture.factory.held_before(), None);
+        fixture.act(UiAction::ClearCache {});
+    }
+    // Also after a request that was cancelled in the middle.
+    fixture.factory.script(Script::Hang);
+    let engine = fixture.engine.clone();
+    let running = tokio::spawn(async move { engine.assess_incognito("1:tab", &page(URL), &content("secret")).await });
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    fixture.engine.cancel("1:tab");
+    assert!(running.await.unwrap().is_err());
+    fixture.assess("https://example.org/last", "good last").await;
+    assert_eq!(fixture.factory.held_before(), None);
+}
+
 // ----- Starting a session -----
 
 fn gate(fixture: &Fixture) -> Option<GateState> {

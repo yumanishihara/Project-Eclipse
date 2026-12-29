@@ -33,7 +33,7 @@ Not run for the baseline: the Tauri shell (WebKitGTK was missing), anything on r
 | S2-07 tasks | `every_current_task_reaches_the_model_completely`, `tasks_from_an_earlier_version_are_set_aside_instead_of_ignored` |
 | S2-09 status | connection states, `ECLIPSE_PAGE_STATE`, one announcement for each reason |
 | URL parity | `tests/fixtures/url-matching.json` is used by Rust, the extension and Chrome's own rule engine (`testMatchOutcome`) |
-| Private windows | `privacy.test.mjs` with the incognito permission set in the test profile: the page is not read or reported, a listed site is not contacted |
+| Incognito windows | `incognito.test.mjs` with real windows and the real switch in `chrome://extensions`; `engine.rs` and `ipc.rs` for storage, memory and messages; `llama.rs` for the prompt state of a real `llama-server` |
 
 Results in the container described above: `npm test` 407 passed; Rust 118 passed (three of them return early without a runtime); `npm run test:browser` 44 passed, 1 skipped (needs a model); `cargo fmt`, `cargo clippy -D warnings` clean; Windows and macOS targets compile.
 

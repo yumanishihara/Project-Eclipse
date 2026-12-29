@@ -27,10 +27,12 @@ test("only identifiers of limited websites in use are reported", async (t) => {
   const state = setup(t);
   await state.activity.report();
   assert.deepEqual(state.sent, [["activity", { limits: ["one"] }]]);
+  state.tab.incognito = true;
+  await state.activity.report();
+  assert.deepEqual(state.sent[1], ["activity", { limits: ["one"] }], "Incognito windows share the limit, and nothing says that it was one");
   for (const change of [
     () => { state.tab.url = "https://elsewhere.com/"; },
-    () => { state.tab = { ...state.tab, url: "https://example.com/", incognito: true }; },
-    () => { state.tab.incognito = false; state.window.focused = false; },
+    () => { state.tab.url = "https://example.com/"; state.window.focused = false; },
     () => { state.window = { focused: true, state: "minimized" }; },
     () => { state.window = null; },
     () => { state.tab = null; }

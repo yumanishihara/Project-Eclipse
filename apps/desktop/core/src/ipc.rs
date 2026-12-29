@@ -254,15 +254,24 @@ async fn answer(engine: &Engine, open_window: &(dyn Fn() + Send + Sync), prefix:
     }
     respond(match request.body {
         Body::GetPolicy {} => Ok(json(&*engine.policy().borrow())),
-        Body::Preflight { page } => engine.preflight(&page).map(json),
-        Body::Assess { context, page, content } => {
-            engine.assess(&format!("{prefix}{context}"), &page, &content).await.map(json)
+        Body::Preflight { page, incognito: false } => engine.preflight(&page).map(json),
+        Body::Preflight { page, incognito: true } => engine.preflight_incognito(&page).map(json),
+        Body::Assess { context, page, content, incognito } => {
+            let context = format!("{prefix}{context}");
+            match incognito {
+                false => engine.assess(&context, &page, &content).await.map(json),
+                true => engine.assess_incognito(&context, &page, &content).await.map(json),
+            }
         }
         Body::Dispute { context, assessment_id, explanation } => {
             engine.dispute(&format!("{prefix}{context}"), &assessment_id, &explanation).await.map(json)
         }
         Body::Cancel { context } => {
-            engine.manager().cancel(&format!("{prefix}{context}"));
+            engine.cancel(&format!("{prefix}{context}"));
+            Ok(Value::Null)
+        }
+        Body::Browser { incognito_access } => {
+            engine.set_incognito_access(prefix, incognito_access);
             Ok(Value::Null)
         }
         Body::Activity { limits } => {

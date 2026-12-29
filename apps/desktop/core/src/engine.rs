@@ -29,6 +29,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 mod desktop;
+mod incognito;
 mod limits;
 mod start;
 
@@ -187,6 +188,10 @@ struct Inner {
     usage: Usage,
     /// For each connected browser.
     reports: HashMap<String, limits::Report>,
+    /// For each connected browser that told it.
+    incognito_access: HashMap<String, bool>,
+    /// The Incognito pages in use now, by request context.
+    incognito: HashMap<String, incognito::Current>,
     desktop: desktop::DesktopState,
     /// The last restriction of an application, for the window of Eclipse.
     restriction: Option<Restriction>,
@@ -217,6 +222,17 @@ pub struct Engine {
     attention: watch::Sender<u64>,
 }
 
+const REJECTED: &str = "Eclipse still sees no connection to your tasks. You can explain it differently, change your \
+                        tasks or end the session.";
+
+fn explanation_text(raw: &str) -> Result<String, EngineError> {
+    let text = clean_text(raw, MAX_EXPLANATION_CHARS);
+    if text.chars().count() < 3 {
+        return Err(EngineError::Invalid("Please explain how the page helps with your task.".into()));
+    }
+    Ok(text)
+}
+
 /// The current situation, shared by all decisions made under one lock.
 struct Context {
     session_id: Option<String>,
@@ -245,6 +261,8 @@ impl Engine {
             pending: None,
             usage: Usage::open(directory),
             reports: HashMap::new(),
+            incognito_access: HashMap::new(),
+            incognito: HashMap::new(),
             desktop: Default::default(),
             restriction: None,
             last_tick: None,
@@ -357,11 +375,13 @@ impl Engine {
         if reassess {
             inner.revision += 1;
             self.manager.cancel_prefix("");
+            inner.incognito.clear();
         }
         // What the AI found out during a session has no use afterwards.
         if inner.state.session.is_none() {
             inner.cache.forget();
             inner.blocked.clear();
+            inner.incognito.clear();
         }
         if !inner.focused() && inner.restriction.as_ref().is_some_and(|last| last.source != Source::Limit) {
             inner.restriction = None;
@@ -439,7 +459,7 @@ impl Engine {
         let address = parse_page(page)?;
         let inner = self.lock();
         let context = context(&inner);
-        if let Some(decision) = apply_rules(&inner, &context, page, &address) {
+        if let Some(decision) = apply_rules(&inner, &context, page, &address, false) {
             return Ok(Preflight::Decided { decision });
         }
         let settings = &inner.state.settings;
@@ -488,7 +508,7 @@ impl Engine {
         let address = parse_page(page)?;
         let mut inner = self.lock();
         let context = context(&inner);
-        if let Some(decision) = apply_rules(&inner, &context, page, &address) {
+        if let Some(decision) = apply_rules(&inner, &context, page, &address, false) {
             return Ok(Prepared::Done(decision));
         }
         let settings = &inner.state.settings;
@@ -518,6 +538,7 @@ impl Engine {
             host: address.host,
             page: content,
             explanation: None,
+            incognito: false,
         };
         if let Some(label) = inner.cache.get(&key, now_ms()) {
             let decision = decide(&mut inner, page, input, &context, label, Source::Cache);
@@ -560,10 +581,10 @@ impl Engine {
         assessment_id: &str,
         explanation: &str,
     ) -> Result<DisputeResult, EngineError> {
-        let explanation = clean_text(explanation, MAX_EXPLANATION_CHARS);
-        if explanation.chars().count() < 3 {
-            return Err(EngineError::Invalid("Please explain how the page helps with your task.".into()));
+        if self.is_incognito(request_context, assessment_id) {
+            return self.dispute_incognito(request_context, assessment_id, explanation).await;
         }
+        let explanation = explanation_text(explanation)?;
         let expired = || EngineError::Invalid("This decision is no longer current. Reload the page.".into());
         let (mut input, page, timeout, revision) = {
             let inner = self.lock();
@@ -593,9 +614,7 @@ impl Engine {
             Ok(label) if blocks(&inner.state.settings, label) => {
                 return Ok(DisputeResult {
                     outcome: DisputeOutcome::Rejected,
-                    message: "Eclipse still sees no connection to your tasks. You can explain it differently, \
-                              change your tasks or end the session."
-                        .into(),
+                    message: REJECTED.into(),
                     expires_at: None,
                     revision,
                 });
@@ -769,6 +788,8 @@ impl Engine {
             runtime_memory: self.manager.runtime_memory(),
             cached_decisions: inner.cache.len(),
             browser_connections: inner.connections,
+            incognito_access: (!inner.incognito_access.is_empty())
+                .then(|| inner.incognito_access.values().all(|allowed| *allowed)),
             extension_id: crate::registration::EXTENSION_ID,
             runtime_release: crate::inference::llama::PINNED_RELEASE,
         }
@@ -1070,6 +1091,8 @@ impl Engine {
         inner.connections = if connected { inner.connections + 1 } else { inner.connections.saturating_sub(1) };
         if !connected {
             inner.reports.remove(prefix);
+            inner.incognito_access.remove(prefix);
+            inner.incognito.retain(|context, _| !context.starts_with(prefix));
         }
         self.changes.send_modify(|count| *count += 1);
     }
@@ -1151,7 +1174,8 @@ impl Inner {
     }
 }
 
-fn rule_for(inner: &Inner, context: &Context, page: &PageRef, address: &PageAddress) -> RuleMatch {
+/// An accepted explanation is a decision of the AI, so Incognito pages do not use it.
+fn rule_for(inner: &Inner, context: &Context, page: &PageRef, address: &PageAddress, incognito: bool) -> RuleMatch {
     let settings = &inner.state.settings;
     let input = RuleInput {
         session_active: inner.focused(),
@@ -1161,14 +1185,20 @@ fn rule_for(inner: &Inner, context: &Context, page: &PageRef, address: &PageAddr
         whitelist: &settings.whitelist,
         privacy: &settings.privacy_list,
         builtin_privacy: settings.builtin_privacy,
-        has_override: inner.has_override(page, context),
+        has_override: !incognito && inner.has_override(page, context),
     };
     rules::evaluate(&input, address)
 }
 
 /// Returns `None` if the page needs an assessment.
-fn apply_rules(inner: &Inner, context: &Context, page: &PageRef, address: &PageAddress) -> Option<Decision> {
-    let (action, source, message) = match rule_for(inner, context, page, address) {
+fn apply_rules(
+    inner: &Inner,
+    context: &Context,
+    page: &PageRef,
+    address: &PageAddress,
+    incognito: bool,
+) -> Option<Decision> {
+    let (action, source, message) = match rule_for(inner, context, page, address, incognito) {
         RuleMatch::Inactive => (Action::Allow, Source::Inactive, "No focus session is active."),
         RuleMatch::Strict => (Action::Block, Source::Strict, "This website is on your blocklist."),
         RuleMatch::Limit => (Action::Block, Source::Limit, "Your time for this website is used up for today."),
@@ -1198,14 +1228,15 @@ fn blocks(settings: &Settings, label: Label) -> bool {
     }
 }
 
-fn decide(
-    inner: &mut Inner,
+/// The decision, and what a dispute needs if it blocks. Changes nothing.
+fn judged(
+    inner: &Inner,
     page: &PageRef,
     input: ClassificationInput,
     context: &Context,
     label: Label,
     source: Source,
-) -> Decision {
+) -> (Decision, Option<Blocked>) {
     let blocked = blocks(&inner.state.settings, label);
     let message = match label {
         Label::Productive => "This page fits your tasks.",
@@ -1216,11 +1247,10 @@ fn decide(
     let action = if blocked { Action::Block } else { Action::Allow };
     let mut decision = plain(inner, action, source, message);
     decision.label = Some(label);
+    let mut entry = None;
     if let (true, Some(session_id)) = (blocked, &context.session_id) {
         let assessment_id = new_id();
-        // One entry per page: a repeated visit replaces the older one.
-        inner.blocked.retain(|entry| entry.page_ref != *page);
-        inner.blocked.push_front(Blocked {
+        entry = Some(Blocked {
             page: BlockedPage {
                 assessment_id: assessment_id.clone(),
                 title: input.page.title.clone(),
@@ -1235,8 +1265,25 @@ fn decide(
             session_id: session_id.clone(),
             tasks_key: context.tasks_key.clone(),
         });
-        inner.blocked.truncate(MAX_BLOCKED_PAGES);
         decision.assessment_id = Some(assessment_id);
+    }
+    (decision, entry)
+}
+
+fn decide(
+    inner: &mut Inner,
+    page: &PageRef,
+    input: ClassificationInput,
+    context: &Context,
+    label: Label,
+    source: Source,
+) -> Decision {
+    let (decision, entry) = judged(inner, page, input, context, label, source);
+    if let Some(entry) = entry {
+        // One entry per page: a repeated visit replaces the older one.
+        inner.blocked.retain(|entry| entry.page_ref != *page);
+        inner.blocked.push_front(entry);
+        inner.blocked.truncate(MAX_BLOCKED_PAGES);
     }
     decision
 }
@@ -1259,7 +1306,7 @@ fn check_disputable(inner: &Inner, blocked: &Blocked) -> Result<(), EngineError>
             return Err(EngineError::Invalid("Page checks are turned off now. Reload the page.".into()));
         }
         let address = parse_page(&blocked.page_ref)?;
-        match rule_for(inner, &context, &blocked.page_ref, &address) {
+        match rule_for(inner, &context, &blocked.page_ref, &address, blocked.input.incognito) {
             RuleMatch::Strict => {
                 return Err(EngineError::Invalid(
                     "This website is on your blocklist. Change the blocklist in the settings to allow it.".into(),

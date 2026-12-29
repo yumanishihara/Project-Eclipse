@@ -57,6 +57,7 @@ fn read_cases(file: &Path) -> Vec<Case> {
                         excerpt: String::new(),
                     },
                     explanation: None,
+                    incognito: false,
                 },
             }
         })

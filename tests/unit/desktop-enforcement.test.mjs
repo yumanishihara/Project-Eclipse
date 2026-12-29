@@ -208,7 +208,7 @@ test("used-up limits have rules of their own that end with the day", async (t) =
   const enforcement = createEnforcement({ onChange() { changes += 1; }, reconnect() {} });
   await enforcement.setPolicy({ ...values, strict: ["x.com"] });
   assert.deepEqual(state.rules.map(({ id, condition }) => [id, condition.requestDomains[0]]), [[1, "youtube.com"], [FIRST_RULE_ID, "x.com"], [FIRST_LIMIT_ID, "a.com"]]);
-  assert.deepEqual(["x.com", "a.com", "b.com"].map((host) => enforcement.heldBy((pattern) => pattern === host)), ["strict", "limit", null]);
+  assert.deepEqual([enforcement.strictHeld(), enforcement.limitHeld()], [true, true]);
   await enforcement.setPolicy({ ...values, revision: 2 });
   await enforcement.setConnected(false);
   assert.deepEqual([enforcement.strictHeld(), enforcement.limitHeld()], [false, true]);

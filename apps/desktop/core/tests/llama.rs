@@ -46,6 +46,7 @@ fn input(task: &str, title: &str) -> ClassificationInput {
         host: "example.org".into(),
         page: PageContent { title: title.into(), ..Default::default() },
         explanation: None,
+        incognito: false,
     }
 }
 
@@ -196,4 +197,36 @@ async fn interrupted_starts_leave_no_process() {
     manager.shutdown().await;
     assert_eq!(processes(&copy), 0);
     supervisor.abort();
+}
+
+/// The real server neither gives an Incognito page the state of another request nor keeps its
+/// own. Regular requests still share their beginning.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_incognito_page_shares_no_prompt_state() {
+    let Some((runtime, model)) = environment() else { return };
+    let manager = ready(runtime, model, BackendMode::Auto, true).await;
+    let limit = Duration::from_secs(60);
+    let reused = || manager.reused_tokens();
+    manager.classify("t", &input("Study biology", "Cell membranes"), limit).await.unwrap();
+    manager.classify("t", &input("Study biology", "Cell walls"), limit).await.unwrap();
+    let shared = reused().expect("the server reports it");
+    assert!(shared > 50, "{shared}");
+    let incognito = ClassificationInput { incognito: true, ..input("Study biology", "Cell walls") };
+    for _ in 0..2 {
+        manager.classify("i", &incognito, limit).await.unwrap();
+        assert_eq!(reused(), Some(0));
+    }
+    // The identical regular request finds nothing either, and the next one shares again.
+    manager.classify("t", &input("Study biology", "Cell walls"), limit).await.unwrap();
+    let after = reused().unwrap();
+    assert!(after <= 1, "{after}");
+    manager.classify("t", &input("Study biology", "Cell nucleus"), limit).await.unwrap();
+    assert!(reused().unwrap() > 50);
+    // A cancelled one leaves nothing either, whether or not the server had started with it.
+    for microseconds in [0, 300, 1000, 2000, 4000, 8000, 300, 1000, 2000, 4000] {
+        let _ = manager.classify("i", &incognito, Duration::from_micros(microseconds)).await;
+        manager.classify("t", &input("Study biology", "Cell walls"), limit).await.unwrap();
+        let after = reused().unwrap();
+        assert!(after <= 1, "{after} after {microseconds} microseconds");
+    }
 }

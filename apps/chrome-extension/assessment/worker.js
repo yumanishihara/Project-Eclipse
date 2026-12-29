@@ -1,12 +1,18 @@
 // The worker side of assessments: checks who asks, adds a trustworthy page identity,
 // forwards the request and drops answers that no longer fit the page or the policy.
+//
+// Incognito windows follow the same rules. Chrome delivers their messages to this worker
+// (manifest: "spanning"), and tab IDs are unique across both kinds of windows. Every request
+// says whether it belongs to an Incognito page. The desktop application never uses a decision
+// about such a page again, and it drops the current one when the page is left, which this worker
+// reports. If Chrome does not say what kind of window it is, the page counts as Incognito.
 import "../extraction/search-query.js";
-import { matchesPattern } from "../desktop/matching.js";
 
 const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_DISPUTE", "ECLIPSE_CANCEL", "ECLIPSE_OPEN"];
 const EXTENSION_PAGES = ["GET_DESKTOP_STATUS", "OPEN_DESKTOP"];
 // The same reason for not checking pages is shown again only after this time.
 const ANNOUNCE_MS = 10 * 60 * 1000;
+const INCOGNITO_NOTICE = "Eclipse also checks pages in Incognito windows during focus sessions, on this computer only. Nothing about them is saved.";
 const TRACKING = /^(?:utm_\w+|fbclid|gclid|msclkid|mc_[ce]id|igshid|si|feature|t)$/i;
 
 // Identifies a page without sending its raw address: a digest of the address without
@@ -69,6 +75,19 @@ export function createAssessmentController({ connection, enforcement }) {
     finally { contexts.delete(context); }
   }
 
+  // Incognito pages with a current decision or a running check: context -> tab ID and address.
+  const incognito = new Map();
+  const isIncognito = (sender) => sender.tab.incognito !== false;
+  let disclosed = false; // The notice about Incognito windows was shown since the worker started.
+
+  function forget(context) {
+    if (!incognito.delete(context)) return;
+    contexts.delete(context);
+    contexts.delete(`${context}:d`);
+    if (!enforcement.connected()) return;
+    connection.request("cancel", { context }).catch(() => {});
+  }
+
   let announced = { message: null, at: 0 };
 
   function announce(message) {
@@ -83,6 +102,7 @@ export function createAssessmentController({ connection, enforcement }) {
     if (!fromPage(sender)) return failure("invalid", "Invalid request.");
     const context = `${sender.tab.id}:${sender.documentId}`.slice(0, 60);
     if (message.type === "ECLIPSE_CANCEL") {
+      forget(context);
       cancel(context);
       return { ok: true };
     }
@@ -94,12 +114,6 @@ export function createAssessmentController({ connection, enforcement }) {
     }
     if (typeof sourceUrl !== "string" || sourceUrl.length > 32768) return failure("invalid", "Invalid request.");
     await enforcement.load();
-    // Pages in private windows are never read or reported. The user's own rules are known here.
-    if (sender.tab.incognito) {
-      const source = enforcement.heldBy((pattern) => matchesPattern(pattern, sourceUrl));
-      const text = source === "strict" ? "This website is on your blocklist." : "Your time for this website is used up for today.";
-      return source ? { ok: true, outcome: "decided", decision: { action: "block", source, message: text } } : allow("private");
-    }
     connection.connect(); // Does nothing while a connection exists.
     if (!enforcement.connected()) return failure("desktop_unavailable", "Eclipse is not running.");
     const policy = enforcement.policy();
@@ -109,7 +123,10 @@ export function createAssessmentController({ connection, enforcement }) {
     const page = { url, pageKey: await pageKey(sourceUrl) };
 
     if (message.type === "ECLIPSE_PREFLIGHT") {
-      const answer = await connection.request("preflight", { page });
+      // A new address in the same document: the desktop application may not keep the old one.
+      if (incognito.has(context) && incognito.get(context).sourceUrl !== sourceUrl) forget(context);
+      const answer = await connection.request("preflight", { page, incognito: isIncognito(sender) });
+      if (answer.outcome !== "assess") forget(context); // No longer a page to be checked.
       if (!await fits(answer.revision ?? answer.decision?.revision)) return failure("superseded", "The policy changed.");
       // Rules apply to every visible page. Only the page in use is read.
       if (answer.outcome === "assess" && !await isInUse(sender)) return failure("inactive", "The tab is not in use.");
@@ -122,16 +139,29 @@ export function createAssessmentController({ connection, enforcement }) {
       if (!validContent(message.content)) return failure("invalid", "Invalid content.");
       if (!await isInUse(sender)) return failure("inactive", "The tab is not in use.");
       const { searchQuery } = parseSearchQuery(sourceUrl);
-      const decision = await tracked(context, sender.tab.id, () => connection.request("assess",
-        { context, page, content: { ...message.content, searchQuery } }, policy.timeoutMs + 2000));
-      if (!await fits(decision.revision)) return failure("superseded", "The page or policy changed.");
-      return await isInUse(sender) ? { ok: true, decision } : failure("inactive", "The tab is not in use.");
+      const payload = { context, page, content: { ...message.content, searchQuery }, incognito: isIncognito(sender) };
+      if (payload.incognito) incognito.set(context, { tabId: sender.tab.id, sourceUrl });
+      try {
+        const decision = await tracked(context, sender.tab.id, () => connection.request("assess", payload, policy.timeoutMs + 2000));
+        if (!await fits(decision.revision)) return failure("superseded", "The page or policy changed.");
+        if (!await isInUse(sender)) return failure("inactive", "The tab is not in use.");
+        const result = { ok: true, decision };
+        if (payload.incognito && !disclosed && decision.action === "allow" && decision.source !== "fallback") {
+          disclosed = true;
+          result.notice = INCOGNITO_NOTICE;
+        }
+        return result;
+      } finally {
+        // The page may have been left at the moment of the answer.
+        if (incognito.get(context)?.sourceUrl === sourceUrl && !(await isCurrent(sender, sourceUrl) && await isInUse(sender))) forget(context);
+      }
     }
     if (typeof message.assessmentId !== "string" || typeof message.explanation !== "string" || message.explanation.length > 500) {
       return failure("invalid", "Invalid explanation.");
     }
     if (!policy.sessionActive) return failure("superseded", "The session ended.");
     // Not cancelled when the user looks at another tab: the answer belongs to this page only.
+    // An Incognito page is different, because it has no decision any more when it is left.
     const own = `${context}:d`;
     const result = await tracked(own, sender.tab.id, () => connection.request("dispute",
       { context: own, assessmentId: message.assessmentId, explanation: message.explanation }, policy.timeoutMs + 2000));
@@ -156,14 +186,18 @@ export function createAssessmentController({ connection, enforcement }) {
   // What the page in the current tab knows about its assessment. Contains no page content.
   async function pageState() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }).catch(() => []);
+    // In Incognito windows Chrome shows its own page instead of the one of Eclipse.
+    if (tab?.incognito && tab.url === chrome.runtime.getURL("pages/blocked.html")) return { state: "rule", incognito: true };
     // Chrome tells the address only for websites this extension may access.
     if (!Number.isInteger(tab?.id) || !/^https?:/.test(tab.url ?? "")) return { state: "unsupported" };
-    if (tab.incognito) return { state: "private-window" };
     const answer = await chrome.tabs.sendMessage(tab.id, { type: "ECLIPSE_PAGE_STATE" }, { frameId: 0 }).catch(() => null);
-    return typeof answer?.state === "string" ? { state: answer.state, blocked: answer.blocked === true, message: String(answer.message ?? "") } : { state: "unreachable" };
+    const page = typeof answer?.state === "string" ? { state: answer.state, blocked: answer.blocked === true, message: String(answer.message ?? "") } : { state: "unreachable" };
+    return tab.incognito ? { ...page, incognito: true } : page;
   }
 
-  const privateAccess = async () => await chrome.extension?.isAllowedIncognitoAccess?.().catch(() => null) ?? null;
+  // Whether the user turned on "Allow in Incognito". Chrome restarts the extension when that
+  // changes, so the answer stays valid as long as this worker runs.
+  const incognitoAccess = async () => await chrome.extension?.isAllowedIncognitoAccess?.().catch(() => null) ?? null;
 
   async function handle(message, sender) {
     try {
@@ -175,7 +209,7 @@ export function createAssessmentController({ connection, enforcement }) {
       await enforcement.load();
       connection.connect();
       if (message.type === "OPEN_DESKTOP") await connection.request("open_app");
-      return { ...status(), page: await pageState(), privateAccess: await privateAccess() };
+      return { ...status(), page: await pageState(), incognitoAccess: await incognitoAccess() };
     } catch (error) {
       return failure(error?.code ?? "failed", error?.code === "rejected" || error?.code === "not_installed" ? error.message : "Eclipse could not answer.");
     }
@@ -227,7 +261,8 @@ export function createAssessmentController({ connection, enforcement }) {
     const window = tab && await chrome.windows.get(tab.windowId).catch(() => null);
     const now = window?.focused ? tab.id : null;
     // Quick changes skip steps, so every tab with a running check is told, not only the last one.
-    const left = new Set([...contexts.values(), inUse].filter((id) => id !== null && id !== now));
+    const left = new Set([...contexts.values(), ...[...incognito.values()].map(({ tabId }) => tabId), inUse].filter((id) => id !== null && id !== now));
+    for (const [context, { tabId }] of [...incognito]) if (tabId !== now) forget(context);
     for (const id of left) chrome.tabs.sendMessage(id, { type: "ECLIPSE_INACTIVE" }, { frameId: 0 }).catch(() => {});
     inUse = now;
     if (now === null) return;
@@ -236,12 +271,18 @@ export function createAssessmentController({ connection, enforcement }) {
   }
 
   return {
+    // For the status in the window of Eclipse.
+    async reportAccess() {
+      const allowed = await incognitoAccess();
+      if (allowed !== null) await connection.request("browser", { incognitoAccess: allowed }).catch(() => {});
+    },
     focusChanged,
     updateFocus,
     // A closed tab or a new document does not need its answers any more. After a navigation
     // the tab is still the one in use.
     leaveTab(tabId) {
       for (const [context, tab] of [...contexts]) if (tab === tabId) cancel(context);
+      for (const [context, page] of [...incognito]) if (page.tabId === tabId) forget(context);
     },
     handles: (type) => REQUESTS.includes(type) || EXTENSION_PAGES.includes(type),
     handle,

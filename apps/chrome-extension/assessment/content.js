@@ -7,6 +7,10 @@
 // After an assessment the page is watched: changes of the document are only counted, and
 // the page is read again at limited intervals, each time after asking the desktop
 // application whether that is still allowed.
+//
+// A decision about an Incognito page ends as soon as the page is not in use. A cover that is
+// visible at that moment stays, but says nothing about the page, and the next visit starts with
+// a new check.
 (() => {
   if (globalThis.top !== globalThis.self || !/^https?:$/.test(location.protocol)) return;
   const { excerpt, hasPasswordField, stableTitle, changed, createOverlay } = globalThis.EclipseAssessment;
@@ -20,6 +24,9 @@
   const MAX_CHECK_MS = 60000;
   const IDLE_CHECK_MS = 30000;
   const QUICK_CHANGES = 5;
+
+  // Unknown counts as Incognito.
+  const incognito = chrome.extension?.inIncognitoContext !== false;
 
   let run = 0;
   let timer = null;
@@ -118,7 +125,11 @@
       if (id === run) stale = true;
       return true;
     };
-    if (!inView()) { stale = true; return; } // Assessed when the tab is used.
+    if (!inView()) { // Assessed when the tab is used.
+      stale = true;
+      if (document.visibilityState === "visible") void applyRules(id, url);
+      return;
+    }
     stale = false;
     const routeChanged = lastURL !== null && lastURL !== url;
     if (lastURL !== url) retries = quiet = changes = 0;
@@ -172,11 +183,22 @@
       sample = content;
       if (result.decision.source === "fallback") unchecked(result.decision.message, "failed");
       else apply(result.decision);
+      if (result.notice && !blockedBy) overlay.note(result.notice, 10000);
     } else if (result?.code === "inactive") {
       stale = true;
     } else if (result?.code !== "superseded" || !again()) {
       unchecked("Eclipse could not check this page, so it is allowed.");
     }
+  }
+
+  // A visible page in a window that is not in use, for example a video next to another window.
+  // The rules of the user apply there too, but the page is not read.
+  async function applyRules(id, url) {
+    const answer = await send({ type: "ECLIPSE_PREFLIGHT", sourceUrl: url }, 6000);
+    if (id !== run || location.href !== url || inView()) return;
+    const byRule = ["strict", "limit", "gate"];
+    if (answer?.ok === true && byRule.includes(answer.decision?.source)) apply(answer.decision);
+    else if (answer !== null && byRule.includes(blockedBy)) release();
   }
 
   // Something changed while Eclipse checked the page: ask again, with a limit.
@@ -208,6 +230,7 @@
 
   // Same address, new content: for example the next video in a playlist or a late title.
   function watch() {
+    if (!chrome.runtime?.id) return retire();
     if (!sample || stale || waiting || !inView()) return;
     const elapsed = Date.now() - lastCheck;
     const interval = Math.min(MIN_CHECK_MS * 2 ** Math.max(quiet, changes - QUICK_CHANGES, 0), MAX_CHECK_MS);
@@ -222,7 +245,28 @@
     }
   }
 
+  // The extension was restarted, turned off or removed, for example because the permission for
+  // Incognito windows changed. Nobody can lift a block of this script any more.
+  function retire() {
+    clearInterval(watching);
+    observer.disconnect();
+    invalidate();
+    sample = null;
+    release();
+  }
+
   function leave() {
+    if (incognito && ["ai", "cache"].includes(blockedBy)) {
+      invalidate();
+      sample = null;
+      state = { state: "none", blocked: true, message: "" };
+      overlay.blocked({ message: "Eclipse checks this page again when you use it.", assessmentId: null, source: "waiting" });
+      return;
+    }
+    if (incognito && !blockedBy) {
+      invalidate();
+      sample = null;
+    }
     if (waiting || state.state === "pending") {
       invalidate();
       if (overlay.kind() === "assessing" || overlay.kind() === "note") overlay.clear();
@@ -265,7 +309,8 @@
   globalThis.addEventListener("pageshow", (event) => { if (event.persisted) schedule(0); });
   globalThis.addEventListener("pagehide", leave);
   globalThis.addEventListener("popstate", () => { if (location.href !== lastURL) schedule(); });
-  new MutationObserver(() => { dirty = true; }).observe(document, { childList: true, subtree: true, characterData: true });
-  setInterval(watch, 1000);
+  const observer = new MutationObserver(() => { dirty = true; });
+  observer.observe(document, { childList: true, subtree: true, characterData: true });
+  const watching = setInterval(watch, 1000);
   void assess();
 })();

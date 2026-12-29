@@ -5,6 +5,7 @@
   "version": "0.4.1",
   "description": "Voluntary website blocking, and local task-aware page checks with the Eclipse desktop application.",
   "minimum_chrome_version": "116",
+  "incognito": "spanning",
   "permissions": ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "sidePanel", "nativeMessaging", "alarms"],
   "side_panel": { "default_path": "sidepanel/sidepanel.html" },
   "action": {

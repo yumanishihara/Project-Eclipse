@@ -93,6 +93,9 @@ async fn main() {
             let text = |key: &str| window[key].as_str().unwrap_or_default().to_string();
             desktop.show(&text("program"), &text("title"));
             Ok(json!(desktop.minimized()))
+        } else if request.get("incognito").is_some() {
+            // How many Incognito pages have a decision now, and what the model still holds.
+            Ok(json!({ "pages": engine.incognito_pages(), "held": mock.held() }))
         } else if request.get("requests").is_some() {
             Ok(json!(mock.requests()))
         } else {

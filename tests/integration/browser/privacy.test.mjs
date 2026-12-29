@@ -177,24 +177,3 @@ test("the page tells the popup whether it was checked", async () => {
   await until(async () => (await ask())?.state === "checked", "checked");
   await page.close();
 });
-
-test("private windows: the blocklist applies, but pages are never read", async (t) => {
-  const other = await start({ incognito: true });
-  let desktop;
-  t.after(async () => { await desktop?.close(); await other.stop(); });
-  desktop = await startBackend(other.dataDir);
-  await desktop.action("finishOnboarding", { consent: true });
-  await desktop.action("addTask", { title: "Write the synthetic report" });
-  await desktop.action("startSession", { minutes: 30 });
-  assert.equal(await other.worker.evaluate(() => chrome.extension.isAllowedIncognitoAccess()), true);
-  await until(() => other.worker.evaluate(async () => (await chrome.declarativeNetRequest.getDynamicRules()).length > 0), "rules");
-  await other.worker.evaluate(() => chrome.windows.create({ incognito: true, url: ["http://hidden.com/?title=bad%20private", "http://www.youtube.com/"] }));
-  await until(() => other.requests.some((request) => request.includes("hidden.com")), "the private page is open");
-  await pause(3000);
-  const tabs = await other.worker.evaluate(async () => (await chrome.tabs.query({})).filter(({ incognito }) => incognito).map(({ url }) => url));
-  t.diagnostic(JSON.stringify(tabs));
-  const snapshot = await desktop.snapshot();
-  assert.deepEqual([snapshot.cachedDecisions, snapshot.blocked.length], [0, 0], "nothing was assessed");
-  assert.equal(JSON.stringify(snapshot).includes("hidden.com"), false);
-  assert.equal(other.requests.some((request) => request.includes("youtube.com")), false, "the listed site was not contacted");
-});

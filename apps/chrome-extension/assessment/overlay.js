@@ -33,7 +33,7 @@
       textarea { background: #1e2f29; color: #e2ece4; border-color: #597568; }
     }`;
 
-  const TITLES = { strict: "This website is blocked", limit: "This website is blocked for today", gate: "Your focus session is waiting" };
+  const TITLES = { strict: "This website is blocked", limit: "This website is blocked for today", gate: "Your focus session is waiting", waiting: "This page is paused" };
 
   helpers.createOverlay = (document, { onDispute, onOpen }) => {
     const view = document.defaultView;

@@ -176,6 +176,8 @@ pub struct Snapshot {
     pub runtime_memory: Option<ProcessMemory>,
     pub cached_decisions: usize,
     pub browser_connections: usize,
+    /// Whether every connected browser allows the extension in Incognito windows, if known.
+    pub incognito_access: Option<bool>,
     pub extension_id: &'static str,
     pub runtime_release: &'static str,
 }

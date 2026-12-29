@@ -33,8 +33,15 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] A page that does not fit is covered, one that fits is not. Switch tabs during a check: only the page in use is checked, and it is checked again on return.
 - [ ] Switch to another program during a check and back.
 - [ ] On an invented page that changes its address, title or text without loading, the new content is checked.
-- [ ] Private sites, a page with a password field and private windows are not read. The popup says why.
-- [ ] With **Allow in Incognito**, the blocklist and used-up limits apply in private windows. Without it, the popup says that they do not.
+- [ ] Private sites and a page with a password field are not read. The popup says why.
+- [ ] Without **Allow in Incognito**, Eclipse and the popup say that Incognito windows are not covered.
+- [ ] Turn on **Allow in Incognito** for Project Eclipse at `chrome://extensions` and open a new Incognito window. The status in Eclipse changes within seconds.
+- [ ] During a session, a suitable and an unsuitable page get the same decisions as in a regular window. The first check shows a note about it.
+- [ ] Block an Incognito page, then use another window and return: the cover turns neutral, and the page is checked again.
+- [ ] Explain a blocked Incognito page. It opens. Reload it: it is checked again. The page is not in the lists of Eclipse, and its address is in no file of `%LOCALAPPDATA%\ProjectEclipse`.
+- [ ] A site on the blocklist shows Chrome's message `ERR_BLOCKED_BY_CLIENT`.
+- [ ] Use up a daily limit partly in a regular and partly in an Incognito window. Both count together.
+- [ ] Turn the permission off again while an Incognito page is blocked. The cover disappears and the status says "not covered".
 - [ ] Popup blocking and **Also block outside sessions** work independently of each other, and neither starts AI.
 - [ ] End `eclipse-desktop.exe` during a session: AI overlays go away, blocklist rules stay and are released at the end of the session or after 30 minutes, plus about a minute for the alarm. Note the real time.
 - [ ] The same with Chrome closed in between, and with the computer asleep.

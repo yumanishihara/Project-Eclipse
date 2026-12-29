@@ -53,6 +53,8 @@ pub struct ClassificationInput {
     pub page: PageContent,
     /// The user's explanation when a decision is disputed.
     pub explanation: Option<String>,
+    /// The runtime must not keep or reuse anything it computed for this request.
+    pub incognito: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +74,12 @@ pub enum InferenceError {
 pub trait Classifier: Send + Sync {
     /// Returns the raw answer. The manager validates it with [`parse_output`].
     async fn classify(&self, input: &ClassificationInput) -> Result<String, InferenceError>;
+    /// Replaces what the runtime still holds of the last request, so that nothing can be reused.
+    async fn clear(&self);
+    /// Tokens the last request took over from an earlier one, if the runtime reports it.
+    fn reused_tokens(&self) -> Option<u64> {
+        None
+    }
     async fn is_alive(&self) -> bool;
     /// Human-readable description, for example "GPU: NVIDIA GeForce RTX 5050 (CUDA)".
     fn backend(&self) -> String;

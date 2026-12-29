@@ -40,7 +40,7 @@ export interface Snapshot {
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
   memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null };
   runtimeMemory: { currentMib: number; peakMib: number } | null;
-  cachedDecisions: number; browserConnections: number; extensionId: string; runtimeRelease: string;
+  cachedDecisions: number; browserConnections: number; incognitoAccess: boolean | null; extensionId: string; runtimeRelease: string;
 }
 
 export interface DisputeResult { outcome: "accepted" | "rejected" | "provisional"; message: string; expiresAt: number | null }

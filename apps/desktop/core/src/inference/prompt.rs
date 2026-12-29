@@ -248,6 +248,7 @@ mod tests {
                 excerpt: "Cells are small.".into(),
             },
             explanation: None,
+            incognito: false,
         }
     }
 

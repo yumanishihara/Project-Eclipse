@@ -1,8 +1,9 @@
 // Reports which websites with a daily limit are in use. Only identifiers of limits that the
 // user created are sent, never an address, and nothing at all while no website has a limit.
 //
-// "In use" means: the selected tab of the window that has the focus. Private windows are not
-// reported. The desktop application counts the time, so a missing report counts nothing.
+// "In use" means: the selected tab of the window that has the focus. Incognito windows count
+// like others, so both share one limit. The desktop application counts the time, so a missing
+// report counts nothing.
 import { matchesPattern } from "./matching.js";
 
 const INTERVAL_MS = 5000; // The desktop application forgets a report after 12 seconds.
@@ -17,7 +18,7 @@ export function createActivity({ connection, enforcement }) {
   async function inUse() {
     try {
       const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-      if (!tab || tab.incognito || !tab.url) return [];
+      if (!tab?.url) return [];
       const window = await chrome.windows.get(tab.windowId);
       if (!window.focused || window.state === "minimized") return [];
       return limits().filter(({ pattern }) => matchesPattern(pattern, tab.url)).map(({ id }) => id);

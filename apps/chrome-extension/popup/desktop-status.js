@@ -31,7 +31,7 @@
       case "override": return "This page: allowed after your explanation.";
       case "unreachable": return "This page: not checked. It was opened before Eclipse was ready, or Chrome does not allow access. Reload it.";
       case "unsupported": return "This page: cannot be checked, because it is not a website.";
-      case "private-window": return "Private windows: only your blocklist and used-up limits apply. Pages are never read or sent to AI.";
+      case "rule": return "This page: blocked by your blocklist or a used-up daily limit. In Incognito windows Chrome shows its own message for this.";
       default: return status.sessionActive ? "This page: not checked." : "";
     }
   }
@@ -63,10 +63,12 @@
       detail.textContent = `${tasks}${AI[status.ai?.phase] ?? "AI state unknown."}`;
     }
     if (status?.ok === true) {
-      const lines = [status.connection === "connected" || status.page?.state === "private-window" ? describePage(status.page, status) : ""];
+      const lines = [status.connection === "connected" ? describePage(status.page, status) : ""];
       if (status.rulesOk === false) lines.push("Chrome did not accept the blocklist rules. Eclipse keeps trying.");
-      if (status.sessionActive && status.privateAccess === false) {
-        lines.push("Private windows are not covered. To apply your blocklist there, open chrome://extensions, choose Details for Project Eclipse and turn on Allow in Incognito.");
+      if (status.incognitoAccess === false) {
+        lines.push("Incognito windows are not covered: nothing is checked, blocked or counted there. To change this, open chrome://extensions, choose Details for Project Eclipse and turn on Allow in Incognito. Then reload open pages.");
+      } else if (status.page?.incognito) {
+        lines.push("Incognito windows follow the same rules as others. Eclipse saves nothing about their pages.");
       }
       page.textContent = lines.filter(Boolean).join(" ");
     }

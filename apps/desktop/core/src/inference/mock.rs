@@ -34,6 +34,9 @@ struct Shared {
     max_parallel: AtomicUsize,
     running: AtomicUsize,
     last: Mutex<Option<ClassificationInput>>,
+    /// What a real runtime would still hold: the title of the last page.
+    held: Mutex<Option<String>>,
+    held_before: Mutex<Option<String>>,
 }
 
 pub struct MockFactory {
@@ -130,6 +133,13 @@ impl MockFactory {
     pub fn running(&self) -> usize {
         self.shared.running.load(Ordering::SeqCst)
     }
+    pub fn held(&self) -> Option<String> {
+        self.shared.held.lock().unwrap().clone()
+    }
+    /// What the runtime held when the last request started.
+    pub fn held_before(&self) -> Option<String> {
+        self.shared.held_before.lock().unwrap().clone()
+    }
     pub fn last_input(&self) -> Option<ClassificationInput> {
         self.shared.last.lock().unwrap().clone()
     }
@@ -221,6 +231,8 @@ impl Classifier for MockClassifier {
         let _running = Running(&self.shared.parallel);
         self.shared.max_parallel.fetch_max(parallel, Ordering::SeqCst);
         *self.shared.last.lock().unwrap() = Some(input.clone());
+        let before = self.shared.held.lock().unwrap().replace(input.page.title.clone());
+        *self.shared.held_before.lock().unwrap() = before;
         let delay = *self.shared.delay.lock().unwrap();
         tokio::time::sleep(delay).await;
         let script = self.shared.script.lock().unwrap().pop_front();
@@ -241,6 +253,10 @@ impl Classifier for MockClassifier {
             "NEUTRAL"
         };
         Ok(format!(r#"{{"classification":"{label}"}}"#))
+    }
+
+    async fn clear(&self) {
+        *self.shared.held.lock().unwrap() = None;
     }
 
     async fn is_alive(&self) -> bool {
@@ -300,5 +316,6 @@ pub fn input(title: &str) -> ClassificationInput {
         host: "example.com".into(),
         page: PageContent { title: title.into(), ..Default::default() },
         explanation: None,
+        incognito: false,
     }
 }
