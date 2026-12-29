@@ -75,6 +75,7 @@ jobs:
         run: |
           export ECLIPSE_TEST_LLAMA_SERVER="$PWD/build/release/bundle/macos/Project Eclipse.app/Contents/Resources/runtime/llama-server"
           export ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf"
+          export ECLIPSE_TEST_GPU=1 # The virtual Mac offers a GPU with Metal.
           cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
       - name: Start the application
         run: |

@@ -483,11 +483,12 @@ fn watch_output(stream: impl AsyncRead + Unpin + Send + 'static, log: Arc<Mutex<
 }
 
 /// Lines such as `  Vulkan0: NVIDIA GeForce RTX 4060 (8188 MiB, 7500 MiB free)`.
+/// On macOS the list also contains `BLAS: Accelerate (0 MiB, 0 MiB free)`, which is the CPU.
 fn parse_devices(output: &str) -> Vec<Device> {
     output
         .lines()
         .filter_map(|line| {
-            let (id, rest) = line.strip_prefix("  ")?.split_once(": ")?;
+            let (id, rest) = line.strip_prefix("  ")?.split_once(": ").filter(|(id, _)| *id != "BLAS")?;
             let (name, memory) = rest.rsplit_once(" (")?;
             let (total, free) = memory.strip_suffix(" MiB free)")?.split_once(" MiB, ")?;
             Some(Device {
@@ -645,6 +646,9 @@ mod tests {
         assert_eq!(devices[0].name, "NVIDIA GeForce RTX 4060 (Laptop)");
         assert_eq!((devices[0].total_mib, devices[0].free_mib), (8188, 7500));
         assert!(parse_devices("Available devices:\n  (none)\n").is_empty());
+        let mac =
+            "  MTL0: Apple Paravirtual device (4778 MiB, 4778 MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n";
+        assert_eq!(parse_devices(mac).iter().map(|device| device.id.as_str()).collect::<Vec<_>>(), ["MTL0"]);
     }
 
     #[test]
