@@ -7,6 +7,7 @@
 // about such a page again, and it drops the current one when the page is left, which this worker
 // reports. If Chrome does not say what kind of window it is, the page counts as Incognito.
 import "../extraction/search-query.js";
+import { documentOf, sameDocument, toDocument } from "../browser.js";
 
 const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_DISPUTE", "ECLIPSE_CANCEL", "ECLIPSE_OPEN"];
 const EXTENSION_PAGES = ["GET_DESKTOP_STATUS", "OPEN_DESKTOP"];
@@ -39,15 +40,14 @@ export function createAssessmentController({ connection, enforcement }) {
   const failure = (code, message) => ({ ok: false, code, message });
   const allow = (source) => ({ ok: true, outcome: "decided", decision: { action: "allow", source, message: "" } });
 
-  function fromPage(sender) {
-    return sender?.id === chrome.runtime.id && sender.frameId === 0 && Number.isInteger(sender.tab?.id)
-      && typeof sender.documentId === "string" && sender.documentLifecycle === "active";
+  function fromPage(sender, message) {
+    return sender?.id === chrome.runtime.id && sender.frameId === 0 && Number.isInteger(sender.tab?.id) && documentOf(sender, message) !== null;
   }
 
   // The address Chrome reports, not the one the page claims.
   async function isCurrent(sender, sourceUrl) {
     const frame = await chrome.webNavigation.getFrame({ tabId: sender.tab.id, frameId: 0 }).catch(() => null);
-    return frame?.documentId === sender.documentId && frame.url === sourceUrl;
+    return sameDocument(frame, sender, sourceUrl);
   }
 
   // The tab the user works with: selected, in a normal window that has the focus.
@@ -99,8 +99,8 @@ export function createAssessmentController({ connection, enforcement }) {
   async function pageRequest(message, sender) {
     const { sanitizeURL, parseSearchQuery } = globalThis.EclipseExtraction;
     const { sourceUrl } = message;
-    if (!fromPage(sender)) return failure("invalid", "Invalid request.");
-    const context = `${sender.tab.id}:${sender.documentId}`.slice(0, 60);
+    if (!fromPage(sender, message)) return failure("invalid", "Invalid request.");
+    const context = `${sender.tab.id}:${documentOf(sender, message)}`.slice(0, 60);
     if (message.type === "ECLIPSE_CANCEL") {
       forget(context);
       cancel(context);
@@ -273,8 +273,9 @@ export function createAssessmentController({ connection, enforcement }) {
   return {
     // For the status in the window of Eclipse.
     async reportAccess() {
-      const allowed = await incognitoAccess();
-      if (allowed !== null) await connection.request("browser", { incognitoAccess: allowed }).catch(() => {});
+      // Unknown means that private windows may be uncovered.
+      const allowed = await incognitoAccess() === true;
+      await connection.request("browser", { incognitoAccess: allowed }).catch(() => {});
     },
     focusChanged,
     updateFocus,
@@ -289,7 +290,7 @@ export function createAssessmentController({ connection, enforcement }) {
     changed,
     route({ tabId, frameId, documentId }) {
       if (frameId !== 0 || !enforcementActive()) return;
-      chrome.tabs.sendMessage(tabId, { type: "ECLIPSE_ROUTE" }, { documentId, frameId: 0 }).catch(() => {});
+      chrome.tabs.sendMessage(tabId, { type: "ECLIPSE_ROUTE" }, toDocument(documentId)).catch(() => {});
     }
   };
 }

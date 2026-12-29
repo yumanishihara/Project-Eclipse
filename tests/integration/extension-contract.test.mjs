@@ -60,6 +60,7 @@ test("worker dispatches requests once, registers its listeners synchronously and
     webNavigation: Object.fromEntries(["onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated"].map((name) => [name, event(name)]))
   };
   t.after(() => { delete globalThis.chrome; });
+  t.mock.method(globalThis, "setInterval", () => 0);
   await import(new URL("background.js?extension-contract", root));
   assert.deepEqual(Object.keys(events).sort(), ["activated", "alarm", "focus", "installed", "message", "onCommitted", "onHistoryStateUpdated", "onReferenceFragmentUpdated", "removed", "replaced", "startup"]);
   const popup = { id: "eclipse", url: "chrome-extension://eclipse/popup/popup.html" };

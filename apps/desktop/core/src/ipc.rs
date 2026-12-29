@@ -37,8 +37,11 @@ const KEY_FILE: &str = "ipc.key";
 struct Hello {
     v: u64,
     nonce: String,
-    /// The extension that started the host, as reported by Chrome.
+    /// The extension that started the host, as reported by the browser.
     origin: String,
+    /// The browser that started the host, if it was recognized.
+    #[serde(default)]
+    browser: Option<String>,
 }
 
 /// Answer of the desktop application, which proves its identity first.
@@ -71,12 +74,17 @@ async fn receive<T: for<'a> Deserialize<'a>>(stream: &mut (impl AsyncRead + Unpi
 }
 
 /// Connects the host to the desktop application.
-pub async fn connect(data_dir: &Path, origin: &str) -> io::Result<Box<dyn Stream>> {
+pub async fn connect(data_dir: &Path, origin: &str, browser: Option<&str>) -> io::Result<Box<dyn Stream>> {
     let key = std::fs::read_to_string(data_dir.join(KEY_FILE))?;
     let handshake = async {
         let mut stream = platform::connect(&platform::endpoint(data_dir)).await?;
         let nonce = random_hex(16);
-        let hello = Hello { v: protocol::PROTOCOL_VERSION, nonce: nonce.clone(), origin: origin.into() };
+        let hello = Hello {
+            v: protocol::PROTOCOL_VERSION,
+            nonce: nonce.clone(),
+            origin: origin.into(),
+            browser: browser.map(String::from),
+        };
         send(&mut stream, &hello).await?;
         let challenge: Challenge = receive(&mut stream).await?;
         if !constant_time_eq(&challenge.proof, &keyed_digest(&key, &["desktop", &nonce])) {
@@ -89,7 +97,11 @@ pub async fn connect(data_dir: &Path, origin: &str) -> io::Result<Box<dyn Stream
     tokio::time::timeout(HANDSHAKE_TIMEOUT, handshake).await?
 }
 
-async fn accept(stream: &mut (impl AsyncRead + AsyncWrite + Unpin), key: &str, extra: &[String]) -> io::Result<()> {
+async fn accept(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    key: &str,
+    extra: &[String],
+) -> io::Result<Option<String>> {
     let hello: Hello = receive(stream).await?;
     if hello.v != protocol::PROTOCOL_VERSION || !origin_allowed(&hello.origin, extra) {
         return Err(denied("This extension is not allowed."));
@@ -101,7 +113,7 @@ async fn accept(stream: &mut (impl AsyncRead + AsyncWrite + Unpin), key: &str, e
     if !constant_time_eq(&answer.proof, &keyed_digest(key, &["host", &nonce, &hello.origin])) {
         return Err(denied("The messaging host could not be verified."));
     }
-    Ok(())
+    Ok(hello.browser)
 }
 
 pub struct Server {
@@ -148,10 +160,10 @@ impl Server {
                 let mut stream = stream;
                 let extra = connection.engine.extra_extension_ids();
                 let accepted = tokio::time::timeout(HANDSHAKE_TIMEOUT, accept(&mut stream, &key, &extra)).await;
-                if matches!(accepted, Ok(Ok(()))) {
-                    connection.engine.connection_changed(&connection.prefix, true);
+                if let Ok(Ok(browser)) = accepted {
+                    connection.engine.browser_connected(&connection.prefix, browser.as_deref());
                     connection.serve(stream).await;
-                    connection.engine.connection_changed(&connection.prefix, false);
+                    connection.engine.browser_disconnected(&connection.prefix);
                 }
             });
         }
@@ -243,6 +255,7 @@ impl Connection {
 }
 
 async fn answer(engine: &Engine, open_window: &(dyn Fn() + Send + Sync), prefix: &str, request: Request) -> Value {
+    engine.browser_heard(prefix);
     let id = request.id;
     let respond = |result: Result<Value, EngineError>| match result {
         Ok(payload) => protocol::success(&id, payload),

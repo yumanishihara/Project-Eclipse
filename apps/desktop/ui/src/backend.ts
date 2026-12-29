@@ -7,7 +7,7 @@ export interface Task { id: string; title: string; active: boolean; done: boolea
 export interface Gate { state: "checking" | "needsTask" | "unclear"; minutes: number | null; scheduleId: string | null; endsAt: number | null }
 export interface UsageLimit { id: string; kind: "website" | "application"; target: string; minutesPerDay: number; enabled: boolean }
 export interface LimitStatus extends UsageLimit { usedSeconds: number; usedUp: boolean; problem: string | null }
-export interface Restriction { name: string; source: string; message: string; assessmentId: string | null }
+export interface Restriction { name: string; source: string; message: string; assessmentId: string | null; browser: string | null }
 export interface Session { id: string; startedAt: number; endsAt: number | null; scheduleId: string | null }
 export interface Schedule { id: string; name: string; days: number[]; startMinute: number; endMinute: number; enabled: boolean }
 export interface Override { id: string; host: string; expiresAt: number; provisional: boolean }
@@ -33,6 +33,10 @@ export interface Settings {
 
 export type AiPhase = "off" | "noModel" | "noRuntime" | "idle" | "loading" | "ready" | "suspended" | "failed";
 
+export interface Browser {
+  id: string; name: string; firefox: boolean; privateName: string; extensionsPage: string;
+  state: "connected" | "silent" | "disconnected" | "unsupported"; privateAccess: boolean | null; setupSeconds: number | null;
+}
 export interface Snapshot {
   version: string; now: number; onboarded: boolean; notice: string | null; tasks: Task[]; session: Session | null;
   gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; restriction: Restriction | null;
@@ -40,7 +44,7 @@ export interface Snapshot {
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
   memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null };
   runtimeMemory: { currentMib: number; peakMib: number } | null;
-  cachedDecisions: number; browserConnections: number; incognitoAccess: boolean | null; extensionId: string; runtimeRelease: string;
+  cachedDecisions: number; browserConnections: number; incognitoAccess: boolean | null; browsers: Browser[]; extensionId: string; runtimeRelease: string;
 }
 
 export interface DisputeResult { outcome: "accepted" | "rejected" | "provisional"; message: string; expiresAt: number | null }
@@ -49,7 +53,7 @@ export const snapshot = () => invoke<Snapshot>("snapshot");
 export const dispatch = (type: string, values: object = {}) => invoke<Snapshot>("dispatch", { action: { type, ...values } });
 export const dispute = (id: string, explanation: string) => invoke<DisputeResult>("dispute", { id, explanation });
 export const chooseFile = (kind: "model" | "runtime") => invoke<boolean>("choose_file", { kind });
-export const openPlace = (place: "modelPage" | "helpPage" | "extensionFolder" | "dataFolder") => invoke<void>("open_place", { place });
+export const openPlace = (place: "modelPage" | "helpPage" | "extensionFolder" | "firefoxFolder" | "dataFolder") => invoke<void>("open_place", { place });
 export const autostart = (enabled?: boolean) => invoke<boolean>("autostart", { enabled: enabled ?? null });
 export const repairConnection = () => invoke<void>("repair_connection");
 export const openSettings = () => invoke<void>("open_settings");

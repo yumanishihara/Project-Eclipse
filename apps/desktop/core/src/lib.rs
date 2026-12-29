@@ -4,6 +4,7 @@
 //! (Tauri) and the Native Messaging Host are thin layers over this crate.
 
 pub mod activity;
+pub mod browsers;
 pub mod cache;
 pub mod engine;
 pub mod framing;

@@ -96,7 +96,7 @@ function overview() {
       h("p", { class: "chip", "data-tone": aiStatus(state).tone }, aiStatus(state).text),
       state.ai.message && hint(state.ai.message),
       h("p", { class: "chip", "data-tone": browserStatus(state).tone }, browserStatus(state).text),
-      state.session && !state.browserConnections && hint("Websites are not covered while Chrome is not connected. This is normal while Chrome is closed."),
+      state.session && !state.browserConnections && hint("Websites are not covered while no browser is connected. This is normal while it is closed."),
       hint(`${state.tasks.filter(({ active, done }) => active && !done).length} active tasks. Add tasks in the main window.`)),
     card("Temporarily allowed",
       state.overrides.length === 0 && hint("Pages and applications appear here when you explained why they are relevant."),
@@ -274,33 +274,55 @@ function ai() {
   ];
 }
 
+function browserState(browser: backend.Browser): [string, string] {
+  const { state: connection, privateAccess, privateName } = browser;
+  if (connection === "unsupported") return ["off", "Not covered: Eclipse has no extension for this browser"];
+  if (connection === "disconnected") return ["off", "Not connected, or closed"];
+  if (connection === "silent") return ["bad", "The extension does not answer"];
+  return privateAccess === false ? ["wait", `Connected, ${privateName} windows not covered`] : ["good", "Connected"];
+}
+
+function browserCard(browser: backend.Browser) {
+  const { id, name, firefox, extensionsPage, privateName, state: connection, privateAccess, setupSeconds } = browser;
+  const [tone, text] = browserState(browser);
+  if (connection === "unsupported") {
+    return card(name, h("p", { class: "chip", "data-tone": tone }, text),
+      hint("Eclipse cannot check, block or count websites there. If you do not want to use it during sessions, add it under Applications to the blocked applications."));
+  }
+  const setUp = (place: "extensionFolder" | "firefoxFolder") => run(async () => { await backend.dispatch("setUpBrowser", { id }); await backend.openPlace(place); }, `${name} stays usable for 5 minutes.`);
+  const steps = firefox
+    ? ["Choose “Set up”. A folder opens.", `Open Firefox and enter ${extensionsPage} in the address bar.`, "Choose “Load Temporary Add-on” and select the file manifest.json in that folder.",
+      "Choose the Eclipse icon and allow it on all websites. For private windows, also allow it under Add-ons, Project Eclipse, “Run in Private Windows”.", "Reload pages that were already open."]
+    : ["Choose “Set up”. A folder opens.", `Open ${name} and enter ${extensionsPage} in the address bar.`, "Turn on Developer mode.", "Choose “Load unpacked” and select that folder.", "Reload pages that were already open."];
+  return card(name, h("p", { class: "chip", "data-tone": tone }, text),
+    connection !== "connected" && h("details", { id: `steps-${id}`, open: setupSeconds !== null }, h("summary", {}, "Set up the extension"),
+      h("ol", {}, ...steps.map((step) => h("li", {}, step))),
+      firefox && hint("Firefox removes a temporary add-on when it is closed. A permanent one has to be signed by Mozilla, which this version is not."),
+      setupSeconds !== null && hint(`${name} is not minimized for ${duration(setupSeconds * 1000)}.`),
+      h("div", { class: "row" }, button(`set-up-${id}`, "Set up", () => setUp(firefox ? "firefoxFolder" : "extensionFolder"), true))),
+    connection === "connected" && (privateAccess === null ? null
+      : privateAccess ? hint(`${privateName} windows are covered like others. Nothing about their pages is saved.`)
+      : h("div", {}, hint(`Nothing is checked, blocked or counted in ${privateName} windows. Only you can allow this:`),
+        h("ol", {}, h("li", {}, `Open ${name} and enter ${firefox ? "about:addons" : extensionsPage} in the address bar.`), h("li", {}, firefox ? "Choose Project Eclipse." : "Choose “Details” for Project Eclipse."),
+          h("li", {}, firefox ? "Allow “Run in Private Windows”." : "Turn on the switch that allows the extension in private windows (“Allow in Incognito”)."), h("li", {}, "Reload pages that were already open.")))));
+}
+
 function browser() {
-  const { tone, text } = browserStatus(state);
   const id = h("input", { id: "extension-id", maxlength: 32, spellcheck: "false", "aria-label": "Extension ID", "data-draft": true }) as HTMLInputElement;
+  const watched = state.desktopSupported && state.settings.applicationMonitoring;
   return [
-    card("Chrome", h("p", { class: "chip", "data-tone": tone }, text),
-      h("ol", {},
-        h("li", {}, "Open Chrome and enter chrome://extensions in the address bar."),
-        h("li", {}, "Turn on Developer mode at the top right."),
-        h("li", {}, "Choose “Load unpacked” and select the extension folder of Eclipse."),
-        h("li", {}, "Reload pages that were already open.")),
-      h("div", { class: "row" }, button("extension-folder", "Open extension folder", () => run(() => backend.openPlace("extensionFolder")), true),
-        button("repair", "Repair connection", () => run(backend.repairConnection, "Chrome will connect within a minute."))),
-      hint(`The extension must have the ID ${state.extensionId}.`)),
-    card("Incognito windows",
-      hint(state.browserConnections === 0 || state.incognitoAccess === null ? "The state is known when Chrome is connected."
-        : state.incognitoAccess ? "Covered. Sessions, blocklist, page checks and daily limits work as in other windows. Nothing about their pages is saved."
-        : "Not covered. Nothing is checked, blocked or counted in Incognito windows. Only you can allow this, in Chrome:"),
-      state.incognitoAccess === false && h("ol", {},
-        h("li", {}, "Open Chrome and enter chrome://extensions in the address bar."),
-        h("li", {}, "Choose “Details” for Project Eclipse."),
-        h("li", {}, "Turn on “Allow in Incognito”."),
-        h("li", {}, "Reload pages that were already open."))),
+    card("Browsers",
+      hint(watched ? "During a session, Eclipse minimizes a browser whose extension is missing for more than 20 seconds. It never closes one. To use a browser anyway, set up its extension or add it to the allowed applications."
+        : "A browser without the extension is not covered. Eclipse can keep it minimized during sessions if you allow it to see the application in use, under Applications."),
+      state.browsers.length === 0 && hint("No browser was found yet."),
+      h("div", { class: "row" }, button("repair", "Repair connections", () => run(backend.repairConnection, "Browsers will connect within a minute."))),
+      hint(`Outside Firefox, the extension must have the ID ${state.extensionId}.`)),
+    ...state.browsers.map(browserCard),
     h("details", { id: "other-ids", class: "card" }, h("summary", {}, "Other extension IDs"),
       hint("Only for development copies with another ID. Every extension you add here can read your policy and ask for page checks."),
       h("form", { class: "row", onsubmit: async (event: Event) => { event.preventDefault(); if (await act("addExtensionId", { id: id.value }, "Added.")) (document.getElementById(id.id) as HTMLInputElement).value = ""; } }, id, h("button", { type: "submit" }, "Add")),
       h("ul", { class: "list" }, ...state.settings.extraExtensionIds.map((entry) => h("li", {}, h("span", {}, entry), button(`remove-id-${entry}`, "Remove", () => act("removeExtensionId", { id: entry })))))),
-    card("About", h("p", {}, `Project Eclipse ${state.version}`), hint("Blocking works in Chrome only, and only while you want it: you can end a session, quit Eclipse or remove the extension at any time."),
+    card("About", h("p", {}, `Project Eclipse ${state.version}`), hint("Blocking works in browsers with the extension, and only while you want it: you can end a session, quit Eclipse or remove the extension at any time."),
       h("div", { class: "row" }, button("help", "Help", () => run(() => backend.openPlace("helpPage"))), button("quit", "Quit Eclipse", backend.quit)))
   ];
 }
@@ -308,7 +330,7 @@ function browser() {
 const sections: [string, string, () => (Node | string)[]][] = [
   ["session", "Focus session", overview], ["schedules", "Schedules", schedules], ["websites", "Websites", websites],
   ["applications", "Applications", applications], ["limits", "Limits", limits],
-  ["ai", "AI", ai], ["privacy", "Privacy", privacy], ["browser", "Browser and help", browser]
+  ["ai", "AI", ai], ["privacy", "Privacy", privacy], ["browser", "Browsers and help", browser]
 ];
 let section = "session";
 

@@ -15,8 +15,8 @@ mod system;
 mod windows_desktop;
 
 pub use system::{
-    bind_child_lifetime, connect, create_private_dir, install_host_manifest, prepare_background_process,
-    process_memory, remove_host_manifest, spawn_detached, ChildGuard, Listener,
+    bind_child_lifetime, connect, create_private_dir, installed_browsers, prepare_background_process, process_memory,
+    register_host, spawn_detached, unregister_host, ChildGuard, Listener,
 };
 
 use crate::inference::resources::{MemorySample, ProcessMemory, ResourceMonitor};
@@ -40,6 +40,26 @@ pub fn data_dir() -> Option<PathBuf> {
         Some(directory) if !directory.is_empty() => Some(PathBuf::from(directory)),
         _ => system::default_data_dir(),
     }
+}
+
+/// The programs that started this one, the nearest first.
+pub fn ancestors() -> Vec<String> {
+    use sysinfo::{get_current_pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+    let mut system = System::new();
+    let mut names = Vec::new();
+    let Ok(mut pid) = get_current_pid() else { return names };
+    for _ in 0..6 {
+        let kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::Always);
+        system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, kind);
+        let Some(process) = system.process(pid) else { break };
+        // The file name is complete; the name of the process may be shortened.
+        let name = process.exe().and_then(Path::file_name).unwrap_or(process.name());
+        names.push(name.to_string_lossy().into_owned());
+        let Some(parent) = process.parent().filter(|parent| *parent != pid) else { break };
+        pid = parent;
+    }
+    names.drain(..names.len().min(1));
+    names
 }
 
 /// The address of the desktop application for one data folder.
@@ -106,6 +126,12 @@ mod tests {
     fn the_memory_of_a_process_is_measured() {
         let memory = process_memory(std::process::id()).expect("supported on every target");
         assert!(memory.current_mib > 0 && memory.peak_mib >= memory.current_mib);
+    }
+
+    #[test]
+    fn the_programs_that_started_this_one_are_known() {
+        let names = ancestors();
+        assert!(!names.is_empty() && names.iter().all(|name| !name.is_empty()), "{names:?}");
     }
 
     #[test]

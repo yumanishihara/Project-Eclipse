@@ -28,6 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::sync::watch;
 
+mod browsers;
 mod desktop;
 mod incognito;
 mod limits;
@@ -57,6 +58,8 @@ pub enum Source {
     Limit,
     /// A scheduled session waits for a task.
     Gate,
+    /// A browser without its extension.
+    Browser,
     Privacy,
     Whitelist,
     Override,
@@ -182,14 +185,12 @@ struct Inner {
     blocked: VecDeque<Blocked>,
     notice: Option<String>,
     retry: u32,
-    connections: usize,
+    browsers: browsers::Browsers,
     /// A session that waits for valid tasks.
     pending: Option<start::Pending>,
     usage: Usage,
     /// For each connected browser.
     reports: HashMap<String, limits::Report>,
-    /// For each connected browser that told it.
-    incognito_access: HashMap<String, bool>,
     /// The Incognito pages in use now, by request context.
     incognito: HashMap<String, incognito::Current>,
     desktop: desktop::DesktopState,
@@ -257,11 +258,10 @@ impl Engine {
             blocked: VecDeque::new(),
             notice: loaded.notice,
             retry: 0,
-            connections: 0,
+            browsers: Default::default(),
             pending: None,
             usage: Usage::open(directory),
             reports: HashMap::new(),
-            incognito_access: HashMap::new(),
             incognito: HashMap::new(),
             desktop: Default::default(),
             restriction: None,
@@ -721,6 +721,9 @@ impl Engine {
             .retain(|granted| granted.expires_at > now && Some(&granted.session_id) == session_id.as_ref());
         inner.cache.flush();
         let limits_changed = inner.track(now_ms(), std::time::Instant::now());
+        if inner.browsers.time_passed(std::time::Instant::now()) {
+            self.changes.send_modify(|count| *count += 1);
+        }
         let after = summary(inner);
         if before != after {
             if before.0.as_ref().map(|session| &session.id) != session_id.as_ref() {
@@ -787,9 +790,9 @@ impl Engine {
             memory: self.manager.memory(),
             runtime_memory: self.manager.runtime_memory(),
             cached_decisions: inner.cache.len(),
-            browser_connections: inner.connections,
-            incognito_access: (!inner.incognito_access.is_empty())
-                .then(|| inner.incognito_access.values().all(|allowed| *allowed)),
+            browser_connections: inner.browsers.count(),
+            incognito_access: inner.browsers.private_access(),
+            browsers: inner.browsers.statuses(std::time::Instant::now()),
             extension_id: crate::registration::EXTENSION_ID,
             runtime_release: crate::inference::llama::PINNED_RELEASE,
         }
@@ -1035,6 +1038,10 @@ impl Engine {
                 inner.state.overrides.retain(|granted| granted.id != id);
                 true
             }
+            UiAction::SetUpBrowser { id } => {
+                self.set_up_browser(inner, &id)?;
+                false
+            }
             UiAction::ClearModel {} => {
                 inner.state.settings.model.model_path = None;
                 false
@@ -1098,17 +1105,6 @@ impl Engine {
 
     pub fn set_notice(&self, notice: String) {
         self.lock().notice = Some(notice);
-        self.changes.send_modify(|count| *count += 1);
-    }
-
-    pub fn connection_changed(&self, prefix: &str, connected: bool) {
-        let mut inner = self.lock();
-        inner.connections = if connected { inner.connections + 1 } else { inner.connections.saturating_sub(1) };
-        if !connected {
-            inner.reports.remove(prefix);
-            inner.incognito_access.remove(prefix);
-            inner.incognito.retain(|context, _| !context.starts_with(prefix));
-        }
         self.changes.send_modify(|count| *count += 1);
     }
 

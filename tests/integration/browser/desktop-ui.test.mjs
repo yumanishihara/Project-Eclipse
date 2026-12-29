@@ -192,7 +192,7 @@ test("settings are saved and wrong numbers are refused", async () => {
 });
 
 test("every section renders", async () => {
-  for (const [name, text] of [["Privacy", "Private websites"], ["Browser and help", "Developer mode"], ["Focus session", "Temporarily allowed"]]) {
+  for (const [name, text] of [["Privacy", "Private websites"], ["Browsers and help", "Repair connections"], ["Focus session", "Temporarily allowed"]]) {
     await settings.getByRole("button", { name, exact: true }).click();
     await settings.getByText(text).first().waitFor();
     await shot(settings, name.toLowerCase().replaceAll(" ", "-"));
@@ -217,7 +217,7 @@ test("an unclear task is explained and can be changed", async () => {
   await main.getByRole("button", { name: "Save task" }).click();
   await started();
   await main.getByText(/min left/).waitFor();
-  await main.getByText("Chrome is not connected, so websites are not covered now.").waitFor();
+  await main.getByText("No browser is connected, so websites are not covered now.").waitFor();
   await main.getByRole("button", { name: "End session" }).click();
   await main.getByText("No session").waitFor();
 });
@@ -250,7 +250,7 @@ test("limits are created, changed and removed, and say when they do not work", a
   await settings.getByLabel("Minutes a day", { exact: true }).fill("20");
   await settings.getByRole("button", { name: "Add limit" }).click();
   await settings.getByText("0 min of 20 min used today").waitFor();
-  await settings.getByText("Not tracked: Chrome is not connected").waitFor();
+  await settings.getByText("Not tracked: no browser is connected").waitFor();
   await settings.getByLabel("Kind").selectOption("application");
   await settings.getByLabel("Website or application").fill("Game.exe");
   await settings.getByRole("button", { name: "Add limit" }).click();
@@ -288,3 +288,33 @@ test("applications need a permission of their own, and a minimized one is explai
 });
 
 test("no errors or policy violations were reported", () => { assert.deepEqual(problems, []); });
+
+test("browsers without the extension are listed with their setup", async () => {
+  await backend.send({ browsers: ["chrome", "firefox", "safari"] });
+  await changed();
+  await settings.locator("#nav-browser").click();
+  await settings.getByRole("heading", { name: "Google Chrome" }).waitFor();
+  await settings.getByText("Not covered: Eclipse has no extension for this browser").waitFor();
+  await settings.locator("#steps-firefox summary").click();
+  await settings.getByText("has to be signed by Mozilla").waitFor();
+  await settings.locator("#set-up-firefox").click();
+  await settings.getByText("Firefox is not minimized for 5 min.").waitFor();
+  assert.ok(calls.includes("open_place"));
+  await shot(settings, "browsers");
+});
+
+test("a minimized browser can be set up from the main window", async () => {
+  await backend.action("updateSettings", { patch: { applicationMonitoring: true } });
+  if (!(await backend.snapshot()).session) {
+    await backend.action("addTask", { title: "Synthetic browser task" });
+    await backend.action("startSession", { minutes: 30 });
+    await started();
+  }
+  // Kept in front longer than the period of grace.
+  await until(async () => { await backend.send({ window: { program: "msedge.exe" } }); return (await backend.snapshot()).restriction?.browser === "edge"; }, "Edge is minimized", 30000);
+  await changed();
+  await main.getByText("Microsoft Edge is not connected to Eclipse").waitFor();
+  await main.locator("#set-up-browser").click();
+  await until(async () => (await backend.snapshot()).restriction === null, "it may be used for the setup");
+  assert.ok(calls.includes("open_settings"));
+});

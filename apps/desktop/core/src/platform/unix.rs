@@ -9,6 +9,7 @@ use std::process::Stdio;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::process::{Child, Command};
 
+use crate::browsers::{Browser, Family, BROWSERS};
 use crate::inference::resources::ProcessMemory;
 
 pub fn default_data_dir() -> Option<PathBuf> {
@@ -156,35 +157,55 @@ pub fn spawn_detached(program: &Path) -> io::Result<()> {
         .map(|_| ())
 }
 
-fn manifest_folders() -> Vec<PathBuf> {
+fn manifest_folders(browser: &Browser) -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
-    let browsers: &[&str] = if cfg!(target_os = "macos") {
-        &["Library/Application Support/Google/Chrome", "Library/Application Support/Chromium"]
+    let (base, folders) = if cfg!(target_os = "macos") {
+        (home.join("Library/Application Support"), browser.mac_folders)
     } else {
-        &[".config/google-chrome", ".config/chromium"]
+        (home, browser.linux_folders)
     };
-    browsers.iter().map(|browser| home.join(browser)).filter(|folder| folder.is_dir()).collect()
+    folders.iter().map(|folder| base.join(folder)).collect()
 }
 
-pub fn install_host_manifest(name: &str, data_dir: &Path, json: &[u8]) -> io::Result<PathBuf> {
-    let file = format!("{name}.json");
-    let own = data_dir.join(&file);
-    crate::store::write_atomic(&own, json)?;
-    for folder in manifest_folders() {
-        let hosts = folder.join("NativeMessagingHosts");
+fn hosts_folder(browser: &Browser, folder: &Path) -> PathBuf {
+    let linux_firefox = browser.family == Family::Firefox && cfg!(target_os = "linux");
+    folder.join(if linux_firefox { "native-messaging-hosts" } else { "NativeMessagingHosts" })
+}
+
+/// Tells one browser about the host. Does nothing for a browser that was never used.
+pub fn register_host(browser: &Browser, name: &str, _: &Path, json: &[u8]) -> io::Result<()> {
+    for folder in manifest_folders(browser).into_iter().filter(|folder| folder.is_dir()) {
+        let hosts = hosts_folder(browser, &folder);
         fs::create_dir_all(&hosts)?;
-        crate::store::write_atomic(&hosts.join(&file), json)?;
-    }
-    Ok(own)
-}
-
-pub fn remove_host_manifest(name: &str, data_dir: &Path) -> io::Result<()> {
-    let file = format!("{name}.json");
-    let _ = fs::remove_file(data_dir.join(&file));
-    for folder in manifest_folders() {
-        let _ = fs::remove_file(folder.join("NativeMessagingHosts").join(&file));
+        crate::store::write_atomic(&hosts.join(format!("{name}.json")), json)?;
     }
     Ok(())
+}
+
+pub fn unregister_host(browser: &Browser, name: &str) -> io::Result<()> {
+    for folder in manifest_folders(browser) {
+        let _ = fs::remove_file(hosts_folder(browser, &folder).join(format!("{name}.json")));
+    }
+    Ok(())
+}
+
+pub fn installed_browsers() -> Vec<&'static str> {
+    let found = |browser: &&Browser| {
+        if cfg!(target_os = "macos") {
+            let home = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
+            let places = [Some(PathBuf::from("/Applications")), home];
+            // The file system of macOS does not distinguish upper and lower case.
+            places
+                .iter()
+                .flatten()
+                .any(|place| browser.programs.iter().any(|program| place.join(format!("{program}.app")).is_dir()))
+        } else {
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            std::env::split_paths(&path)
+                .any(|folder| browser.programs.iter().any(|program| folder.join(program).is_file()))
+        }
+    };
+    BROWSERS.iter().filter(found).map(|browser| browser.id).collect()
 }
 
 /// Dedicated GPU memory is not measured here; only RAM is watched. On Apple computers the

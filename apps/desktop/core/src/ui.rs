@@ -83,6 +83,10 @@ pub enum UiAction {
     RemoveOverride {
         id: String,
     },
+    /// Leaves a browser alone for a while, to install or repair its extension.
+    SetUpBrowser {
+        id: String,
+    },
     ClearModel {},
     ClearRuntime {},
     RetryAi {},
@@ -134,6 +138,34 @@ pub struct Restriction {
     pub message: String,
     /// The blocked entry that can be disputed.
     pub assessment_id: Option<String>,
+    /// The browser that has no connection.
+    pub browser: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserState {
+    Connected,
+    /// Connected, but the extension does not react.
+    Silent,
+    /// Also while the browser is closed.
+    Disconnected,
+    Unsupported,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserStatus {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub firefox: bool,
+    pub private_name: &'static str,
+    pub extensions_page: &'static str,
+    pub state: BrowserState,
+    /// Whether the extension may work in private windows, if known.
+    pub private_access: Option<bool>,
+    /// Left to set the extension up without being minimized.
+    pub setup_seconds: Option<u64>,
 }
 
 /// A blocked page or application. It is kept in memory only.
@@ -178,6 +210,8 @@ pub struct Snapshot {
     pub browser_connections: usize,
     /// Whether every connected browser allows the extension in Incognito windows, if known.
     pub incognito_access: Option<bool>,
+    /// Installed or connected browsers.
+    pub browsers: Vec<BrowserStatus>,
     pub extension_id: &'static str,
     pub runtime_release: &'static str,
 }

@@ -51,9 +51,12 @@
   const pageTitle = () => stableTitle(document.title);
   const inView = () => document.visibilityState === "visible" && !inactive;
 
+  // For browsers that do not identify documents themselves, see browser.js.
+  const name = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
   async function send(message, limit) {
     try {
-      return await Promise.race([chrome.runtime.sendMessage(message), wait(limit).then(() => null)]);
+      return await Promise.race([chrome.runtime.sendMessage({ ...message, document: name }), wait(limit).then(() => null)]);
     } catch {
       return null; // For example after the extension was reloaded.
     }

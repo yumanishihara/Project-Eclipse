@@ -17,7 +17,8 @@ export function aiStatus({ ai, settings, desktopSupported }: Snapshot): Status {
   return { tone, text };
 }
 
-export function browserStatus({ browserConnections, incognitoAccess }: Snapshot): Status {
-  if (browserConnections === 0) return { tone: "bad", text: "Chrome not connected" };
-  return incognitoAccess === false ? { tone: "wait", text: "Chrome connected, Incognito not covered" } : { tone: "good", text: "Chrome connected" };
+export function browserStatus({ browsers, browserConnections, incognitoAccess }: Snapshot): Status {
+  if (browserConnections === 0) return { tone: "bad", text: "No browser connected" };
+  const names = browsers.filter(({ state }) => state === "connected").map(({ name }) => name).join(", ") || "Browser";
+  return incognitoAccess === false ? { tone: "wait", text: `${names} connected, private windows not covered` } : { tone: "good", text: `${names} connected` };
 }

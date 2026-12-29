@@ -36,7 +36,10 @@ fn snapshot(engine: Core) -> Snapshot {
 
 #[tauri::command]
 fn dispatch(app: AppHandle, engine: Core, action: UiAction) -> Result<Snapshot, String> {
-    let ids = matches!(action, UiAction::AddExtensionId { .. } | UiAction::RemoveExtensionId { .. });
+    let ids = matches!(
+        action,
+        UiAction::AddExtensionId { .. } | UiAction::RemoveExtensionId { .. } | UiAction::SetUpBrowser { .. }
+    );
     engine.apply(action)?;
     if ids {
         register_host(&app, &engine)?;
@@ -85,6 +88,7 @@ enum Place {
     ModelPage,
     HelpPage,
     ExtensionFolder,
+    FirefoxFolder,
     DataFolder,
 }
 
@@ -100,7 +104,8 @@ fn open_place(app: AppHandle, engine: Core, place: Place) -> Result<(), String> 
     match place {
         Place::ModelPage => opener.open_url(MODEL_PAGE, None::<&str>).map_err(|error| error.to_string()),
         Place::HelpPage => opener.open_url(HELP_PAGE, None::<&str>).map_err(|error| error.to_string()),
-        Place::ExtensionFolder => folder(extension_dir(&app)),
+        Place::ExtensionFolder => folder(extension_dir(&app, "chrome-extension")),
+        Place::FirefoxFolder => folder(extension_dir(&app, "firefox-extension")),
         Place::DataFolder => folder(engine.data_dir().to_path_buf()),
     }
 }
@@ -133,11 +138,12 @@ fn quit(app: AppHandle) {
     close(app);
 }
 
-fn extension_dir(app: &AppHandle) -> PathBuf {
-    let installed = app.path().resource_dir().unwrap_or_default().join("chrome-extension");
+fn extension_dir(app: &AppHandle, name: &str) -> PathBuf {
+    let installed = app.path().resource_dir().unwrap_or_default().join(name);
     #[cfg(debug_assertions)]
     if !installed.is_dir() {
-        return PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../chrome-extension"));
+        let source = if name == "chrome-extension" { "../../chrome-extension" } else { "../build/firefox-extension" };
+        return std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
     }
     installed
 }
@@ -148,8 +154,7 @@ fn register_host(_: &AppHandle, engine: &Engine) -> Result<(), String> {
         .and_then(|path| Some(path.parent()?.join(registration::host_file_name())))
         .unwrap_or_default();
     registration::register(&host, engine.data_dir(), &engine.extra_extension_ids())
-        .map(|_| ())
-        .map_err(|error| format!("Chrome could not be connected to Eclipse: {error}"))
+        .map_err(|error| format!("The browsers could not be connected to Eclipse: {error}"))
 }
 
 /// Windows exist only while they are open. Closing one ends its web view and frees its
@@ -228,6 +233,21 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Err(message) = register_host(&handle, &engine) {
         engine.set_notice(message);
     }
+
+    // A browser that was installed meanwhile has to learn about Eclipse too.
+    let (watched, app_handle) = (engine.clone(), handle.clone());
+    tauri::async_runtime::spawn(async move {
+        let mut known = Vec::new();
+        loop {
+            let found = tauri::async_runtime::spawn_blocking(platform::installed_browsers).await.unwrap_or_default();
+            if found != known {
+                let _ = register_host(&app_handle, &watched);
+                known = found.clone();
+                watched.set_installed_browsers(found);
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    });
 
     let mut changes = engine.changes();
     let events = handle.clone();

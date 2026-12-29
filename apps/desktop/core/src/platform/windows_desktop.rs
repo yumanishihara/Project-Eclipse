@@ -16,8 +16,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GetForegroundWindow, GetMessageW, GetWindowTextW, GetWindowThreadProcessId, ShowWindowAsync,
-    EVENT_SYSTEM_FOREGROUND, MSG, SW_MINIMIZE, WINEVENT_OUTOFCONTEXT,
+    EnumChildWindows, EnumWindows, GetForegroundWindow, GetMessageW, GetWindow, GetWindowTextW,
+    GetWindowThreadProcessId, IsWindowVisible, ShowWindowAsync, EVENT_SYSTEM_FOREGROUND, GW_OWNER, MSG, SW_MINIMIZE,
+    WINEVENT_OUTOFCONTEXT,
 };
 
 static CHANGED: Notify = Notify::const_new();
@@ -109,14 +110,41 @@ fn hosted_process(frame: HWND) -> Option<u32> {
     search.found
 }
 
-fn program_of(window: HWND) -> Option<String> {
-    let program = program_name(process_of(window))?;
+fn program_of(window: HWND) -> Option<(String, u32)> {
+    let process = process_of(window);
+    let program = program_name(process)?;
     if program.eq_ignore_ascii_case(FRAME_HOST) {
-        if let Some(hosted) = hosted_process(window).and_then(program_name) {
-            return Some(hosted);
+        if let Some(hosted) = hosted_process(window) {
+            if let Some(program) = program_name(hosted) {
+                return Some((program, hosted));
+            }
         }
     }
-    Some(program)
+    Some((program, process))
+}
+
+/// The visible main windows of one process.
+fn windows_of(process: u32) -> Vec<HWND> {
+    struct Search {
+        process: u32,
+        found: Vec<HWND>,
+    }
+    unsafe extern "system" fn visit(window: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: `search` is the reference passed below, which outlives the enumeration.
+        let search = unsafe { &mut *(search.0 as *mut Search) };
+        // SAFETY: only reads the state of a window, which may already be gone.
+        let main = unsafe { IsWindowVisible(window).as_bool() && GetWindow(window, GW_OWNER).is_err() };
+        if main && process_of(window) == search.process {
+            search.found.push(window);
+        }
+        true.into()
+    }
+    let mut search = Search { process, found: Vec::new() };
+    // SAFETY: the callback runs only during this call.
+    unsafe {
+        let _ = EnumWindows(Some(visit), LPARAM(&mut search as *mut Search as isize));
+    }
+    search.found
 }
 
 #[async_trait]
@@ -131,7 +159,8 @@ impl Desktop for WindowsDesktop {
         if window.is_invalid() {
             return None;
         }
-        Some(Foreground { program: program_of(window)?, window: window.0 as isize })
+        let (program, process) = program_of(window)?;
+        Some(Foreground { program, window: window.0 as isize, process })
     }
 
     fn title(&self, window: isize) -> Option<String> {
@@ -146,6 +175,13 @@ impl Desktop for WindowsDesktop {
         // SAFETY: only posts a request to the window and does not wait for it.
         unsafe {
             let _ = ShowWindowAsync(handle(window), SW_MINIMIZE);
+        }
+    }
+
+    fn minimize_all(&self, window: isize) {
+        self.minimize(window);
+        for other in windows_of(process_of(handle(window))) {
+            self.minimize(other.0 as isize);
         }
     }
 }
@@ -196,8 +232,9 @@ mod tests {
         let desktop = WindowsDesktop::new();
         assert_eq!(desktop.title(id).as_deref(), Some("Synthetic window"));
         let own = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
-        assert_eq!(program_of(handle(id)), Some(own));
-        desktop.minimize(id);
+        assert_eq!(program_of(handle(id)), Some((own, std::process::id())));
+        assert!(windows_of(std::process::id()).contains(&handle(id)));
+        desktop.minimize_all(id);
         let limit = Instant::now() + Duration::from_secs(5);
         while !unsafe { IsIconic(handle(id)) }.as_bool() {
             assert!(Instant::now() < limit, "the window was not minimized");

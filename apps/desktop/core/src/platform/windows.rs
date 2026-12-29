@@ -31,9 +31,10 @@ use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use winreg::enums::HKEY_CURRENT_USER;
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use winreg::RegKey;
 
+use crate::browsers::{Browser, BROWSERS};
 use crate::inference::resources::{same_gpu, ProcessMemory};
 
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
@@ -198,23 +199,55 @@ pub fn spawn_detached(program: &Path) -> io::Result<()> {
     spawn(CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(CREATE_NEW_PROCESS_GROUP))
 }
 
-fn registry_path(name: &str) -> String {
-    format!(r"Software\Google\Chrome\NativeMessagingHosts\{name}")
+fn registry_paths(browser: &Browser, name: &str) -> Vec<String> {
+    browser.registry.iter().map(|key| format!(r"Software\{key}\NativeMessagingHosts\{name}")).collect()
 }
 
-pub fn install_host_manifest(name: &str, data_dir: &Path, json: &[u8]) -> io::Result<PathBuf> {
-    let file = data_dir.join(format!("{name}.json"));
-    crate::store::write_atomic(&file, json)?;
-    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(registry_path(name))?;
-    key.set_value("", &file.as_os_str())?;
-    Ok(file)
+/// Tells one browser about the host. `file` is the manifest in the data folder.
+pub fn register_host(browser: &Browser, name: &str, file: &Path, _: &[u8]) -> io::Result<()> {
+    for path in registry_paths(browser, name) {
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(path)?;
+        key.set_value("", &file.as_os_str())?;
+    }
+    Ok(())
 }
 
-pub fn remove_host_manifest(name: &str, data_dir: &Path) -> io::Result<()> {
-    let _ = std::fs::remove_file(data_dir.join(format!("{name}.json")));
-    match RegKey::predef(HKEY_CURRENT_USER).delete_subkey(registry_path(name)) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+pub fn unregister_host(browser: &Browser, name: &str) -> io::Result<()> {
+    for path in registry_paths(browser, name) {
+        match RegKey::predef(HKEY_CURRENT_USER).delete_subkey(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The programs that registered themselves as browsers in Windows.
+pub fn installed_browsers() -> Vec<&'static str> {
+    let mut found = Vec::new();
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        let Ok(clients) = RegKey::predef(root).open_subkey(r"Software\Clients\StartMenuInternet") else { continue };
+        for client in clients.enum_keys().flatten() {
+            let command = clients.open_subkey(format!(r"{client}\shell\open\command"));
+            let Ok(command) = command.and_then(|key| key.get_value::<String, _>("")) else { continue };
+            let program = program_in(&command);
+            if Path::new(program).is_file() {
+                found.extend(crate::browsers::by_program(program));
+            }
+        }
+    }
+    BROWSERS
+        .iter()
+        .filter(|browser| found.iter().any(|other| other.id == browser.id))
+        .map(|browser| browser.id)
+        .collect()
+}
+
+/// The program at the beginning of a command line.
+fn program_in(command: &str) -> &str {
+    match command.trim().strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or_default(),
+        None => command.trim(),
     }
 }
 

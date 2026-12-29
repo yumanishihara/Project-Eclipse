@@ -159,12 +159,6 @@ impl Engine {
         Ok(DisputeResult { outcome, message: message.into(), expires_at: None, revision })
     }
 
-    /// Only for the status in the window of Eclipse. The browser itself enforces the permission.
-    pub fn set_incognito_access(&self, prefix: &str, allowed: bool) {
-        self.lock().incognito_access.insert(prefix.into(), allowed);
-        self.changes.send_modify(|count| *count += 1);
-    }
-
     /// For tests: how many Incognito pages have any state.
     #[cfg(any(test, feature = "mock-provider"))]
     pub fn incognito_pages(&self) -> usize {

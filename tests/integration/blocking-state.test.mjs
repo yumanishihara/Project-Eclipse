@@ -269,6 +269,7 @@ test("worker registers synchronous listeners, dispatches async once, and ignores
   for (const name of ["onInstalled", "onStartup", "onMessage"]) {
     chrome.runtime[name] = { addListener(callback) { listeners[name] = callback; } };
   }
+  t.mock.method(globalThis, "setInterval", () => 0);
   await import("../../apps/chrome-extension/background.js?blocking-state-events");
   assert.deepEqual(Object.keys(listeners), ["onInstalled", "onStartup", "onMessage"]);
   assert.equal(Object.keys(navigationListeners).length, 3);

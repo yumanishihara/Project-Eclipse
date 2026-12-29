@@ -15,6 +15,8 @@ pub struct Foreground {
     /// The file name of the program.
     pub program: String,
     pub window: isize,
+    /// The number of its process.
+    pub process: u32,
 }
 
 /// Access to the foreground window. Nothing else is observed: no other windows, no input,
@@ -29,6 +31,10 @@ pub trait Desktop: Send + Sync {
     fn title(&self, window: isize) -> Option<String>;
     /// Minimizes the window. Must not close it, wait for it or change anything else.
     fn minimize(&self, window: isize);
+    /// The same for all windows of its process. Nothing is learned about the others.
+    fn minimize_all(&self, window: isize) {
+        self.minimize(window);
+    }
 }
 
 pub const MAX_APP_CHARS: usize = 100;
@@ -143,22 +149,6 @@ const PRIVATE: &[&str] = &[
     "passwords",
 ];
 
-/// The extension evaluates pages; the application around them is not evaluated a second time.
-const BROWSERS: &[&str] = &[
-    "chrome",
-    "google chrome",
-    "chromium",
-    "msedge",
-    "firefox",
-    "brave",
-    "opera",
-    "opera_gx",
-    "vivaldi",
-    "arc",
-    "safari",
-    "iexplore",
-];
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppKind {
     Essential,
@@ -173,7 +163,8 @@ pub fn app_kind(app: &str) -> AppKind {
         AppKind::Essential
     } else if listed(PRIVATE) {
         AppKind::Private
-    } else if listed(BROWSERS) {
+    } else if crate::browsers::by_program(app).is_some() {
+        // The extension evaluates pages; the application around them is not evaluated again.
         AppKind::Browser
     } else {
         AppKind::Ordinary
@@ -258,6 +249,7 @@ pub struct MockDesktop {
     pub current: std::sync::Mutex<Option<(String, Option<String>)>>,
     pub titles_read: std::sync::Mutex<Vec<String>>,
     pub minimized: std::sync::Mutex<Vec<String>>,
+    pub process: std::sync::atomic::AtomicU32,
 }
 
 #[cfg(any(test, feature = "mock-provider"))]
@@ -277,7 +269,11 @@ impl Desktop for MockDesktop {
         std::future::pending().await
     }
     fn foreground(&self) -> Option<Foreground> {
-        self.current.lock().unwrap().as_ref().map(|(program, _)| Foreground { program: program.clone(), window: 1 })
+        self.current.lock().unwrap().as_ref().map(|(program, _)| Foreground {
+            program: program.clone(),
+            window: 1,
+            process: self.process.load(std::sync::atomic::Ordering::Relaxed),
+        })
     }
     fn title(&self, _: isize) -> Option<String> {
         let current = self.current.lock().unwrap().clone()?;

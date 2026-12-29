@@ -59,7 +59,7 @@ async fn start() -> Desktop {
 }
 
 async fn connect(desktop: &Desktop) -> Box<dyn Stream> {
-    ipc::connect(desktop.directory.path(), &origin(EXTENSION_ID)).await.unwrap()
+    ipc::connect(desktop.directory.path(), &origin(EXTENSION_ID), None).await.unwrap()
 }
 
 async fn read(stream: &mut Box<dyn Stream>) -> Value {
@@ -165,10 +165,10 @@ async fn invalid_messages_do_not_end_the_connection() {
 async fn unknown_extensions_and_wrong_keys_are_refused() {
     let desktop = start().await;
     let directory = desktop.directory.path();
-    assert!(ipc::connect(directory, &origin(&"b".repeat(32))).await.is_err());
-    assert!(ipc::connect(directory, "https://example.org/").await.is_err());
+    assert!(ipc::connect(directory, &origin(&"b".repeat(32)), None).await.is_err());
+    assert!(ipc::connect(directory, "https://example.org/", None).await.is_err());
     std::fs::write(directory.join("ipc.key"), "0".repeat(64)).unwrap();
-    assert!(ipc::connect(directory, &origin(EXTENSION_ID)).await.is_err());
+    assert!(ipc::connect(directory, &origin(EXTENSION_ID), None).await.is_err());
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(desktop.engine.snapshot().browser_connections, 0);
 }

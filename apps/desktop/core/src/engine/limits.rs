@@ -37,8 +37,8 @@ impl Inner {
     fn limit_problem(&self, limit: &UsageLimit, now: Instant) -> Option<&'static str> {
         match limit.kind {
             _ if !limit.enabled => None,
-            LimitKind::Website if self.connections == 0 => {
-                Some("Not tracked: Chrome is not connected, or it is closed.")
+            LimitKind::Website if self.browsers.count() == 0 => {
+                Some("Not tracked: no browser is connected, or it is closed.")
             }
             LimitKind::Website if !self.reports.values().any(|report| report.is_current(now)) => {
                 Some("Not tracked: the extension does not report activity. Check that it is up to date.")

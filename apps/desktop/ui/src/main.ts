@@ -153,9 +153,10 @@ function renderStream() {
     h("article", { class: "bubble" }, h("p", {}, greeting)),
     ...state.tasks.map(taskBubble),
     finished > 0 && h("button", { type: "button", class: "link", id: "remove-finished", onclick: () => act("removeFinishedTasks") }, "Delete finished tasks"),
-    state.session && !state.browserConnections && h("article", { class: "bubble notice" }, h("p", {}, "Chrome is not connected, so websites are not covered now. This is normal while Chrome is closed.")),
+    state.session && !state.browserConnections && h("article", { class: "bubble notice" }, h("p", {}, "No browser is connected, so websites are not covered now. This is normal while it is closed.")),
     ...[...state.blocked].sort((a, b) => a.blockedAt - b.blockedAt).flatMap(blockedBubble),
     state.restriction && h("article", { class: "bubble notice" }, h("p", {}, state.restriction.message),
+      state.restriction.browser && h("button", { type: "button", class: "link", id: "set-up-browser", onclick: () => run(async () => { await backend.dispatch("setUpBrowser", { id: state.restriction!.browser }); await backend.openSettings(); }) }, "Set up"),
       h("button", { type: "button", class: "link", id: "dismiss-restriction", onclick: () => act("dismissRestriction") }, "Dismiss")));
   if (bottom) stream.scrollTop = stream.scrollHeight;
 }
@@ -200,7 +201,7 @@ function renderOnboarding() {
       h("li", {}, "Everything stays on this computer. Nothing is sent to the internet."),
       h("li", {}, "Page text is not saved, and nothing is read outside sessions."),
       h("li", {}, "Login pages, and known banking, health and mail sites are not read."),
-      h("li", {}, "Incognito windows follow the same rules once you allow Eclipse there in Chrome. Nothing about their pages is saved.")),
+      h("li", {}, "Incognito windows follow the same rules once you allow Eclipse there in your browser. Nothing about their pages is saved.")),
     h("p", {}, "You can change this at any time. Without it, only your blocklist works."),
     h("div", { class: "row" },
       h("button", { type: "button", class: "primary", onclick: () => finish(true) }, "Allow page checks"),

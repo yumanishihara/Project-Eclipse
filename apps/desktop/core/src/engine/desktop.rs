@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::activity::{app_kind, display_name, normalize_app, stable_title, AppKind, Cooldown, Desktop, Foreground};
+use crate::browsers;
 use crate::inference::Subject;
 use crate::ui::Restriction;
 use crate::util::sha256_hex;
@@ -44,6 +45,8 @@ struct InUse {
 #[derive(Default)]
 pub struct Look {
     pub minimize: bool,
+    /// All windows of the program, not only this one.
+    all: bool,
     question: Option<Box<Question>>,
 }
 
@@ -104,7 +107,7 @@ impl Inner {
     }
 
     /// The order is the same as for websites.
-    fn app_rule(&self, app: &str, context: &Context) -> AppRule {
+    fn app_rule(&self, app: &str, context: &Context, now: Instant) -> AppRule {
         let settings = &self.state.settings;
         let name = display_name(app);
         let listed = |list: &[String]| list.iter().any(|entry| entry == app);
@@ -118,8 +121,21 @@ impl Inner {
         if listed(&self.used_up(LimitKind::Application)) {
             return AppRule::Block(Source::Limit, format!("Your time for {name} is used up for today."));
         }
-        if !self.focused() || matches!(kind, AppKind::Private | AppKind::Browser) || listed(&settings.allowed_apps) {
+        if !self.focused() || kind == AppKind::Private || listed(&settings.allowed_apps) {
             return AppRule::Allow;
+        }
+        if kind == AppKind::Browser {
+            return match self.browsers.lacks_extension(app, now) {
+                Some(browser) => AppRule::Block(
+                    Source::Browser,
+                    format!(
+                        "{0} is not connected to Eclipse, so websites in it cannot be covered during a session. \
+                         Set up the extension of {0}, use another browser, or end the session.",
+                        browser.name
+                    ),
+                ),
+                None => AppRule::Allow,
+            };
         }
         if self.gate_covers() {
             return AppRule::Block(
@@ -134,7 +150,7 @@ impl Inner {
     }
 
     pub(super) fn app_is_ruled_out(&self, app: &str, context: &Context) -> bool {
-        matches!(self.app_rule(app, context), AppRule::Block(..))
+        matches!(self.app_rule(app, context, Instant::now()), AppRule::Block(..))
     }
 }
 
@@ -167,9 +183,9 @@ impl Engine {
             }
             return Look::default();
         }
-        let Some((window, app)) = desktop
+        let Some((window, process, app)) = desktop
             .foreground()
-            .and_then(|Foreground { program, window }| Some((window, normalize_app(&program).ok()?)))
+            .and_then(|Foreground { program, window, process }| Some((window, process, normalize_app(&program).ok()?)))
         else {
             // The time until now still belongs to the application used before.
             self.track_now(&mut inner, now);
@@ -189,7 +205,10 @@ impl Engine {
             inner.desktop.current = Some(InUse { app: app.clone(), title: title.clone(), since: now, seen: now });
         }
         let context = context(&inner);
-        let look = match inner.app_rule(&app, &context) {
+        if inner.focused() {
+            inner.browsers.observe(&app, process, now);
+        }
+        let look = match inner.app_rule(&app, &context, now) {
             AppRule::Allow => return Look::default(),
             AppRule::Block(source, message) => self.restrict(&mut inner, &app, source, message, None, now),
             AppRule::Assess => {
@@ -200,8 +219,10 @@ impl Engine {
                 self.judge(&mut inner, &app, title, context, now)
             }
         };
-        if look.minimize {
-            desktop.minimize(window);
+        match (look.minimize, look.all) {
+            (true, true) => desktop.minimize_all(window),
+            (true, false) => desktop.minimize(window),
+            _ => {}
         }
         look
     }
@@ -260,7 +281,7 @@ impl Engine {
         inner.desktop.asking = Some(key.clone());
         let timeout = Duration::from_secs(inner.state.settings.assessment_timeout_seconds.into());
         let question = Question { page, input, key, context, revision: inner.revision, timeout };
-        Look { minimize: false, question: Some(Box::new(question)) }
+        Look { question: Some(Box::new(question)), ..Default::default() }
     }
 
     /// The answer is used by the next look, if the window is still the same.
@@ -306,7 +327,10 @@ impl Engine {
         now: Instant,
     ) -> Look {
         let Some(reaction) = inner.desktop.cooldown.act(app, now) else { return Look::default() };
-        let restriction = Restriction { name: display_name(app), source, message, assessment_id };
+        let browser = (source == Source::Browser).then(|| browsers::by_program(app)).flatten();
+        let name = browser.map_or_else(|| display_name(app), |browser| browser.name.into());
+        let browser = browser.map(|browser| browser.id);
+        let restriction = Restriction { name, source, message, assessment_id, browser };
         if reaction.notify || inner.restriction.as_ref() != Some(&restriction) {
             inner.restriction = Some(restriction);
             self.changes.send_modify(|count| *count += 1);
@@ -314,6 +338,6 @@ impl Engine {
         if reaction.notify {
             self.attention.send_modify(|count| *count += 1);
         }
-        Look { minimize: true, question: None }
+        Look { minimize: true, all: browser.is_some(), question: None }
     }
 }

@@ -13,13 +13,16 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
+export const root = fileURLToPath(new URL("../../../", import.meta.url));
 const desktop = join(root, "apps/desktop");
 const extension = join(root, "apps/chrome-extension");
 const suffix = process.platform === "win32" ? ".exe" : "";
 
 export const realModel = process.env.ECLIPSE_LLAMA_SERVER && process.env.ECLIPSE_MODEL;
 export const EXTENSION_ID = readFileSync(join(desktop, "core/src/registration.rs"), "utf8").match(/EXTENSION_ID: &str = "([a-p]{32})"/)[1];
+
+// Another browser of the Chromium family instead of the one of Playwright, such as Microsoft Edge.
+const executable = process.env.ECLIPSE_CHROMIUM;
 
 // Playwright is not a dependency of this repository.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -43,7 +46,7 @@ const spa = page("good start", `<div id="player">Player</div><p id="text">The fi
   for (const type of ["keydown", "input", "beforeinput", "paste"]) addEventListener(type, (event) => keys.push(event.type), true);
 </script>`);
 
-async function startSite() {
+export async function startSite() {
   const requests = [];
   const server = createServer((request, response) => {
     const url = new URL(request.url, `http://${request.headers.host}`);
@@ -100,7 +103,7 @@ export async function startBackend(dataDir) {
 
 // A screen without a monitor. Only there does the focus move between windows; a headless Chromium
 // reports every window as focused.
-async function virtualScreen() {
+export async function virtualScreen() {
   if (process.platform !== "linux" || process.env.DISPLAY) return null;
   const server = spawn("Xvfb", ["-displayfd", "3", "-screen", "0", "1280x1000x24", "-nolisten", "tcp"], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
   const [number] = await Promise.race([once(server.stdio[3], "data"), once(server, "error").then(([error]) => { throw error; })]);
@@ -128,7 +131,7 @@ export async function start({ incognito = false, screen = false } = {}) {
   const site = await startSite();
   const display = screen ? await virtualScreen() : null;
   const context = await chromium.launchPersistentContext(profile, {
-    channel: "chromium", headless: !screen, viewport: { width: 1100, height: 800 },
+    ...(executable ? { executablePath: executable } : { channel: "chromium" }), headless: !screen, viewport: { width: 1100, height: 800 },
     env: { ...process.env, ...(display && { DISPLAY: display.name }), ECLIPSE_DATA_DIR: dataDir },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`,
       // No test may reach a real server. Private windows try HTTPS first unless told otherwise.

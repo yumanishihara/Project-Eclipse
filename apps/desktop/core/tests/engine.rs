@@ -820,7 +820,7 @@ async fn the_decision_about_an_incognito_page_ends_with_its_situation() {
             "session" => fixture.act(UiAction::StopSession {}),
             "consent" => fixture.settings(json!({ "pageReadingConsent": false })),
             "rules" => fixture.settings(json!({ "blockNeutral": true })),
-            "browser" => fixture.engine.connection_changed("1:", false),
+            "browser" => fixture.engine.browser_disconnected("1:"),
             _ => fixture.engine.tick_at(now_ms() + 61 * 60_000),
         }
         assert_eq!(fixture.engine.incognito_pages(), 0, "{end}");
@@ -847,7 +847,7 @@ async fn a_late_answer_about_an_incognito_page_changes_nothing() {
             match end {
                 "left" => fixture.engine.cancel("1:tab"),
                 "session" => fixture.act(UiAction::StopSession {}),
-                "browser" => fixture.engine.connection_changed("1:", false),
+                "browser" => fixture.engine.browser_disconnected("1:"),
                 _ => {
                     fixture.incognito("1:tab", "https://example.org/next", "good").await;
                 }
@@ -1240,11 +1240,11 @@ async fn limits_count_only_what_a_browser_reports_now() {
     fixture.act(limit(LimitKind::Website, "example.org", 30));
     let id = engine.snapshot().limits[0].limit.id.clone();
     let problem = || engine.snapshot().limits[0].problem;
-    assert!(problem().unwrap().contains("Chrome is not connected"));
-    engine.connection_changed("1:", true);
+    assert!(problem().unwrap().contains("no browser is connected"));
+    engine.browser_connected("1:", None);
     assert!(problem().unwrap().contains("does not report"));
     // Two browsers report the same website. The time counts once.
-    engine.connection_changed("2:", true);
+    engine.browser_connected("2:", None);
     for _ in 0..12 {
         engine.report_activity("1:", vec![id.clone(), "unknown".into()]);
         engine.report_activity("2:", vec![id.clone()]);
@@ -1258,8 +1258,8 @@ async fn limits_count_only_what_a_browser_reports_now() {
     assert_eq!(engine.snapshot().limits[0].used_seconds, 1, "another page is in use");
     // The browser disappears without a word.
     engine.report_activity("1:", vec![id]);
-    engine.connection_changed("1:", false);
-    engine.connection_changed("2:", false);
+    engine.browser_disconnected("1:");
+    engine.browser_disconnected("2:");
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     engine.tick_at(now_ms());
     assert_eq!(engine.snapshot().limits[0].used_seconds, 1);
@@ -1583,4 +1583,105 @@ async fn limits_and_starts_that_cannot_be_saved_are_refused() {
     engine.apply(UiAction::RemoveLimit { id: id.clone() }).unwrap();
     let file = std::fs::read_to_string(fixture.directory.path().join("usage.json")).unwrap_or_default();
     assert!(!file.contains(&id));
+}
+
+#[tokio::test]
+async fn a_browser_without_its_extension_waits_during_a_session() {
+    let apps = Apps::ready(false).await;
+    let engine = &apps.fixture.engine;
+    let restricted = || engine.snapshot().restriction.map(|last| (last.source, last.browser, last.assessment_id));
+    // The start of a browser and a short interruption are normal.
+    assert_eq!(apps.use_app("msedge.exe", "", 20).await, 0);
+    assert!(apps.use_app("msedge.exe", "", 2).await >= 1);
+    assert_eq!(restricted(), Some((Source::Browser, Some("edge"), None)));
+    // Other programs and connected browsers are not affected.
+    engine.browser_connected("1:", Some("chrome"));
+    assert_eq!(apps.use_app("chrome.exe", "", 30).await, 0);
+    assert_eq!(apps.use_app("editor.exe", "", 5).await, 0);
+    // A new start of the browser gets its own time.
+    apps.desktop.process.store(7, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(apps.use_app("msedge.exe", "", 15).await, 0);
+    assert!(apps.use_app("msedge.exe", "", 10).await >= 1);
+
+    // Everything is normal again as soon as the extension answers.
+    engine.browser_connected("2:", Some("edge"));
+    assert_eq!(restricted(), None);
+    assert_eq!(apps.use_app("msedge.exe", "", 10).await, 0);
+    engine.browser_disconnected("2:");
+    assert_eq!(apps.use_app("msedge.exe", "", 15).await, 0, "an interruption gets time as well");
+    engine.browser_connected("3:", Some("edge"));
+    assert_eq!(apps.use_app("msedge.exe", "", 2).await, 0);
+    engine.browser_disconnected("3:");
+    assert!(apps.use_app("msedge.exe", "", 25).await >= 1);
+
+    // Outside sessions nothing is restricted.
+    apps.fixture.act(UiAction::StopSession {});
+    assert_eq!(restricted(), None);
+    assert_eq!(apps.use_app("msedge.exe", "", 60).await, 0);
+}
+
+#[tokio::test]
+async fn a_restricted_browser_can_always_be_set_up_or_allowed() {
+    let apps = Apps::ready(false).await;
+    let engine = &apps.fixture.engine;
+    assert!(apps.use_app("firefox.exe", "", 25).await >= 1);
+    apps.fixture.act(UiAction::SetUpBrowser { id: "firefox".into() });
+    assert!(engine.snapshot().restriction.is_none());
+    engine.set_installed_browsers(vec!["firefox"]);
+    let status = &engine.snapshot().browsers[0];
+    assert!(status.id == "firefox" && status.firefox && status.setup_seconds.unwrap() > 200);
+    assert_eq!(apps.use_app("firefox.exe", "", 200).await, 0, "time to install the extension");
+    assert_eq!(apps.use_app("msedge.exe", "", 20).await, 0);
+    assert!(apps.use_app("msedge.exe", "", 5).await >= 1, "only for the one that was chosen");
+    assert!(apps.use_app("firefox.exe", "", 200).await >= 1, "the time is limited");
+    apps.fixture.act(UiAction::AddSite { list: SiteList::AllowedApps, pattern: "firefox".into() });
+    assert_eq!(apps.use_app("firefox.exe", "", 40).await, 0, "the user decides");
+    for id in ["safari", "notepad", ""] {
+        assert!(engine.apply(UiAction::SetUpBrowser { id: id.into() }).is_err());
+    }
+}
+
+#[tokio::test]
+async fn eclipse_does_not_guess_about_browsers() {
+    let apps = Apps::ready(false).await;
+    let engine = &apps.fixture.engine;
+    // No extension exists for this one, so there is nothing the user could repair.
+    assert_eq!(apps.use_app("safari", "", 60).await, 0);
+    // This connection may belong to any browser.
+    engine.browser_connected("1:", None);
+    assert_eq!(apps.use_app("vivaldi.exe", "", 60).await, 0);
+    engine.browser_disconnected("1:");
+    // Without the permission Eclipse does not know what is in front.
+    apps.fixture.settings(json!({ "applicationMonitoring": false }));
+    assert_eq!(apps.use_app("vivaldi.exe", "", 60).await, 0);
+}
+
+#[tokio::test]
+async fn an_extension_that_stops_answering_counts_as_missing() {
+    let apps = Apps::ready(false).await;
+    let engine = &apps.fixture.engine;
+    engine.browser_connected("1:", Some("brave"));
+    assert_eq!(apps.use_app("brave.exe", "", 45).await, 0);
+    assert!(apps.use_app("brave.exe", "", 30).await >= 1);
+    assert!(engine.snapshot().restriction.is_some());
+    engine.browser_disconnected("1:");
+    engine.browser_connected("2:", Some("brave"));
+    assert!(engine.snapshot().restriction.is_none());
+}
+
+#[tokio::test]
+async fn private_windows_are_reported_for_each_browser() {
+    let fixture = Fixture::empty();
+    let engine = &fixture.engine;
+    engine.browser_connected("1:", Some("chrome"));
+    engine.browser_connected("2:", Some("edge"));
+    engine.set_incognito_access("1:", true);
+    assert_eq!(engine.snapshot().incognito_access, Some(true));
+    engine.set_incognito_access("2:", false);
+    let snapshot = engine.snapshot();
+    let access: Vec<_> = snapshot.browsers.iter().map(|browser| (browser.id, browser.private_access)).collect();
+    assert_eq!(access, [("chrome", Some(true)), ("edge", Some(false))]);
+    assert_eq!(snapshot.incognito_access, Some(false));
+    engine.browser_disconnected("2:");
+    assert_eq!(engine.snapshot().incognito_access, Some(true));
 }

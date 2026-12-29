@@ -21,6 +21,8 @@ const enforcement = createEnforcement({
 });
 const assessment = createAssessmentController({ connection, enforcement });
 const activity = createActivity({ connection, enforcement });
+// Shows Eclipse that this extension still works. The open connection keeps the worker alive.
+setInterval(() => { if (connection.status() === "connected") void assessment.reportAccess(); }, 15000);
 
 function initialize(freshInstall = false) {
   blocking.initialize(freshInstall).then((result) => {

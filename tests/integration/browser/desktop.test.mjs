@@ -37,7 +37,10 @@ test("the extension connects when the desktop application starts", async () => {
   backend = await startBackend(browser.dataDir);
   await synced((value) => value.sessionActive === false, "first policy");
   assert.equal((await rules()).length, 0);
-  assert.equal((await backend.snapshot()).browserConnections, 1);
+  const { browserConnections, browsers } = await backend.snapshot();
+  assert.equal(browserConnections, 1);
+  // The host recognizes the browser that started it.
+  assert.deepEqual(browsers.map(({ id, state }) => [id, state]), [[process.env.ECLIPSE_CHROMIUM?.includes("msedge") ? "edge" : "chrome", "connected"]]);
 });
 
 test("starting a session assesses the page that is already open", async () => {
