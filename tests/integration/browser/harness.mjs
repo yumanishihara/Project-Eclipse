@@ -120,7 +120,9 @@ export async function start({ incognito = false } = {}) {
     channel: "chromium", headless: true, viewport: { width: 1100, height: 800 },
     env: { ...process.env, ECLIPSE_DATA_DIR: dataDir },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`,
-      `--host-resolver-rules=MAP *:80 127.0.0.1:${site.port}`, "--no-proxy-server", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable"]
+      // No test may reach a real server. Private windows try HTTPS first unless told otherwise.
+      `--host-resolver-rules=MAP *:80 127.0.0.1:${site.port},MAP * ~NOTFOUND,EXCLUDE localhost`, "--no-proxy-server",
+      "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeIncognito,HttpsFirstModeIncognitoNewSettings"]
   });
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
   return {

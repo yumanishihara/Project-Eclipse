@@ -86,6 +86,9 @@ const ESSENTIAL: &[&str] = &[
     "taskmgr",
     "mmc",
     "msiexec",
+    "uninstall",
+    "un_a", // The copy that an uninstaller starts.
+    "au_",
     "werfault",
     "securityhealthhost",
     "sechealthui",
@@ -101,7 +104,7 @@ const ESSENTIAL: &[&str] = &[
     "livecaptions",
     "nvda",
     "nvda_uiaccess",
-    "nvda_noUIAccess",
+    "nvda_nouiaccess",
     "jfw",
     "fusion",
     "zoomtext",

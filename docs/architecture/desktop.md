@@ -105,7 +105,7 @@ Windows reports a change of the foreground window as an event (`SetWinEventHook`
 
 The only action is to minimize the window. Eclipse never closes a program, so no unsaved work is lost. If a window returns, Eclipse waits 3 seconds, and 30 seconds after three times within two minutes. It explains itself at most once a minute. Programs with administrator rights are not affected, because Windows does not allow it.
 
-`activity.rs` lists the protected programs: the Windows shell, sign-in and security dialogs, Task Manager, settings, terminals and installers, accessibility tools, and Eclipse itself. They can neither be blocked nor limited. Password managers and similar programs are private. Browsers are left to the extension.
+`activity.rs` lists the protected programs: the Windows shell, sign-in and security dialogs, Task Manager, settings, uninstallers, accessibility tools, and Eclipse itself. They can neither be blocked nor limited. Password managers and similar programs are private. Browsers are left to the extension.
 
 A dispute sends the explanation with the same page to the model. An accepted one allows that page for a limited time. If AI is unavailable, the page is allowed for 10 minutes and marked as not checked.
 
