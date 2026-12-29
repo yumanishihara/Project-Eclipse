@@ -119,11 +119,18 @@ export async function start({ incognito = false, screen = false } = {}) {
   mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
   mkdirSync(dataDir, { mode: 0o700 });
   // Chromium on Linux also looks for host manifests in the profile folder.
-  writeFileSync(join(profile, "NativeMessagingHosts/com.project_eclipse.host.json"), JSON.stringify({
+  const manifest = join(profile, "NativeMessagingHosts/com.project_eclipse.host.json");
+  writeFileSync(manifest, JSON.stringify({
     name: "com.project_eclipse.host", description: "test", type: "stdio",
     path: join(desktop, "build/debug", `eclipse-native-host${suffix}`),
     allowed_origins: [`chrome-extension://${EXTENSION_ID}/`]
   }));
+  // On Windows the registry says where it is.
+  if (process.platform === "win32") {
+    for (const vendor of ["Chromium", "Google\\Chrome"]) {
+      execFileSync("reg", ["add", `HKCU\\Software\\${vendor}\\NativeMessagingHosts\\com.project_eclipse.host`, "/ve", "/t", "REG_SZ", "/d", manifest, "/f"], { stdio: "ignore" });
+    }
+  }
   if (incognito) {
     mkdirSync(join(profile, "Default"));
     writeFileSync(join(profile, "Default/Preferences"), JSON.stringify({ extensions: { settings: { [EXTENSION_ID]: { incognito: true } } } }));

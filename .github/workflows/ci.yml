@@ -169,6 +169,30 @@ jobs:
           $env:ECLIPSE_TEST_MODEL = (Resolve-Path build/test-model.gguf).Path
           cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
 
+  # The complete chain on the main target: Chromium, the extension, the messaging host with its
+  # named pipe, and the core of the application.
+  windows-browser:
+    name: Windows browser tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - run: npm ci && npm run ui:build
+        working-directory: apps/desktop
+        shell: bash
+      - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install chromium
+        shell: bash
+      - run: npm run test:browser
+        shell: bash
+
   installer:
     name: Windows installer
     needs: [cuda, windows]
