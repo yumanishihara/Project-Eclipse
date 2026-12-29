@@ -156,7 +156,11 @@ export async function start({ incognito = false, screen = false } = {}) {
 // controlled through the DevTools protocol. The result works with overlay(), blocked() and open().
 async function attach({ webSocketDebuggerUrl }) {
   const socket = new WebSocket(webSocketDebuggerUrl);
-  await once(socket, "open");
+  const closed = () => new Error("The target is closed.");
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    for (const type of ["error", "close"]) socket.addEventListener(type, () => reject(closed()), { once: true });
+  });
   const waiting = new Map();
   let next = 1;
   socket.addEventListener("message", ({ data }) => {
@@ -165,10 +169,15 @@ async function attach({ webSocketDebuggerUrl }) {
     else waiting.get(id)?.resolve(result);
     waiting.delete(id);
   });
-  socket.addEventListener("close", () => { for (const { reject } of waiting.values()) reject(new Error("The target is closed.")); });
+  socket.addEventListener("close", () => { for (const { reject } of waiting.values()) reject(closed()); });
+  // A target that is closed or stopped never answers. Without a limit, the test would wait forever.
   const send = (method, params = {}) => new Promise((resolve, reject) => {
-    waiting.set(next, { resolve, reject });
-    socket.send(JSON.stringify({ id: next++, method, params }));
+    if (socket.readyState !== WebSocket.OPEN) return reject(closed());
+    const id = next++;
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error(`No answer to ${method}.`)); }, 15000);
+    const done = (settle) => (value) => { clearTimeout(timer); settle(value); };
+    waiting.set(id, { resolve: done(resolve), reject: done(reject) });
+    socket.send(JSON.stringify({ id, method, params }));
   });
   const session = { send, async detach() {} };
   return {
