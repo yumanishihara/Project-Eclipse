@@ -51,6 +51,11 @@ pub fn same_gpu(system_name: &str, runtime_name: &str) -> bool {
 /// the context. Measured with a model that has the layers and sizes of Qwen3.5-4B Q4_K_M:
 /// 281 MiB on the CPU (tests/manual/phase-ii-validation.md).
 const WORK_MIB: u64 = 384;
+/// RAM for a second prompt besides its context: the state of the model and two copies of it, each
+/// 50 MiB. Measured with Qwen3.5-4B Q4_K_M: 183 MiB including the context.
+const SEPARATE_MIB: u64 = 160;
+/// The context for questions about applications and tasks, which are short.
+pub const SEPARATE_TOKENS: u32 = 1024;
 /// Context memory for each token if the file does not tell: more than Qwen3.5-4B needs (32 KiB).
 const DEFAULT_KV_BYTES: u64 = 128 * 1024;
 /// GPU memory besides the weights: driver, context and working buffers. Ollama took 741 MiB
@@ -94,17 +99,22 @@ pub struct Request<'a> {
 /// RAM of the whole model on the CPU, including the context. By default llama.cpp arranges
 /// the weights for faster calculation, and a model without an own output layer then has its
 /// token embeddings twice.
-fn cpu_ram(request: &Request, compact: bool) -> u64 {
+fn cpu_ram(request: &Request, compact: bool, separate: bool) -> u64 {
     let copy = if request.layout.tied && !compact { request.layout.embedding_mib } else { 0 };
-    request.model_mib + copy + WORK_MIB + context_mib(request)
+    let second = if separate { SEPARATE_MIB + tokens_mib(request, SEPARATE_TOKENS) } else { 0 };
+    request.model_mib + copy + WORK_MIB + context_mib(request) + second
 }
 
 fn context_mib(request: &Request) -> u64 {
+    tokens_mib(request, request.context_tokens)
+}
+
+fn tokens_mib(request: &Request, tokens: u32) -> u64 {
     let bytes = match request.layout.kv_bytes_per_token {
         0 => DEFAULT_KV_BYTES,
         bytes => bytes,
     };
-    (bytes * u64::from(request.context_tokens)).div_ceil(1024 * 1024)
+    (bytes * u64::from(tokens)).div_ceil(1024 * 1024)
 }
 
 /// Compares every way to run the model with the memory it uses: RAM for the part on the
@@ -112,10 +122,20 @@ fn context_mib(request: &Request) -> u64 {
 pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> Result<Plan, Refusal> {
     let floor = request.resources.ram_floor_mib;
     let fits_in_ram = |attempt: &Attempt| memory.ram_available_mib >= attempt.ram_mib + floor;
-    let cpu =
-        |compact| Attempt { device: None, whole: false, compact, ram_mib: cpu_ram(request, compact), vram_mib: 0 };
-    // Other versions of llama.cpp may not know the option for the smaller one.
-    let cpus: Vec<Attempt> = if request.pinned_runtime { vec![cpu(false), cpu(true)] } else { vec![cpu(false)] };
+    let cpu = |compact, separate| Attempt {
+        device: None,
+        whole: false,
+        compact,
+        separate,
+        ram_mib: cpu_ram(request, compact, separate),
+        vram_mib: 0,
+    };
+    // Other versions of llama.cpp may not know the options for the others.
+    let cpus: Vec<Attempt> = if request.pinned_runtime {
+        vec![cpu(false, true), cpu(true, true), cpu(true, false)]
+    } else {
+        vec![cpu(false, false)]
+    };
     let least_cpu = cpus.last().expect("not empty").ram_mib;
     let mut attempts = Vec::new();
     let mut note = None;
@@ -219,6 +239,7 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
             device: Some(device.clone()),
             whole: true,
             compact: false,
+            separate: false,
             ram_mib: ram(resources.gpu_host_ram_mib + layout.ram_only_mib),
             vram_mib: whole_vram,
         });
@@ -238,6 +259,7 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
             device: Some(device.clone()),
             whole: false,
             compact: false,
+            separate: false,
             ram_mib: ram(resources.gpu_host_ram_mib + layout.embedding_mib + layout.ram_only_mib + shareable - on_gpu),
             vram_mib: on_gpu + work,
         });
@@ -451,21 +473,28 @@ mod tests {
             pinned_runtime,
         };
         for (compact, measured) in [(false, 3068), (true, 2731)] {
-            let estimate = cpu_ram(&request(2048, true), compact);
+            let estimate = cpu_ram(&request(2048, true), compact, false);
             assert!(estimate >= measured && estimate < measured + 200, "{estimate} {measured}");
         }
-        assert_eq!(cpu_ram(&request(4096, true), true) - cpu_ram(&request(2048, true), true), 64);
+        assert_eq!(cpu_ram(&request(4096, true), true, false) - cpu_ram(&request(2048, true), true, false), 64);
+        let second = cpu_ram(&request(2048, true), true, true) - cpu_ram(&request(2048, true), true, false);
+        assert!((183..220).contains(&second), "{second}");
         // The larger arrangement is used only if there is room for it.
         let floor = resources.ram_floor_mib;
         let choice =
             |ram, pinned| plan(&request(2048, pinned), &memory(ram), &found(&[])).map(|plan| plan.attempts[0].compact);
-        let (fast, compact) =
-            (cpu_ram(&request(2048, true), false) + floor, cpu_ram(&request(2048, true), true) + floor);
+        let need = |compact, separate| cpu_ram(&request(2048, true), compact, separate) + floor;
+        let (fast, compact) = (need(false, true), need(true, false));
         assert_eq!(choice(fast, true), Ok(false));
         assert_eq!(choice(fast - 1, true), Ok(true));
         assert_eq!(choice(compact, true), Ok(true));
+        let separate = |ram| plan(&request(2048, true), &memory(ram), &found(&[])).unwrap().attempts[0].separate;
+        assert!(separate(fast) && separate(need(true, true)));
+        assert!(!separate(need(true, true) - 1), "little RAM needs no more than before");
         assert!(choice(compact - 1, true).is_err());
-        assert!(choice(fast - 1, false).is_err(), "other releases may not know the option");
+        let other = need(false, false);
+        assert_eq!(choice(other, false), Ok(false));
+        assert!(choice(other - 1, false).is_err(), "other releases may not know the option");
     }
 
     #[test]

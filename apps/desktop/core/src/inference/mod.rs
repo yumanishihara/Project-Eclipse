@@ -166,6 +166,8 @@ pub struct Attempt {
     pub whole: bool,
     /// On the CPU: without a faster but larger arrangement of the weights.
     pub compact: bool,
+    /// On the CPU: keeps the instructions for pages while the model answers other questions.
+    pub separate: bool,
     pub ram_mib: u64,
     pub vram_mib: u64,
 }

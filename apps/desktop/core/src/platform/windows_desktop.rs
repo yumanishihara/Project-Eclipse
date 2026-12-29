@@ -201,6 +201,7 @@ mod tests {
     /// computer, so that part is a manual test.
     #[test]
     fn a_window_is_named_read_and_minimized_but_not_closed() {
+        let _screen = crate::platform::SCREEN.lock().unwrap_or_else(|error| error.into_inner());
         let (sender, receiver) = mpsc::channel();
         let (stop, stopped) = mpsc::channel::<()>();
         let window = std::thread::spawn(move || unsafe {

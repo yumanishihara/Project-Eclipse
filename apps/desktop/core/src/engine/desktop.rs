@@ -232,9 +232,7 @@ impl Engine {
         let display = inner.state.settings.assessing_display;
         let shown = state.current.as_ref().filter(|_| inner.looks()).and_then(|current| {
             let (text, checking) = match (&state.asking, &state.note) {
-                (Some(asking), _) if display != AssessingDisplay::None => {
-                    (format!("Checking {}…", asking.name), true)
-                }
+                (Some(asking), _) if display != AssessingDisplay::None => (format!("Checking {}…", asking.name), true),
                 (None, Some((text, until))) if now < *until => (text.clone(), false),
                 _ => return None,
             };

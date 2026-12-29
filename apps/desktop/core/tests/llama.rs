@@ -137,7 +137,7 @@ async fn damaged_models_are_reported() {
     let factory = LlamaFactory::new(Some(runtime));
     let config = ModelConfig { model_path: Some(cut.to_string_lossy().into_owned()), ..Default::default() };
     assert!(factory.check(&config).is_ok(), "the header itself is intact");
-    let cpu = Attempt { device: None, whole: false, compact: false, ram_mib: 0, vram_mib: 0 };
+    let cpu = Attempt { device: None, whole: false, compact: false, separate: false, ram_mib: 0, vram_mib: 0 };
     let error = factory.start(&config, &ResourceConfig::default(), &cpu).await.err();
     println!("error: {error:?}");
     assert!(error.is_some());
@@ -229,4 +229,30 @@ async fn an_incognito_page_shares_no_prompt_state() {
         let after = reused().unwrap();
         assert!(after <= 1, "{after} after {microseconds} microseconds");
     }
+}
+
+/// On the CPU, a question about an application leaves the instructions for pages in place, and
+/// the slot for pages is the one that is cleared after an Incognito page.
+#[tokio::test(flavor = "multi_thread")]
+async fn other_questions_do_not_replace_the_instructions_for_pages() {
+    let Some((runtime, model)) = environment() else { return };
+    let manager = ready(runtime, model, BackendMode::Cpu, true).await;
+    let limit = Duration::from_secs(60);
+    let ask = async |input: &ClassificationInput| {
+        manager.classify("t", input, limit).await.unwrap();
+        manager.reused_tokens().expect("the server reports it")
+    };
+    let page = |title| input("Study biology", title);
+    let app = |title| ClassificationInput { subject: Subject::Application, ..input("Study biology", title) };
+    ask(&page("Cell membranes")).await;
+    ask(&app("Editor")).await;
+    for title in ["Cell walls", "Cell nucleus"] {
+        let (after_app, after_page) = (ask(&page(title)).await, ask(&app(title)).await);
+        assert!(after_app > 50 && after_page > 50, "{title}: {after_app} {after_page}");
+    }
+    let incognito = ClassificationInput { incognito: true, ..page("Cell walls") };
+    assert_eq!(ask(&incognito).await, 0);
+    assert!(ask(&app("Editor")).await > 50);
+    let after = ask(&page("Cell walls")).await;
+    assert!(after <= 1, "{after}");
 }

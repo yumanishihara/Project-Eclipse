@@ -32,6 +32,8 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] A site on the blocklist is redirected during a session, and opens again after the session when the address is entered again.
 - [ ] A page that does not fit is covered, one that fits is not. Switch tabs during a check: only the page in use is checked, and it is checked again on return.
 - [ ] Switch to another program during a check and back.
+- [ ] Open a search result that marks text on the page (its address contains `#:~:text=`). It is checked like any other.
+- [ ] End `llama-server.exe` during a session: every page opened then says that it is not checked, the button of the extension shows "!", and the main window says why. Soon afterwards the open page is checked without a reload.
 - [ ] On an invented page that changes its address, title or text without loading, the new content is checked.
 - [ ] Private sites and a page with a password field are not read. The popup says why.
 - [ ] Without **Allow in Incognito**, Eclipse and the popup say that Incognito windows are not covered.
@@ -60,6 +62,10 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 ### 5. Applications
 
 - [ ] Both permissions are off at first. Nothing is minimized without them.
+- [ ] With both permissions, open a new program during a session and stay in it. After about two seconds "Checking …" appears at the bottom right and ends with the decision. Type and click meanwhile, also where the label is: the program reacts as usual and keeps the focus.
+- [ ] Switch between checked programs: no label. Switch away during a check: the label ends at once, and nothing is minimized.
+- [ ] End `llama-server.exe` during a check: the label says that the program was not checked.
+- [ ] The label at 200% scaling, on a second screen, and over a program in full screen. Games in exclusive full screen may hide it.
 - [ ] With the first permission, a program on the blocked list is minimized during a session. It is not closed, and unsaved text is still there.
 - [ ] Restore the program ten times: there is no flicker, and the window of Eclipse explains it at most once a minute.
 - [ ] With titles, a program is judged by its title. Without them, the title appears nowhere.
@@ -96,7 +102,7 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] Keep your usual programs open, with Chrome and ten tabs. The model loads or Eclipse says how much memory is missing. Nothing has to be closed.
 - [ ] Time the first check after the start of the model and nine more, on the CPU and on the GPU. `ai.log` has the loading time and the time of the first answer inside llama.cpp. Set **Reuse decisions within a session for hours** to 0 so that every visit is checked.
 - [ ] Check a long page, also with **Text sample in characters** at 4000. After **Longest check in seconds** (20) the page stays open and a note says that it was not checked.
-- [ ] Set the longest check to 3 seconds with **CPU only**: checks that take longer leave the page open. After several in a row Eclipse reports an AI error and starts the model again by itself. Set it back to 20.
+- [ ] Set the longest check to 3 seconds with **CPU only**: checks that take longer leave the page open. Each page says so. After several in a row the main window says that the model is too slow, and the model stays loaded. Set it back to 20.
 - [ ] **Download a model**: note which models Eclipse says fit, and compare with the computer. Download Qwen3.5-4B, stop, quit Eclipse, start it and continue. The model is used afterwards, also without the internet.
 - [ ] Turn off the network during a download: Eclipse waits, tries again and says so. **Delete** frees the space.
 

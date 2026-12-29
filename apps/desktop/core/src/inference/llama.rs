@@ -7,7 +7,7 @@
 //! environment, not the command line.
 
 use super::prompt;
-use super::resources::ProcessMemory;
+use super::resources::{ProcessMemory, SEPARATE_TOKENS};
 use super::{
     gguf, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
     RuntimeFactory, Subject,
@@ -257,6 +257,7 @@ impl RuntimeFactory for LlamaFactory {
             details: String::new(),
             context_tokens: config.context_tokens,
             output_tokens: config.max_output_tokens,
+            separate: attempt.separate,
             reused: AtomicU64::new(u64::MAX),
             starting: Default::default(),
         };
@@ -288,13 +289,15 @@ fn arguments(
     port: u16,
 ) -> Vec<String> {
     let mut arguments: Vec<String> =
-        ["--host", "127.0.0.1", "--parallel", "1", "--no-ui", "--no-slots", "--offline", "--jinja"]
-            .map(String::from)
-            .to_vec();
+        ["--host", "127.0.0.1", "--no-ui", "--no-slots", "--offline", "--jinja"].map(String::from).to_vec();
     let mut option = |name: &str, value: String| arguments.extend([name.to_string(), value]);
     option("--model", model.to_string());
     option("--port", port.to_string());
-    option("--ctx-size", config.context_tokens.to_string());
+    // Otherwise each question about an application or a task replaces the instructions for pages,
+    // and on a slow processor the next page alone would take longer than its time limit.
+    let (slots, more) = if attempt.separate { (2, SEPARATE_TOKENS) } else { (1, 0) };
+    option("--parallel", slots.to_string());
+    option("--ctx-size", (config.context_tokens + more).to_string());
     option("--threads", threads(config).to_string());
     option("--reasoning", "off".into());
     option("--cache-ram", "0".into());
@@ -331,6 +334,9 @@ fn arguments(
         // Copies of the model state in RAM, 50 MiB each with Qwen3.5-4B. Two are enough to reuse
         // the instructions, which are the same for every page.
         option("--ctx-checkpoints", "2".into());
+        if attempt.separate {
+            arguments.push("--kv-unified".into());
+        }
         if attempt.compact {
             arguments.push("--no-repack".into());
         }
@@ -502,6 +508,8 @@ struct LlamaServer {
     details: String,
     context_tokens: u32,
     output_tokens: u32,
+    /// Pages use the first of two slots, and all other questions use the second one.
+    separate: bool,
     reused: AtomicU64,
     /// Held while the server has not reported the start of a request about an Incognito page.
     starting: Arc<tokio::sync::Mutex<()>>,
@@ -541,7 +549,7 @@ impl Classifier for LlamaServer {
         let mut input = input.clone();
         loop {
             let prompt = prompt::build(&input, self.context_tokens, self.output_tokens);
-            let body = json!({
+            let mut body = json!({
                 "messages": [
                     { "role": "system", "content": prompt.system },
                     { "role": "user", "content": prompt.user },
@@ -554,6 +562,9 @@ impl Classifier for LlamaServer {
                 "grammar": GRAMMAR,
                 "chat_template_kwargs": { "enable_thinking": false },
             });
+            if self.separate {
+                body["id_slot"] = json!(if input.subject == Subject::Page { 0 } else { 1 });
+            }
             // Dropping this future closes the connection, which cancels the generation.
             let lost = |_| InferenceError::Runtime("The connection to llama.cpp was lost.".into());
             let request = self.client.post(format!("{}/v1/chat/completions", self.base)).bearer_auth(&self.key);
@@ -601,7 +612,7 @@ impl Classifier for LlamaServer {
         self.classify(&page).await.map(|_| ())
     }
 
-    /// The server has one slot with the state of the last prompt. A new prompt without reuse
+    /// The slot for pages holds the state of the last one. A new prompt without reuse
     /// replaces the state and its checkpoints. The server has no other cache (`--cache-ram 0`),
     /// and it cannot save slots to a file without an option that Eclipse does not set.
     ///
@@ -609,7 +620,10 @@ impl Classifier for LlamaServer {
     /// first, otherwise it would come after the clearing. See [`LlamaServer::begin`].
     async fn clear(&self) {
         let _started = self.starting.clone().lock_owned().await;
-        let body = json!({ "prompt": "-", "n_predict": 1, "temperature": 0, "cache_prompt": false });
+        let mut body = json!({ "prompt": "-", "n_predict": 1, "temperature": 0, "cache_prompt": false });
+        if self.separate {
+            body["id_slot"] = json!(0);
+        }
         let _ = self.client.post(format!("{}/completion", self.base)).bearer_auth(&self.key).json(&body).send().await;
     }
 
@@ -716,7 +730,8 @@ mod tests {
         let resources = ResourceConfig::default();
         let device = parse_devices("  CUDA0: NVIDIA GeForce RTX 5050 (8151 MiB, 7000 MiB free)").remove(0);
         let line = |config: &ModelConfig, device: Option<&Device>, whole| {
-            let attempt = Attempt { device: device.cloned(), whole, compact: false, ram_mib: 0, vram_mib: 0 };
+            let attempt =
+                Attempt { device: device.cloned(), whole, compact: false, separate: false, ram_mib: 0, vram_mib: 0 };
             arguments(config, &resources, &attempt, "m.gguf", 1234).join(" ")
         };
         let gpu = line(&config, Some(&device), false);
@@ -732,6 +747,10 @@ mod tests {
         let other = ModelConfig { runtime_path: Some("other".into()), ..config.clone() };
         let other = line(&other, None, false);
         assert!(!other.contains("--load-mode") && !other.contains("--ctx-checkpoints"));
+        assert!(cpu.contains("--parallel 1 --ctx-size 2048") && !cpu.contains("--kv-unified"));
+        let two = Attempt { device: None, whole: false, compact: true, separate: true, ram_mib: 0, vram_mib: 0 };
+        let two = arguments(&config, &resources, &two, "m.gguf", 1234).join(" ");
+        assert!(two.contains("--parallel 2 --ctx-size 3072") && two.contains("--kv-unified --no-repack"));
         let fixed = ModelConfig { gpu_layers: Some(12), ..config };
         assert!(line(&fixed, Some(&device), false).contains("--gpu-layers 12"));
     }

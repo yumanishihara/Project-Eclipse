@@ -37,7 +37,6 @@ struct Shared {
     /// What a real runtime would still hold: the title of the last page.
     held: Mutex<Option<String>>,
     held_before: Mutex<Option<String>>,
-    warms: AtomicUsize,
     /// The runtime runs, but does not answer any more.
     stuck: AtomicBool,
 }
@@ -129,10 +128,6 @@ impl MockFactory {
     }
     pub fn set_task_delay(&self, delay: Duration) {
         *self.shared.task_delay.lock().unwrap() = delay;
-    }
-    /// How often the instructions for pages were read again.
-    pub fn warms(&self) -> usize {
-        self.shared.warms.load(Ordering::SeqCst)
     }
     pub fn set_stuck(&self, stuck: bool) {
         self.shared.stuck.store(stuck, Ordering::SeqCst);
@@ -269,7 +264,6 @@ impl Classifier for MockClassifier {
     }
 
     async fn warm(&self) -> Result<(), InferenceError> {
-        self.shared.warms.fetch_add(1, Ordering::SeqCst);
         if self.shared.stuck.load(Ordering::SeqCst) {
             std::future::pending::<()>().await;
         }

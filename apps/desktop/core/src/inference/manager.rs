@@ -10,7 +10,7 @@ use super::resources::{
 };
 use super::{
     parse_output, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError,
-    ModelInfo, RuntimeFactory, Subject,
+    ModelInfo, RuntimeFactory,
 };
 use crate::model::{BackendMode, Label, ModelConfig, ResourceConfig};
 use serde::Serialize;
@@ -22,9 +22,7 @@ use tokio::sync::{watch, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-/// For what the runtime does between two requests, see [`InferenceManager::run`].
 const CLEAR_TIMEOUT: Duration = Duration::from_secs(20);
-const WARM_TIMEOUT: Duration = Duration::from_secs(30);
 /// Requests that may wait for the model, besides the running one.
 const MAX_WAITING: usize = 8;
 /// Failed requests in a row after which the runtime is restarted. After as many that took too
@@ -92,8 +90,6 @@ pub struct Demand {
     pub enabled: bool,
     /// A session needs AI now.
     pub wanted: bool,
-    /// Pages will be checked, not only applications.
-    pub pages: bool,
     pub model: ModelConfig,
     pub resources: ResourceConfig,
     /// Increased by "Try again" to discard earlier failures.
@@ -146,7 +142,6 @@ impl InferenceManager {
         let demand = Demand {
             enabled: false,
             wanted: false,
-            pages: false,
             model: ModelConfig::default(),
             resources: ResourceConfig::default(),
             retry: 0,
@@ -288,22 +283,16 @@ impl InferenceManager {
         let permit = self.slot.clone().acquire_owned().await.map_err(|_| InferenceError::Unavailable)?;
         let runtime = self.runtime.lock().unwrap().clone().ok_or(InferenceError::Unavailable)?;
         // After an Incognito page, however its request ends, the next request has to wait until
-        // the runtime holds nothing of it. After a question about a task or an application, the
-        // runtime has to read the long instructions for pages again. It does so at once, because
-        // on a processor the next page would otherwise take about twice as long.
-        let warm = input.subject != Subject::Page && self.demand.borrow().pages;
+        // the runtime holds nothing of it.
         let mut permit = Some(permit);
-        let _after = Defer(|| {
-            let Some(permit) = permit.take().filter(|_| input.incognito || warm) else { return };
-            let (runtime, incognito) = (runtime.clone(), input.incognito);
-            tokio::spawn(async move {
-                if incognito {
+        let _clear = Defer(|| {
+            if let (true, Some(permit)) = (input.incognito, permit.take()) {
+                let runtime = runtime.clone();
+                tokio::spawn(async move {
                     let _ = tokio::time::timeout(CLEAR_TIMEOUT, runtime.clear()).await;
-                } else {
-                    let _ = tokio::time::timeout(WARM_TIMEOUT, runtime.warm()).await;
-                }
-                drop(permit);
-            });
+                    drop(permit);
+                });
+            }
         });
         started.store(true, Ordering::Relaxed);
         parse_output(&runtime.classify(input).await?)
@@ -1400,21 +1389,5 @@ mod tests {
             manager.step().await;
             assert_eq!(manager.status().phase, AiPhase::Ready);
         }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_instructions_for_pages_are_read_again_after_other_questions() {
-        let (factory, _, manager) = ready().await;
-        let mut app = input("bad");
-        app.subject = Subject::Application;
-        assert!(manager.classify("desktop", &app, LIMIT).await.is_ok());
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        assert_eq!(factory.warms(), 0, "nobody checks pages");
-        manager.set_demand(|demand| demand.pages = true);
-        assert!(manager.classify("desktop", &app, LIMIT).await.is_ok());
-        assert!(manager.classify("t", &input("good"), LIMIT).await.is_ok());
-        assert_eq!(factory.warms(), 1, "before the page, and only once");
-        assert!(manager.classify("t", &input("good"), LIMIT).await.is_ok());
-        assert_eq!(factory.warms(), 1);
     }
 }

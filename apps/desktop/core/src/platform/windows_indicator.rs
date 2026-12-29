@@ -220,6 +220,7 @@ mod tests {
     /// With the real window. How it looks over other programs is a manual test.
     #[test]
     fn the_label_appears_and_ends_without_taking_the_focus_or_clicks() {
+        let _screen = crate::platform::SCREEN.lock().unwrap_or_else(|error| error.into_inner());
         show_indicator(None);
         assert!(WINDOW.get().is_none(), "nothing is created without a check");
         let before = unsafe { GetForegroundWindow() };
@@ -233,10 +234,15 @@ mod tests {
             let length = unsafe { GetWindowTextW(window, &mut buffer) };
             String::from_utf16_lossy(&buffer[..length as usize])
         };
-        wait("it appears", || visible() && title() == text);
-        let mut place = RECT::default();
-        unsafe { GetWindowRect(window, &mut place) }.unwrap();
-        assert!(place.right - place.left > 100 && place.bottom - place.top > 20, "{place:?}");
+        let place = || {
+            let mut place = RECT::default();
+            unsafe { GetWindowRect(window, &mut place) }.unwrap();
+            place
+        };
+        let height = || place().bottom - place().top;
+        wait("it appears", || visible() && title() == text && height() > 20);
+        let (place, first) = (place(), height());
+        assert!(place.right - place.left > 100, "{place:?}");
 
         let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
         let needed = WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
@@ -247,10 +253,7 @@ mod tests {
         // A longer reason makes it larger, and nothing changes the foreground window.
         let reason = "Steam was not checked. AI is not available because of an error. Open Eclipse to try again.";
         show_indicator(Some(&label(reason)));
-        wait("it changes", || title() == reason);
-        let mut larger = RECT::default();
-        unsafe { GetWindowRect(window, &mut larger) }.unwrap();
-        assert!(larger.bottom - larger.top > place.bottom - place.top);
+        wait("it changes", || title() == reason && height() > first);
         assert_eq!(unsafe { GetForegroundWindow() }, before);
         let color = unsafe {
             let context = GetDC(Some(window));

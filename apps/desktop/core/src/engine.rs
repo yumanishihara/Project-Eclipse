@@ -375,7 +375,6 @@ impl Engine {
             let judges = settings.page_reading_consent || (settings.application_monitoring && inner.desktop.supported);
             demand.wanted = inner.task_to_check().is_some()
                 || (state.session.is_some() && judges && !state.valid_tasks().is_empty());
-            demand.pages = settings.page_reading_consent;
             demand.model = settings.model.clone();
             demand.resources = settings.resources.clone();
             demand.retry = inner.retry;

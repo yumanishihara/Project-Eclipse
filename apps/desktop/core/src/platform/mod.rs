@@ -20,6 +20,10 @@ mod windows_indicator;
 #[cfg(windows)]
 pub use windows_indicator::show_indicator;
 
+/// Tests with real windows run one after the other, because there is only one foreground.
+#[cfg(all(test, windows))]
+static SCREEN: Mutex<()> = Mutex::new(());
+
 pub use system::{
     bind_child_lifetime, connect, create_private_dir, installed_browsers, prepare_background_process, process_memory,
     register_host, spawn_detached, unregister_host, ChildGuard, Listener,

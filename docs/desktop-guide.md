@@ -17,6 +17,8 @@ For Windows 11 x64, and as an early version for macOS on Apple Silicon. Browsers
 
 **macOS**: there is no download. [Build the application](#build-it-yourself), move it to **Applications** before the first start, and allow it under **System Settings → Privacy & Security**, because it is not signed by Apple. You can drag the extension folder from the Finder window to the page of the browser.
 
+**Update**: run the new installer over the old version; tasks, settings and models stay. Then choose the reload arrow of Project Eclipse on the extension page of the browser and reload open pages.
+
 If you already loaded the extension from a repository folder, remove that copy first. Its settings start again.
 
 ## Choose a Model
@@ -38,7 +40,7 @@ Memory and performance depend on model, quantization, runtime/backend, context a
 
 **Schedules** start sessions at fixed times. If no task is declared then, Eclipse opens its window and asks for one, and ordinary websites and applications wait. **Skip this session** is always possible. Turn on **Start Eclipse when you sign in** for schedules.
 
-**Applications**: under **Settings → Applications** you can allow Eclipse to see which program is in front, and separately to read window titles. During sessions, Eclipse then minimizes programs that do not fit. It never closes them. On macOS, titles also need the Accessibility permission of the system; without it, Eclipse hides the whole application.
+**Applications**: under **Settings → Applications** you can allow Eclipse to see which program is in front, and separately to read window titles. During sessions, Eclipse then minimizes programs that do not fit. It never closes them. A small label such as "Checking Steam…" shows when an application is checked. Known applications show none. Many programs can only be judged with their window title. On macOS, titles also need the Accessibility permission of the system; without it, Eclipse hides the whole application.
 
 **Browsers without the extension**: with the permission for applications, Eclipse minimizes such a browser during a session after 20 seconds. Choose **Set up** to use it for 5 minutes and add the extension, or add the browser to **Allowed applications**.
 
@@ -113,6 +115,7 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 | AI error | Read the message under **Settings → AI** and choose **Try again**. Update the GPU driver, or choose **CPU only**. |
 | AI runs on the CPU although there is a GPU, or **GPU only** shows an error | The reason is shown under **Settings → AI**, with details in `ai.log` (**Settings → Privacy → Open data folder**). Update the GPU driver, close programs that use much GPU memory, then choose **Try again**. "No GPU support" means that a CPU-only `llama-server` is in use: install Eclipse again, or choose **Use the included version** under **Advanced**. |
 | AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, choose a smaller model or lower the limits under **Advanced**. |
+| Websites stay open during a session | Look at the button of the extension: "!" means that Eclipse cannot check pages now, "…" that the model is loading. The page, the popup and the main window of Eclipse say why. |
 | Page checks take too long | Use the GPU, a smaller model, or a longer limit. |
 | A page is not checked | A check needs a session, a clear task and the permission to read pages. Private sites, the whitelist and pages with a password field are skipped. Reload pages that were open before the extension was installed. The popup shows the reason. |
 | A website stays blocked without a session | Check the older blocking switch in the extension popup if it is shown, and **Also block outside sessions** and **Limits** in Eclipse. |
