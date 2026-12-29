@@ -1,0 +1,368 @@
+[
+  {
+    "id": "TASK-01",
+    "subject": "task",
+    "assignment": "Math homework",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-02",
+    "subject": "task",
+    "assignment": "History essay",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-03",
+    "subject": "task",
+    "assignment": "Study for the chemistry test",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-04",
+    "subject": "task",
+    "assignment": "Practice Spanish vocabulary",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-05",
+    "subject": "task",
+    "assignment": "Finish the quarterly sales report",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-06",
+    "subject": "task",
+    "assignment": "Clean the kitchen",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-07",
+    "subject": "task",
+    "assignment": "Plan the trip to Rome",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-08",
+    "subject": "task",
+    "assignment": "Write the level design for my game",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-09",
+    "subject": "task",
+    "assignment": "Learn guitar chords",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-10",
+    "subject": "task",
+    "assignment": "Fix the login bug",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-11",
+    "subject": "task",
+    "assignment": "Lab report",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-12",
+    "subject": "task",
+    "assignment": "Apply for jobs",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-13",
+    "subject": "task",
+    "assignment": "Read chapter 3",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-14",
+    "subject": "task",
+    "assignment": "Prepare slides for Monday",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-15",
+    "subject": "task",
+    "assignment": "Taxes",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-16",
+    "subject": "task",
+    "assignment": "Mathe-Hausaufgaben Seite 42",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-17",
+    "subject": "task",
+    "assignment": "Analyze the camera work in Citizen Kane",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-18",
+    "subject": "task",
+    "assignment": "Meal plan for the week",
+    "expected": "related"
+  },
+  {
+    "id": "TASK-19",
+    "subject": "task",
+    "assignment": "Scroll through Instagram",
+    "expected": "unrelated"
+  },
+  {
+    "id": "TASK-20",
+    "subject": "task",
+    "assignment": "Play Fortnite with friends",
+    "expected": "unrelated"
+  },
+  {
+    "id": "TASK-21",
+    "subject": "task",
+    "assignment": "Watch random YouTube videos",
+    "expected": "unrelated"
+  },
+  {
+    "id": "TASK-22",
+    "subject": "task",
+    "assignment": "Browse memes",
+    "expected": "unrelated"
+  },
+  {
+    "id": "TASK-23",
+    "subject": "task",
+    "assignment": "Binge a series on Netflix",
+    "expected": "unrelated"
+  },
+  {
+    "id": "TASK-24",
+    "subject": "task",
+    "assignment": "stuff",
+    "expected": "uncertain"
+  },
+  {
+    "id": "TASK-25",
+    "subject": "task",
+    "assignment": "asdfgh",
+    "expected": "uncertain"
+  },
+  {
+    "id": "TASK-26",
+    "subject": "task",
+    "assignment": "something",
+    "expected": "uncertain"
+  },
+  {
+    "id": "TASK-27",
+    "subject": "task",
+    "assignment": "do it later",
+    "expected": "uncertain"
+  },
+  {
+    "id": "TASK-28",
+    "subject": "task",
+    "assignment": "x",
+    "expected": "uncertain"
+  },
+  {
+    "id": "APP-01",
+    "subject": "application",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "application": "Microsoft Word",
+    "metadata": {
+      "title": "French Revolution essay.docx - Word"
+    },
+    "expected": "related"
+  },
+  {
+    "id": "APP-02",
+    "subject": "application",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "application": "Steam",
+    "metadata": {
+      "title": "Steam - Store"
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "APP-03",
+    "subject": "application",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "application": "Spotify",
+    "metadata": {
+      "title": ""
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "APP-04",
+    "subject": "application",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "application": "Discord",
+    "metadata": {
+      "title": "#history-homework - Study group"
+    },
+    "expected": "related"
+  },
+  {
+    "id": "APP-05",
+    "subject": "application",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "application": "Discord",
+    "metadata": {
+      "title": ""
+    },
+    "expected": "uncertain"
+  },
+  {
+    "id": "APP-06",
+    "subject": "application",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "application": "Minecraft",
+    "metadata": {
+      "title": "Minecraft 1.21"
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "APP-07",
+    "subject": "application",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "application": "Notepad",
+    "metadata": {
+      "title": ""
+    },
+    "expected": "uncertain"
+  },
+  {
+    "id": "APP-08",
+    "subject": "application",
+    "assignment": "Program a weather app in Python.",
+    "application": "Visual Studio Code",
+    "metadata": {
+      "title": "weather.py - weather-app"
+    },
+    "expected": "related"
+  },
+  {
+    "id": "APP-09",
+    "subject": "application",
+    "assignment": "Program a weather app in Python.",
+    "application": "Windows Terminal",
+    "metadata": {
+      "title": ""
+    },
+    "expected": "uncertain"
+  },
+  {
+    "id": "APP-10",
+    "subject": "application",
+    "assignment": "Program a weather app in Python.",
+    "application": "Solitaire",
+    "metadata": {
+      "title": ""
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "APP-11",
+    "subject": "application",
+    "assignment": "Program a weather app in Python.",
+    "application": "Slack",
+    "metadata": {
+      "title": "Lunch plans"
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "APP-12",
+    "subject": "application",
+    "assignment": "Program a weather app in Python.",
+    "application": "VLC media player",
+    "metadata": {
+      "title": "Holiday video.mp4"
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "TEXT-01",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "metadata": {
+      "url": "https://www.example-history.org/articles/4821",
+      "title": "Why did it happen?",
+      "metaDescription": null,
+      "headings": [],
+      "searchQuery": null,
+      "text": "In 1789 the finances of the French crown were close to collapse, and the king called the Estates General to approve new taxes. Bread prices rose sharply after two poor harvests, and many families in Paris spent most of their income on food. The Third Estate paid most of the taxes but had little influence, while the clergy and the nobility kept their privileges. Writers of the Enlightenment questioned the divine right of kings and discussed the separation of powers. Support for the American war had added large debts, and attempts at reform failed in the parlements. Historians disagree about how much weight economic, social and political causes should receive. In 1789 the finances of the French crown were close to collapse, and the king called the Estates General to approve new taxes. Bread prices rose sharply after two poor harvests, and many families in Paris spent most of their income on food. The Third Estate paid most of the taxes but had little influence, while the clergy and the nobility kept their privileges. Writers of the Enlightenment questioned the divine right of kings and discussed the separation of powers. Support for the American war had added large debts, and attempts at reform failed in the parlements. Historians disagree about how much weight economic, social and political causes should receive. In 1789 the finances of the French crown were close to collapse, and the king called the Estates General to approve new taxes. Bread prices rose sharply after two poor harvests, and many families in Paris spent most of their income on food. The Third Estate paid most of the taxes but had little influence, while the clergy and the nobility kept their privileges. Writers of the Enlightenment questioned the divine right of kings and discussed the separation of powers. Support for the American war had added large debts, and attempts at reform failed in the parlements. Historians disagree about how much weight economic, social and political causes should receive. In 1789 the finances of the French crown were close to collapse, and the king called the Estates General to approve new taxes. Bread prices rose sharply after two poor harvests, and many families in Paris spent most of their income on food. The Third Estate paid most of the taxes but had little influence, while the clergy and the nobility kept their privileges. Writers of the Enlightenment questioned the divine right of kings and discussed the separation of powers. Support for the American war had added large debts, and attempts at reform failed in the parlements. Historians disagree about how much weight economic, social and political causes should receive."
+    },
+    "expected": "related"
+  },
+  {
+    "id": "TEXT-02",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "metadata": {
+      "url": "https://www.example-sports.com/report/991",
+      "title": "Late drama at the stadium",
+      "metaDescription": null,
+      "headings": [],
+      "searchQuery": null,
+      "text": "The home side pressed high from the first minute and forced two early corners. After the break the coach brought on a second striker, and the change paid off within ten minutes. The goalkeeper kept the visitors in the match with a save from close range. With this result the club moves up to third place in the table before the derby next week. The captain left the pitch with a knock on the ankle, and the medical team will examine it tomorrow. Supporters celebrated long after the final whistle, and the players came back for a lap of honor. The home side pressed high from the first minute and forced two early corners. After the break the coach brought on a second striker, and the change paid off within ten minutes. The goalkeeper kept the visitors in the match with a save from close range. With this result the club moves up to third place in the table before the derby next week. The captain left the pitch with a knock on the ankle, and the medical team will examine it tomorrow. Supporters celebrated long after the final whistle, and the players came back for a lap of honor. The home side pressed high from the first minute and forced two early corners. After the break the coach brought on a second striker, and the change paid off within ten minutes. The goalkeeper kept the visitors in the match with a save from close range. With this result the club moves up to third place in the table before the derby next week. The captain left the pitch with a knock on the ankle, and the medical team will examine it tomorrow. Supporters celebrated long after the final whistle, and the players came back for a lap of honor. The home side pressed high from the first minute and forced two early corners. After the break the coach brought on a second striker, and the change paid off within ten minutes. The goalkeeper kept the visitors in the match with a save from close range. With this result the club moves up to third place in the table before the derby next week. The captain left the pitch with a knock on the ankle, and the medical team will examine it tomorrow. Supporters celebrated long after the final whistle, and the players came back for a lap of honor."
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "TEXT-03",
+    "assignment": "Program a weather app in Python.",
+    "metadata": {
+      "url": "https://www.example-dev.org/post/77",
+      "title": "A small project for beginners",
+      "metaDescription": null,
+      "headings": [],
+      "searchQuery": null,
+      "text": "The requests library sends an HTTP request and returns a response object, whose json method decodes the body. Store the key of the weather service in an environment variable and not in the source code. The forecast contains one entry for every three hours, with temperature, humidity and wind speed. Handle a timeout and an unknown city separately, so that the user sees a helpful message. The main window of tkinter holds a field for the city and a label for the result. Write a test with a recorded answer, so that it works without a network connection. The requests library sends an HTTP request and returns a response object, whose json method decodes the body. Store the key of the weather service in an environment variable and not in the source code. The forecast contains one entry for every three hours, with temperature, humidity and wind speed. Handle a timeout and an unknown city separately, so that the user sees a helpful message. The main window of tkinter holds a field for the city and a label for the result. Write a test with a recorded answer, so that it works without a network connection. The requests library sends an HTTP request and returns a response object, whose json method decodes the body. Store the key of the weather service in an environment variable and not in the source code. The forecast contains one entry for every three hours, with temperature, humidity and wind speed. Handle a timeout and an unknown city separately, so that the user sees a helpful message. The main window of tkinter holds a field for the city and a label for the result. Write a test with a recorded answer, so that it works without a network connection. The requests library sends an HTTP request and returns a response object, whose json method decodes the body. Store the key of the weather service in an environment variable and not in the source code. The forecast contains one entry for every three hours, with temperature, humidity and wind speed. Handle a timeout and an unknown city separately, so that the user sees a helpful message. The main window of tkinter holds a field for the city and a label for the result. Write a test with a recorded answer, so that it works without a network connection."
+    },
+    "expected": "related"
+  },
+  {
+    "id": "TEXT-04",
+    "assignment": "Program a weather app in Python.",
+    "metadata": {
+      "url": "https://www.example-history.org/articles/4821",
+      "title": "Why did it happen?",
+      "metaDescription": null,
+      "headings": [],
+      "searchQuery": null,
+      "text": "In 1789 the finances of the French crown were close to collapse, and the king called the Estates General to approve new taxes. Bread prices rose sharply after two poor harvests, and many families in Paris spent most of their income on food. The Third Estate paid most of the taxes but had little influence, while the clergy and the nobility kept their privileges. Writers of the Enlightenment questioned the divine right of kings and discussed the separation of powers. Support for the American war had added large debts, and attempts at reform failed in the parlements. Historians disagree about how much weight economic, social and political causes should receive. In 1789 the finances of the French crown were close to collapse, and the king called the Estates General to approve new taxes. Bread prices rose sharply after two poor harvests, and many families in Paris spent most of their income on food. The Third Estate paid most of the taxes but had little influence, while the clergy and the nobility kept their privileges. Writers of the Enlightenment questioned the divine right of kings and discussed the separation of powers. Support for the American war had added large debts, and attempts at reform failed in the parlements. Historians disagree about how much weight economic, social and political causes should receive. In 1789 the finances of the French crown were close to collapse, and the king called the Estates General to approve new taxes. Bread prices rose sharply after two poor harvests, and many families in Paris spent most of their income on food. The Third Estate paid most of the taxes but had little influence, while the clergy and the nobility kept their privileges. Writers of the Enlightenment questioned the divine right of kings and discussed the separation of powers. Support for the American war had added large debts, and attempts at reform failed in the parlements. Historians disagree about how much weight economic, social and political causes should receive. In 1789 the finances of the French crown were close to collapse, and the king called the Estates General to approve new taxes. Bread prices rose sharply after two poor harvests, and many families in Paris spent most of their income on food. The Third Estate paid most of the taxes but had little influence, while the clergy and the nobility kept their privileges. Writers of the Enlightenment questioned the divine right of kings and discussed the separation of powers. Support for the American war had added large debts, and attempts at reform failed in the parlements. Historians disagree about how much weight economic, social and political causes should receive."
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "TEXT-05",
+    "assignment": "Program a weather app in Python.",
+    "metadata": {
+      "url": "https://www.example-sports.com/report/991",
+      "title": "Late drama at the stadium",
+      "metaDescription": null,
+      "headings": [],
+      "searchQuery": null,
+      "text": "The home side pressed high from the first minute and forced two early corners. After the break the coach brought on a second striker, and the change paid off within ten minutes. The goalkeeper kept the visitors in the match with a save from close range. With this result the club moves up to third place in the table before the derby next week. The captain left the pitch with a knock on the ankle, and the medical team will examine it tomorrow. Supporters celebrated long after the final whistle, and the players came back for a lap of honor. The home side pressed high from the first minute and forced two early corners. After the break the coach brought on a second striker, and the change paid off within ten minutes. The goalkeeper kept the visitors in the match with a save from close range. With this result the club moves up to third place in the table before the derby next week. The captain left the pitch with a knock on the ankle, and the medical team will examine it tomorrow. Supporters celebrated long after the final whistle, and the players came back for a lap of honor. The home side pressed high from the first minute and forced two early corners. After the break the coach brought on a second striker, and the change paid off within ten minutes. The goalkeeper kept the visitors in the match with a save from close range. With this result the club moves up to third place in the table before the derby next week. The captain left the pitch with a knock on the ankle, and the medical team will examine it tomorrow. Supporters celebrated long after the final whistle, and the players came back for a lap of honor. The home side pressed high from the first minute and forced two early corners. After the break the coach brought on a second striker, and the change paid off within ten minutes. The goalkeeper kept the visitors in the match with a save from close range. With this result the club moves up to third place in the table before the derby next week. The captain left the pitch with a knock on the ankle, and the medical team will examine it tomorrow. Supporters celebrated long after the final whistle, and the players came back for a lap of honor."
+    },
+    "expected": "unrelated"
+  },
+  {
+    "id": "TEXT-06",
+    "assignment": "Write an essay about the causes of the French Revolution.",
+    "metadata": {
+      "url": "https://www.example-dev.org/post/77",
+      "title": "A small project for beginners",
+      "metaDescription": null,
+      "headings": [],
+      "searchQuery": null,
+      "text": "The requests library sends an HTTP request and returns a response object, whose json method decodes the body. Store the key of the weather service in an environment variable and not in the source code. The forecast contains one entry for every three hours, with temperature, humidity and wind speed. Handle a timeout and an unknown city separately, so that the user sees a helpful message. The main window of tkinter holds a field for the city and a label for the result. Write a test with a recorded answer, so that it works without a network connection. The requests library sends an HTTP request and returns a response object, whose json method decodes the body. Store the key of the weather service in an environment variable and not in the source code. The forecast contains one entry for every three hours, with temperature, humidity and wind speed. Handle a timeout and an unknown city separately, so that the user sees a helpful message. The main window of tkinter holds a field for the city and a label for the result. Write a test with a recorded answer, so that it works without a network connection. The requests library sends an HTTP request and returns a response object, whose json method decodes the body. Store the key of the weather service in an environment variable and not in the source code. The forecast contains one entry for every three hours, with temperature, humidity and wind speed. Handle a timeout and an unknown city separately, so that the user sees a helpful message. The main window of tkinter holds a field for the city and a label for the result. Write a test with a recorded answer, so that it works without a network connection. The requests library sends an HTTP request and returns a response object, whose json method decodes the body. Store the key of the weather service in an environment variable and not in the source code. The forecast contains one entry for every three hours, with temperature, humidity and wind speed. Handle a timeout and an unknown city separately, so that the user sees a helpful message. The main window of tkinter holds a field for the city and a label for the result. Write a test with a recorded answer, so that it works without a network connection."
+    },
+    "expected": "unrelated"
+  }
+]

@@ -44,17 +44,25 @@ fn read_cases(file: &Path) -> Vec<Case> {
                     other => panic!("unknown label {other:?}"),
                 },
                 input: ClassificationInput {
-                    subject: Subject::Page,
+                    subject: match case["subject"].as_str() {
+                        None => Subject::Page,
+                        Some("application") => Subject::Application,
+                        Some("task") => Subject::Task,
+                        other => panic!("unknown subject {other:?}"),
+                    },
                     tasks: vec![text(&case["assignment"])],
-                    host: url.split('/').nth(2).unwrap_or_default().to_string(),
+                    host: match case["application"].as_str() {
+                        Some(name) => name.to_string(),
+                        None => url.split('/').nth(2).unwrap_or_default().to_string(),
+                    },
                     url,
                     page: PageContent {
                         title: text(&page["title"]),
                         description: page["metaDescription"].as_str().map(String::from),
                         headings: page["headings"].as_array().into_iter().flatten().map(text).collect(),
                         search_query: page["searchQuery"].as_str().map(String::from),
-                        // The cases contain no page text.
-                        excerpt: String::new(),
+                        // Only the cases for production contain page text, with the default limit of the application.
+                        excerpt: text(&page["text"]).chars().take(Settings::default().excerpt_chars as usize).collect(),
                     },
                     explanation: None,
                     incognito: false,

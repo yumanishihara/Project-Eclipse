@@ -265,7 +265,7 @@ function modelList() {
     const label = model.recommended ? "Recommended" : model.alternative ? "The best one for this computer" : null;
     return h("li", {}, h("div", {},
       h("p", {}, h("strong", {}, model.name), ` ${model.quantization}, about ${gigabytes(model.megabytes * 1e6)}, ${model.license} `, label && h("span", { class: "chip", "data-tone": "good" }, label)),
-      hint(`${model.correct} of ${model.decisions} test decisions were right. ${model.fit ? `${FITS[model.fit]}.` : "Checking your hardware…"}`),
+      hint(`${model.correct} of ${model.decisions} decisions were right in an earlier test outside Eclipse. ${model.fit ? `${FITS[model.fit]}.` : "Checking your hardware…"}`),
       own && progress(own)),
       h("span", { class: "row" },
         own && running ? button(`stop-${model.key}`, "Stop", () => act("stopDownload"))

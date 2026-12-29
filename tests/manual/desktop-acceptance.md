@@ -99,7 +99,7 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 For the accuracy of the whole pipeline, run this in `apps/desktop`. It uses the prompt, options and decisions of the application with the cases in `evaluations/`. Use `--backend cpu` for the second run, and `--limit 20` to try it first:
 
 ```powershell
-cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<folder>\llama-server.exe" --model "<file>.gguf" --backend gpu --output result.json ../../evaluations/test_cases.json
+cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<folder>\llama-server.exe" --model "<file>.gguf" --backend gpu --output result.json ../../evaluations/test_cases.json ../../evaluations/production_test_cases.json
 ```
 
 ### 8. Removal

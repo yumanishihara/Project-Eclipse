@@ -83,11 +83,26 @@ Prompts of the application, counted with the tokenizer of Qwen3.5. The model add
 | 15 long headings and a long description | 1118 |
 | Japanese page with 1000 characters | 1668 |
 
-A context of 512 is too small for any page with text, 768 for most longer pages, and 1024 or 1536 for some. Halving the context saves 32 MiB. The default therefore stays at 2048. Whether shorter page samples keep the accuracy needs the real model.
+A context of 512 is too small for any page with text, 768 for most longer pages, and 1024 or 1536 for some. Halving the context saves 32 MiB. The default therefore stays at 2048. Whether shorter page samples keep the accuracy was not measured.
 
 ### Production Pipeline
 
-`core/examples/pipeline.rs` runs the evaluation cases with the prompt, options, grammar and decision of the application. It ran here with a real `llama-server` and a tiny model with random weights. This shows that the pipeline works and **says nothing about accuracy**. The accuracy of the recommended model in the production pipeline has not been measured.
+`core/examples/pipeline.rs` runs the evaluation cases with the prompt, options, grammar and decision of the application. It ran with a real `llama-server` b13735 and the recommended Qwen3.5-4B Q4_K_M, which Eclipse had downloaded completely and checked (2,740,937,888 bytes). CPU only: 4 cores of a server processor (Xeon, 2.1 GHz, with AMX), context 2048, prompt version `prompt-2`, one run each.
+
+| Cases | Exact label | Right decision to block or allow | Wrongly blocked | Wrongly allowed | Median | Longest |
+| --- | --- | --- | --- | --- | --- | --- |
+| `test_cases.json` | 53 of 60 | 58 of 60 | 1 | 1 | 5.5 s | 7.6 s |
+| `supplemental_test_cases.json` | 12 of 12 | 12 of 12 | 0 | 0 | 6.3 s | 7.3 s |
+| `political_test_cases.json` | 94 of 94 | 94 of 94 | 0 | 0 | 5.9 s | 7.3 s |
+| `production_test_cases.json` | 43 of 46 | 44 of 46 | 0 | 2 | 3.5 s | 18.6 s |
+
+No check ran out of time (limit 20 s). `production_test_cases.json` is new, with answers fixed before the run: 23 of 23 tasks, 9 of 12 applications and 6 of 6 pages with text were labelled as expected. In the application, a task that is not PRODUCTIVE leads to a question.
+
+- Errors: five unclear pages were taken for useful ones and one for a useless one (TC-58, a video without a topic). TC-45 took industrial music for the Industrial Revolution. Steam and Spotify without a specific activity were NEUTRAL, which is allowed by default, and Windows Terminal without a title was PRODUCTIVE.
+- A page with 1000 characters of text took about 9 s, and 18.6 s when the beginning of the prompt was not in memory yet. A slower processor can therefore exceed the limit of 20 s. The page then stays open.
+- `llama-server` used 3578 MiB; Eclipse had estimated 3559 MiB.
+- The older result of 60 of 60 comes from another prompt in Ollama. The settings now say that it is from outside Eclipse.
+- The new cases are few, synthetic, and written by the same author as the prompts. They are no measure for real browsing.
 
 ### Correction to Stage 2
 
@@ -219,9 +234,8 @@ None of this could be checked in the container or in CI:
 - Tray, autostart, sign-out, sleep, scaling and Narrator on a real Windows desktop.
 - Observing and minimizing other programs: Store applications, full screen, administrator rights, several screens. Only a window of the test itself was minimized.
 - Any computation on a real GPU (only the virtual one of a Mac in CI, with a tiny model), dedicated GPU memory, several GPUs, and real memory pressure.
-- The recommended model: loading, memory with its real weights, speed on a PC, accuracy of the prompts, including the new ones for tasks and applications.
+- The recommended model on a PC or a GPU: speed and memory. Its accuracy was measured only with synthetic cases on a server processor.
 - A browser without its extension being minimized on a real desktop.
-- A complete download of a real model.
 - The macOS application on a real Mac: permissions, menu bar, sleep, Metal, memory.
 
 The procedures are in [desktop acceptance](desktop-acceptance.md).

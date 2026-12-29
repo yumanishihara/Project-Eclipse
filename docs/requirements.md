@@ -75,7 +75,7 @@ These are visible contradictions/limitations requiring review, not authorization
 
 | ID | Status | Boundary |
 | --- | --- | --- |
-| ECL-037 | planned | Evaluate the classifier in the application with labeled data before making claims about its quality. |
+| ECL-037 | partial | Evaluate the classifier in the application with labeled data before making claims about its quality. Measured once with synthetic cases on a CPU; real pages, GPUs and a PC are open. |
 | ECL-038 | implemented | Superseded by ECL-043, which was authorized with the desktop application. |
 | ECL-039 | partial | Browsers other than Chrome are ECL-066, macOS is ECL-061/ECL-062. Safari needs a signed macOS application and is not covered. Mobile is not an approved delivery target. |
 
@@ -90,7 +90,7 @@ These requirements establish intended behavior, not a claim that the correspondi
 | ECL-054 | partial | Session/task gates and enforcement preserve essential OS functionality, assistive technology, an accessible stop/recovery path and recovery from crashes or failed assessment. No unbypassable system lock, forced process termination or denial of essential access is implied. Implemented with a list of protected programs, minimizing only, and Skip/End/Quit at any time; the list and the assistive technology need a check on real computers. |
 | ECL-055 | implemented | Productivity classification, including dispute and task checks, happens only during an active focus session or its explicit start, with current consent. Outside sessions nothing is started or continued; running requests are canceled and saved labels are deleted. |
 | ECL-056 | implemented | Optional daily limits operate independently of focus sessions, require no task declaration and never involve AI. Users need not label all activity productive/recreational. Mechanism: D-02. |
-| ECL-057 | implemented | Keep inference local and retain llama.cpp plus the current recommendation unless a separately approved stage justifies a change. Qwen3.5-4B Q4_K_M is the recommendation. No model is bundled or preselected; the user can download one (ECL-068) or choose a file. Historical Ollama scores do not validate the production prompt or promise accuracy; that evaluation is still open (ECL-037). |
+| ECL-057 | implemented | Keep inference local and retain llama.cpp plus the current recommendation unless a separately approved stage justifies a change. Qwen3.5-4B Q4_K_M is the recommendation. No model is bundled or preselected; the user can download one (ECL-068) or choose a file. Historical Ollama scores do not validate the production prompt or promise accuracy; the production prompt was measured with synthetic cases on one CPU (`tests/manual/phase-ii-validation.md`). |
 | ECL-058 | implemented | Manage residency separately from eligibility: the model is loaded for a session and released at its end, without preloading (D-04). The delay is configurable. |
 | ECL-059 | partial | Correctly distinguish system RAM, dedicated VRAM and unified/shared memory without double-counting. Support CPU/GPU/split placement and pressure handling on machines with or without discrete GPUs. Implemented; CPU memory was measured with a model of the same shape, everything about GPUs and unified memory is an estimate. Estimates are not guaranteed caps or minimum specifications. |
 | ECL-060 | implemented | Pending inference is canceled when authorization or context ends, child processes end on stop, crash and reconfiguration, and resource limitations are reported. Verified with a real llama-server on Linux and, on the CPU, by CI on Windows; not under real memory pressure. |
@@ -146,7 +146,7 @@ Found by source inspection in Stage 1 and corrected in Phase II. "Corrected" mea
 | S3-03 | GPU memory was measured on the largest GPU instead of the one in use. The device is now identified. | Computers with several GPUs |
 | S3-04 | The model file was read repeatedly, starts could not be interrupted, and child processes could remain. Files are read once, starts are cancelable, and the runtime ends with Eclipse on each system. | Crash of Eclipse on real Windows and macOS |
 
-Open work without a known defect: evaluation of the production prompt with the real model (ECL-037), real memory pressure, and the native acceptance items below. Preserve historical evaluation files; before new comparisons, review their runtime and hardware provenance.
+Open work without a known defect: evaluation with real pages and on a PC (ECL-037), real memory pressure, and the native acceptance items below. Preserve historical evaluation files; before new comparisons, review their runtime and hardware provenance.
 
 ## Design Decisions
 

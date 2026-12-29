@@ -185,6 +185,7 @@ Every model gets the same prompt, taken from `phi4-mini/evaluate_phi4_mini.py`, 
 | `test_cases.json` | 60 | Exact copy of the dataset from the earlier evaluations |
 | `supplemental_test_cases.json` | 12 | Educational pages on entertainment sites, distractions on professional sites, mixed-purpose pages, and the same page with different goals |
 | `political_test_cases.json` | 94 | 78 cases with politically sensitive pages from China, the U.S. and other regions, plus 16 with comparison pages on less sensitive topics |
+| `production_test_cases.json` | 46 | Tasks, applications and pages with text, only for `apps/desktop/core/examples/pipeline.rs` |
 
 The datasets are always scored separately. All pages are invented and use the metadata fields of the Chrome extension. The [Phi-4 Mini README](phi4-mini/README.md) explains the fields.
 

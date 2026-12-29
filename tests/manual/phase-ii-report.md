@@ -92,11 +92,9 @@ New in Phase II:
 
 ## 4. Production Inference
 
-**The recommended model was not run.** The instructions for this work asked to avoid large downloads and heavy AI tests, and the environment has no GPU. There are therefore no numbers for accuracy, wrong blocks, wrong allowances or real speed, and the older Ollama results do not replace them. This includes the new prompts for tasks and applications.
+**The recommended model was run on the CPU** after its complete download by Eclipse: 164 of 166 decisions to block or allow were right in the existing cases (159 exact labels), and 44 of 46 in new cases for tasks, applications and pages with text (43 exact labels). One page was blocked wrongly and three pages or applications were allowed wrongly. No check exceeded 20 s, but the longest took 18.6 s, so a slow processor can. The [validation record](phase-ii-validation.md#production-pipeline) has the numbers and limits. Nothing was run on a real GPU.
 
-What was run: the complete production pipeline (`core/examples/pipeline.rs`) with a real `llama-server` b13735 and a tiny model with random weights, 40 cases, context 2048. This shows that prompt, grammar, timeout and decision work together, and nothing about quality.
-
-To measure it, on a computer with the model, in `apps/desktop`:
+To repeat it, on a computer with the model, in `apps/desktop`:
 
 ```powershell
 cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<folder>\llama-server.exe" --model "<file>.gguf" --backend gpu --output result.json ../../evaluations/test_cases.json
@@ -191,7 +189,7 @@ These parts of the Windows checklist are required, about one to two hours:
 5. **Limits**: one website and one program with 2 minutes.
 6. **Private browsing and connection**: one blocked page in an Incognito window with and without the permission; turn the extension off during a session, see the browser minimized, and set it up again.
 7. **Model**: download the recommended model in Eclipse, load it, on the CPU and on the GPU, note RAM and GPU memory, and see the process end after the session.
-8. The accuracy run above. If the new task check rejects many good tasks, its prompt needs work.
+8. **Speed**: note how long the first check of a long page takes on the CPU. Above 20 s, the page stays open without a decision.
 
 After merging: the other browsers, the macOS application, several GPUs, Store applications, Narrator, sleep across a schedule, and memory pressure.
 
