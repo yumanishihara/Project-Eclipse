@@ -118,15 +118,16 @@ export async function start({ incognito = false, screen = false } = {}) {
   const dataDir = join(directory, "data");
   mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
   mkdirSync(dataDir, { mode: 0o700 });
-  // Chromium on Linux also looks for host manifests in the profile folder.
-  const manifest = join(profile, "NativeMessagingHosts/com.project_eclipse.host.json");
+  // Chromium on Linux also looks for host manifests in the profile folder. On Windows the registry
+  // names one file, which all tests share because they run at the same time.
+  const windows = process.platform === "win32";
+  const manifest = join(windows ? join(desktop, "build/debug") : join(profile, "NativeMessagingHosts"), "com.project_eclipse.host.json");
   writeFileSync(manifest, JSON.stringify({
     name: "com.project_eclipse.host", description: "test", type: "stdio",
     path: join(desktop, "build/debug", `eclipse-native-host${suffix}`),
     allowed_origins: [`chrome-extension://${EXTENSION_ID}/`]
   }));
-  // On Windows the registry says where it is.
-  if (process.platform === "win32") {
+  if (windows) {
     for (const vendor of ["Chromium", "Google\\Chrome"]) {
       execFileSync("reg", ["add", `HKCU\\Software\\${vendor}\\NativeMessagingHosts\\com.project_eclipse.host`, "/ve", "/t", "REG_SZ", "/d", manifest, "/f"], { stdio: "ignore" });
     }
