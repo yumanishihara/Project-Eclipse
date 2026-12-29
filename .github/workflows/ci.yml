@@ -60,15 +60,18 @@ jobs:
       - run: npm run ui:build
       - run: cargo clippy --locked --workspace --all-targets --features eclipse-core/mock-provider -- -D warnings
       - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider -- --nocapture
+      # The Python of the runner can no longer create an environment for packages.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
       - name: Create the random test model
         run: |
           commit=$(node -p 'require("./runtime.json").commit')
           git init --quiet build/llama.cpp
           git -C build/llama.cpp fetch --quiet --depth 1 https://github.com/ggml-org/llama.cpp "$commit"
           git -C build/llama.cpp checkout --quiet FETCH_HEAD
-          python3 -m venv build/python
-          build/python/bin/pip install --quiet build/llama.cpp/gguf-py
-          build/python/bin/python ../../tests/fixtures/make-tiny-model.py build/llama.cpp build/test-model.gguf
+          pip install --quiet build/llama.cpp/gguf-py
+          python ../../tests/fixtures/make-tiny-model.py build/llama.cpp build/test-model.gguf
       - name: Build the application
         run: npm run bundle:mac
       - name: Test the runtime of the application
