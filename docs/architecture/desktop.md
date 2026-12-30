@@ -203,11 +203,21 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 
 Before loading, the manager asks llama.cpp for its devices and estimates RAM and dedicated GPU memory for whole-GPU, split and CPU-only placement. Dedicated GPUs precede integrated GPUs and CUDA precedes Vulkan. Integrated GPUs and unified memory count as ordinary system RAM, not as an additional budget. The estimate uses the layout in the model header, the context length and measured working memory of the pinned release; it is not a guaranteed limit. On the CPU, Eclipse uses the faster arrangement of the weights if there is room for it and the compact one (`--no-repack`) otherwise.
 
+A start needs its estimated RAM and a reserve. Eclipse itself is already running then, so its own memory is not counted again. The reserve is the setting **Pause AI below this much free RAM** (768 MB), and half of it with the whole model on a dedicated GPU, because such a model holds little RAM and unloading it frees little. The same reserve applies to the start and while the model runs:
+
+| Placement | RAM of the runtime | Reserve | Free RAM needed |
+| --- | --- | --- | --- |
+| Whole model on a dedicated GPU | 640 MB | 384 MB | 1024 MB |
+| Shared between GPU and CPU | 640 MB, the embeddings and the layers on the CPU | 768 MB | the sum |
+| CPU, integrated GPU, unified memory | the whole model, context and working memory | 768 MB | the sum |
+
+The 640 MB cover the program with the vocabulary, two state checkpoints, buffers for transfers and the GPU driver. The [validation record](../../tests/manual/phase-ii-validation.md#memory-with-a-dedicated-gpu) lists what was measured. With less RAM, AI pauses, says how much is missing and tries again every two minutes.
+
 A check has the time set by the user. Waiting for other requests is not counted as a failure of the model. After three checks in a row without an answer in time, the manager asks the runtime itself: if it answers within 45 seconds it stays loaded, and Eclipse says that the model is too slow for the limit; otherwise it is restarted. A runtime that ended or gives invalid answers is restarted after a growing pause. After four failures it waits for the user, a changed setting or the next session. Ten minutes of successful work clear earlier failures.
 
 On the CPU, pages have a prompt slot of their own and all other questions use a second one. Requests still run one at a time. Otherwise each question about an application or a task would replace the instructions for pages, and the next page would take about twice as long. The second slot needs about 185 MiB and is left out if RAM is short, on a GPU, which reads the instructions quickly, and with a runtime of the user.
 
-The estimate was compared with what `llama-server` used on the CPU for the five models on the list, with their real headers and empty weights: at most 84 MiB too low and 225 MiB too high, for 2.5 to 5.9 GB. [Validation](../../tests/manual/phase-ii-validation.md#models) has the numbers. Nothing was measured on a GPU.
+The estimate was compared with what `llama-server` used on the CPU for the five models on the list, with their real headers and empty weights: at most 84 MiB too low and 225 MiB too high, for 2.5 to 5.9 GB. [Validation](../../tests/manual/phase-ii-validation.md#models) has the numbers. On a real GPU, only the totals reported by a user are known.
 
 llama.cpp identifies devices by its own index and a name, without a hardware address. Eclipse therefore finds the performance counters of a GPU by name. If two GPUs have the same name, the one with less free memory counts. If no counter fits, the free memory is unknown and is not guessed. Only the GPU in use is watched for memory pressure.
 
@@ -217,12 +227,13 @@ Memory options of the included llama.cpp:
 
 | Option | Reason |
 | --- | --- |
-| `--gpu-layers all`, `--override-tensor` for `token_embd` | Used if the whole model fits. llama.cpp otherwise keeps the embeddings in RAM |
+| `--gpu-layers all`, `--override-tensor` for `token_embd` | Used if the whole model fits. llama.cpp otherwise keeps the embeddings in RAM. The output layer of the recommended model uses the same copy, so they count once |
 | `--fit on` | Used if it does not fit: llama.cpp chooses the number of layers |
 | `--load-mode none` on a GPU, `dio` on the CPU | No memory-mapped second copy. Measured on the CPU: 3068 instead of 5136 MiB |
 | `--no-repack` | Only if RAM is short. Saves about 340 MiB on processors with AMX and nothing on others |
 | `--ctx-checkpoints 2` | Limits retained state checkpoints while enabling prompt reuse. None would save 78 MiB and slow down each request by half |
 | `--cache-ram 0` | No prompt cache in RAM |
+| `CUDA_VISIBLE_DEVICES=-1`, `VK_LOADER_DRIVERS_DISABLE=*` in the environment of the process | Set for the interface the start does not use. llama.cpp otherwise loads the drivers of every GPU and, with CUDA, creates a context in RAM and GPU memory even for the CPU. The search for GPUs still sees all of them |
 | `--parallel 2`, `--kv-unified`, 1024 more tokens | On the CPU with enough RAM: a second slot for questions about applications and tasks. Otherwise `--parallel 1` |
 
 Smaller batches and a quantized context were measured and not adopted: they save at most 50 MiB and take twice as long. The measurements are in `tests/manual/phase-ii-validation.md`. Historical Ollama measurements under `evaluations/` are not measurements of this production runtime.

@@ -70,13 +70,18 @@ Finished datasets are skipped, and a partly finished dataset continues after its
 
 Results are written when a dataset ends or is stopped. If you close the window or the computer loses power, only the dataset that was running is lost.
 
+### Measure the application
+
+`measure_app_memory.py` measures the installed Eclipse on Windows, not Ollama. It names the states by itself and shows RAM, committed memory and GPU memory of Eclipse, its window, the messaging hosts and llama.cpp. [Desktop acceptance](../tests/manual/desktop-acceptance.md#memory-with-a-dedicated-gpu) has the steps.
+
 ### Run the tests
 
 ```powershell
 python evaluations/test_evaluate_models.py
+python evaluations/test_measure_app_memory.py
 ```
 
-They use a simulated Ollama server and simulated memory pressure. No model is loaded.
+They use a simulated Ollama server, simulated processes and simulated memory pressure. No model is loaded.
 
 ## GPU-only mode and memory safety
 

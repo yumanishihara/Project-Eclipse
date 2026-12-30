@@ -70,7 +70,7 @@ Already in the base commit, now measured:
 | --- | --- | --- |
 | No memory-mapped copy (`--load-mode`) | Peak while loading, active, steady | **Measured** 3068 instead of 5136 MiB on a processor with AMX |
 | Two state checkpoints | Active, steady | **Measured** none would save 78 MiB more, but takes half as long again |
-| Whole model on the GPU, including the embeddings | RAM in all states | **Estimated** about 640 MB of RAM remain |
+| Whole model on the GPU, including the embeddings | RAM in all states | **Measured** on a software GPU: 502 MiB less RAM and the same GPU memory. A user reported about 530 MB for everything a session adds |
 | Model released after a session, no preloading | Idle | Tested; the process ends |
 
 New in Phase II:
@@ -81,6 +81,9 @@ New in Phase II:
 | `--no-repack` when RAM is short | The weights for faster calculation exist twice | Peak, active, steady | **Measured** 337 MiB less with AMX, nothing with AVX2 |
 | Memory of the GPU in use | The largest GPU was measured | No memory; correct choice and pause | Simulated |
 | No model use outside sessions, and starts that can be stopped | Some paths ignored the session; a second process could overlap | Idle, short peaks of two processes | Tested with a real runtime |
+| The reserve for a start on a dedicated GPU is the one that applies while it runs | 1408 MB had to be free, although 1024 MB are enough | No memory. AI starts with 384 MB less free RAM | Calculated from measured values; [details](phase-ii-validation.md#memory-with-a-dedicated-gpu) |
+| Unused GPU interfaces are hidden from the runtime | Their drivers were loaded, and CUDA created a context even for the CPU | Loading, active, steady | **Measured** 64 MiB on Linux; not measured on Windows |
+| The embeddings count once for GPU memory | They were counted twice | No memory. The whole model fits with 515 MB less free GPU memory | **Measured** size of the weights on the GPU |
 | Closed windows release their web view | Hidden windows stayed loaded | Idle | Windows CI: one web view with the window, none without it. The amount of memory was not measured |
 | Model file and devices read once | Each start read them again | Computation, not peak | Tested |
 
@@ -88,7 +91,7 @@ New in Phase II:
 - Eclipse estimates RAM and dedicated GPU memory separately from the model header, the context and measured working memory, and shows what was estimated and what was measured.
 - Context: stay with 2048. All prompts without page text fit into 561 tokens, a normal page needs about 743, ten long tasks 1113, a Japanese page 1668. Halving the context saves 32 MiB.
 - Smaller batches and a quantized context were measured and rejected: at most 50 MiB for twice the time.
-- GPU, dedicated and unified memory: **nothing measured**. The Metal GPU of a virtual Mac was used with a tiny model, which says nothing about memory.
+- Dedicated GPU memory: measured with a software GPU only. Real drivers and unified memory: **nothing measured**. The Metal GPU of a virtual Mac was used with a tiny model, which says nothing about memory.
 
 ## 4. Production Inference
 

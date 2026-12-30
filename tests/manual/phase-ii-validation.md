@@ -67,7 +67,48 @@ With AVX2 only (the usual case on PCs) the peak was 2728 MiB with and 2726 MiB w
 
 **Reported by llama.cpp**: context 64 MiB (32 MiB for 1024 tokens), recurrent state 50 MiB, computing 63 MiB.
 
-**Estimated, not measured**: every value for GPUs, dedicated memory and unified memory. With the whole model on a GPU the estimate is about 640 MB of RAM and the model size plus working memory on the GPU.
+**Estimated, not measured**: unified memory and a model shared between GPU and CPU. For the whole model on a dedicated GPU see the next section.
+
+### Memory with a Dedicated GPU
+
+Reported from a Windows PC with 8 GB of GPU memory and Qwen3.5-4B Q4_K_M: about 250 MB for Eclipse without the model, 780 MB while pages are checked, and about 700 MB more that had to be free. The first two are measurements of the user. The third was not memory in use: Eclipse asked for **1408 MB** of free RAM, 640 MB for the runtime and a reserve of 768 MB. While the model runs, half of that reserve was already enough. A start now needs **1024 MB**, 640 and 384.
+
+**Not measured by the project: the application with CUDA or a real Vulkan driver.** The container has no GPU. The parts below come from three sources.
+
+1. *Software GPU*: the official Vulkan build of b13735 on Linux with the real model file, options of the application, and Mesa's llvmpipe, whose "GPU memory" is a separate kind of memory in the process. Its limit for one buffer was reported as 4 GiB, as real drivers do; with its own limit of 128 MiB, llama.cpp calculates with the embeddings on the CPU and needs 515 MiB more RAM. This shows what llama.cpp itself puts into RAM and GPU memory. It says nothing about a real driver or about speed.
+2. *CPU*: the same file without GPU drivers.
+3. *Historical*: Ollama's `llama-server` with CUDA on an RTX 5050 Laptop GPU, 4096 tokens, embeddings in RAM (`evaluations/results/qwen3.5-4b`).
+
+| RAM of `llama-server`, whole model on the GPU | MiB | Source | Necessary |
+| --- | --- | --- | --- |
+| Program, vocabulary, request handling | about 110 | 2 | yes |
+| Two copies of the model state | 100 | 1, 2 | yes, for speed: with one, the end of each page replaces the instructions, which are then read again |
+| Buffers for transfers and results | 13 | 1 | yes |
+| Weights, context, embeddings | 0 | 1 | |
+| Extra peak while loading | 0 | 1 | |
+| GPU driver and CUDA | about 300 to 360 | 3, and the report above | mostly; the drivers of unused interfaces are not |
+| Estimate used by Eclipse | 640 | | |
+
+From source 3, without the 552 MiB of host buffers that Eclipse keeps on the GPU: 491 MiB at the end of loading, 584 MiB after the first request with its state copies. The report gives 780 − 250 = 530 MB for everything that a session adds. The estimate of 640 MB therefore stays: it is 56 MiB above the highest known value.
+
+GPU memory reported by llama.cpp: weights 2603.5 MiB with the embeddings once, context 64, state 50, calculating 58. Eclipse counted the embeddings twice (515 MiB); that is corrected. The new estimate is 3446 MiB. With the 742 MiB that CUDA took besides the buffers in source 3, the need is about 3517 MiB; the separate margin of 768 MiB covers the difference.
+
+| Loading the whole model, source 1 | RAM at the end | Peak above it | GPU memory for weights |
+| --- | --- | --- | --- |
+| Current: `--load-mode none`, embeddings on the GPU | 303 | 0 | 2603.5 |
+| `dio` | 304 | 5 | 2603.5 |
+| `mmap` | 303 | 2364 | 2603.5 |
+| `none`, embeddings where llama.cpp puts them | 805 | 0 | 2603.5 |
+
+So the earlier options still work, and there are no staging buffers left to reduce: llama.cpp uses four of 1 MiB.
+
+**Unused GPU interfaces.** llama.cpp loads every GPU backend and asks each for its memory, which with CUDA creates a context, also for the CPU. A start now hides the interfaces it does not use. On the CPU here, with the Vulkan drivers of Mesa, this was 3055 instead of 2991 MiB (64 less). The saving on Windows is **not measured**.
+
+**Stability.** 166 checks in a row with the real model on the CPU: 3662 MiB after loading, 3664 at the end. Twelve requests with the tiny model on the software GPU: constant, except for one step when a longer prompt needed further shaders.
+
+**Accuracy.** Prompts and options that influence answers did not change. The 166 cases of `test_cases.json`, `supplemental_test_cases.json` and `political_test_cases.json` gave the same totals as before on the CPU: 164 right decisions, 159 exact labels, 1 wrongly blocked, 1 wrongly allowed, no failure, median 4.7 s, longest 8.9 s.
+
+[Desktop acceptance](desktop-acceptance.md#memory-with-a-dedicated-gpu) has the steps that are still needed on a real GPU, with a program that measures each state.
 
 ### Context Length
 
@@ -259,7 +300,7 @@ None of this could be checked in the container or in CI:
 - Tray, autostart, sign-out, sleep, scaling and Narrator on a real Windows desktop.
 - Observing and minimizing other programs: Store applications, full screen, administrator rights, several screens. Only a window of the test itself was minimized.
 - Any computation on a real GPU (only the virtual one of a Mac in CI, with a tiny model), dedicated GPU memory, several GPUs, and real memory pressure.
-- The recommended model on a PC or a GPU: speed and memory. Its accuracy was measured only with synthetic cases on a server processor.
+- The recommended model on a PC or a GPU: speed and memory, except for the values a user reported from one PC. Its accuracy was measured only with synthetic cases on a server processor.
 - A browser without its extension being minimized on a real desktop.
 - The macOS application on a real Mac: permissions, menu bar, sleep, Metal, memory.
 

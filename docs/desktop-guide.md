@@ -28,7 +28,7 @@ Eclipse does not include a model. Open **Settings → AI**:
 - **Download a model** lists five models that were tested for this purpose. Eclipse shows which of them run on your GPU, on the CPU or not at all. Qwen3.5-4B is recommended (2.7 GB). The download comes from Hugging Face, can be stopped and continued, and is checked before use. This is the only time Eclipse uses the internet.
 - **Choose GGUF file** takes a chat model you already have. Check its publisher and license. Its quality is unknown to Eclipse.
 
-As a rough guide, at the default context: Qwen3.5-4B needs about 3.6 GB of free RAM on the CPU, the 8B and 9B models about 6 GB. On a GPU that holds the whole model, most of this is GPU memory instead. These are estimates and results without a GPU, not guarantees.
+As a rough guide, at the default context: Qwen3.5-4B needs about 3.6 GB of free RAM on the CPU, the 8B and 9B models about 6 GB. On a dedicated GPU that holds the whole model, most of this is GPU memory instead, and about 1 GB of free RAM is enough to start. These are estimates and results without a GPU, not guarantees.
 
 Memory and performance depend on model, quantization, runtime/backend, context and other applications. Eclipse estimates system RAM and dedicated VRAM separately; integrated/unified/shared memory is not an additional VRAM budget. No verified minimum memory or GPU-family guarantee is established here. CPU-only and GPU/split mechanisms exist but require native validation. Keep drivers compatible with the pinned runtime. Without a model, deterministic blocklists still work. **GPU only** never runs on the CPU alone; it shows an error instead.
 

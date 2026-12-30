@@ -112,6 +112,27 @@ For the accuracy of the whole pipeline, run this in `apps/desktop`. It uses the 
 cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<folder>\llama-server.exe" --model "<file>.gguf" --backend gpu --output result.json ../../evaluations/test_cases.json ../../evaluations/production_test_cases.json
 ```
 
+#### Memory with a dedicated GPU
+
+For Windows with a dedicated GPU that holds the whole model. It needs Python 3.9 or newer and, for this file, no other package.
+
+1. Restart the computer or note which programs are open, and use the same ones for every run.
+2. Start Eclipse, choose **GPU only** and close its window. Then start `python evaluations/measure_app_memory.py --output memory.json`. Wait 30 seconds: state "before the model".
+3. Open the window, start a session with a task, and wait until AI is ready. States "loading" and "loaded, no check yet". Wait another 30 seconds.
+4. Open 20 different pages, one after another, for 5 seconds each. States "checking" and "between checks".
+5. End the session and wait 30 seconds. State "after unloading". Press Ctrl+C and keep the output.
+
+- [ ] Every state appears. In `ai.log`, the start is "whole model", and the free RAM needed is 1024 MB.
+- [ ] The measured RAM of llama.cpp is at most the expected RAM (640 MB). Report both numbers if it is more.
+- [ ] The working set of llama.cpp does not grow from the fifth to the twentieth page.
+- [ ] After unloading, all of Eclipse is back at the value before the model, plus or minus 30 MB.
+- [ ] Little RAM: end the session, then start `python evaluations/measure_app_memory.py --leave-free 1150` and a session. The model starts on the GPU. The program fills RAM by itself, never leaves less than 900 MB and releases it at the end. Save your work first.
+- [ ] Too little RAM: set **Pause AI below this much free RAM** to 60000 and start a session. AI does not start, the message names the missing memory, and nothing else is affected. Set it back to 768: AI starts.
+- [ ] With an NVIDIA GPU and **CPU only**: `llama-server.exe` uses no dedicated GPU memory.
+- [ ] Block a website and minimize a program during these steps. Both still work.
+
+For accuracy, run the command below with `test_cases.json`, `supplemental_test_cases.json` and `political_test_cases.json`. On the CPU, these 166 cases gave 164 right decisions and 159 exact labels.
+
 ### 8. Removal
 
 - [ ] A removed task, limit and list entry is no longer in any file of `%LOCALAPPDATA%\ProjectEclipse`.
