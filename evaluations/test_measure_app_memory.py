@@ -65,7 +65,7 @@ class Memory(unittest.TestCase):
 
     def test_filling_memory_respects_the_limits(self):
         self.assertEqual(m.blocks_to_hold(2000 * MIB, 1100, 9000 * MIB), 28)
-        self.assertEqual(m.blocks_to_hold(2000 * MIB, 100, 9000 * MIB), 34, "900 MiB always stay free")
+        self.assertEqual(m.blocks_to_hold(2000 * MIB, 100, 9000 * MIB), 43, "it stops at 600 MiB")
         self.assertEqual(m.blocks_to_hold(2000 * MIB, 1100, 2100 * MIB), 1, "the page file is not filled")
         self.assertEqual(m.blocks_to_hold(1000 * MIB, 1100, 9000 * MIB), 0)
         self.assertEqual(m.hold_memory(1100, read=lambda: {}), [], "nothing without a measurement")

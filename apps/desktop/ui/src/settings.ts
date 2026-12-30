@@ -313,7 +313,7 @@ function ai() {
         number("threads-optional", "CPU threads", model.threads, 1, 128, (value) => setModel({ threads: value })),
         number("context", "Context size in tokens", model.contextTokens, 1024, 32768, (value) => setModel({ contextTokens: value })),
         number("load-timeout", "Longest model start in seconds", model.loadTimeoutSeconds, 10, 900, (value) => setModel({ loadTimeoutSeconds: value })),
-        number("ram-floor", "Pause AI below this much free RAM (MB)", resources.ramFloorMib, 256, 65536, (value) => setResources({ ramFloorMib: value })),
+        number("ram-floor", "Pause AI below this much free RAM (MB)", resources.ramFloorMib, 256, 65536, (value) => setResources({ ramFloorMib: value }), "Not used while a dedicated GPU holds the whole model."),
         number("vram-floor", "Pause AI below this much free GPU memory (MB)", resources.vramFloorMib, 0, 65536, (value) => setResources({ vramFloorMib: value })),
         number("cooldown", "Wait before resuming in seconds", resources.cooldownSeconds, 10, 3600, (value) => setResources({ cooldownSeconds: value })),
         number("unload", "Unload the model after a session in seconds", resources.releaseDelaySeconds, 0, 3600, (value) => setResources({ releaseDelaySeconds: value })),

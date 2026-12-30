@@ -71,7 +71,21 @@ With AVX2 only (the usual case on PCs) the peak was 2728 MiB with and 2726 MiB w
 
 ### Memory with a Dedicated GPU
 
-Reported from a Windows PC with 8 GB of GPU memory and Qwen3.5-4B Q4_K_M: about 250 MB for Eclipse without the model, 780 MB while pages are checked, and about 700 MB more that had to be free. The first two are measurements of the user. The third was not memory in use: Eclipse asked for **1408 MB** of free RAM, 640 MB for the runtime and a reserve of 768 MB. While the model runs, half of that reserve was already enough. A start now needs **1024 MB**, 640 and 384.
+Measured by the project owner on a Windows 11 laptop with 8 GB of dedicated GPU memory and Qwen3.5-4B Q4_K_M, all processes of Eclipse together:
+
+| State | RAM, about |
+| --- | --- |
+| Without the model | 250 MB |
+| Peak while the model loads | 800 to 850 MB |
+| Checking websites on the GPU | 350 MB |
+
+Loading therefore adds 600 MB at most, and most of it is given back. An earlier, single reading during checks was 780 MB.
+
+| Free RAM needed to load the whole model onto a dedicated GPU | MB |
+| --- | --- |
+| First: 640 for the runtime, 768 in reserve | 1408 |
+| Later: 640 and 384. Never tested on a real computer | 1024 |
+| Now, by decision of the owner: no reserve, and no limit afterwards | 600 |
 
 **Not measured by the project: the application with CUDA or a real Vulkan driver.** The container has no GPU. The parts below come from three sources.
 
@@ -86,10 +100,10 @@ Reported from a Windows PC with 8 GB of GPU memory and Qwen3.5-4B Q4_K_M: about 
 | Buffers for transfers and results | 13 | 1 | yes |
 | Weights, context, embeddings | 0 | 1 | |
 | Extra peak while loading | 0 | 1 | |
-| GPU driver and CUDA | about 300 to 360 | 3, and the report above | mostly; the drivers of unused interfaces are not |
-| Estimate used by Eclipse | 640 | | |
+| GPU driver and CUDA | about 300 to 360 | 3 | mostly; the drivers of unused interfaces are not |
+| Needed to load, as decided | 600 | | |
 
-From source 3, without the 552 MiB of host buffers that Eclipse keeps on the GPU: 491 MiB at the end of loading, 584 MiB after the first request. It then rose to 870 MiB during 60 cases. Ollama keeps more state copies than the two of Eclipse, which would explain it, but this was not checked. The report gives 780 − 250 = 530 MB for everything that a session adds. The estimate of 640 MB therefore stays. It is not proven for every driver, which is why the acceptance steps compare it with the measured peak.
+From source 3, without the 552 MiB of host buffers that Eclipse keeps on the GPU: 491 MiB at the end of loading, 584 MiB after the first request. It then rose to 870 MiB during 60 cases. Ollama keeps more state copies than the two of Eclipse, which would explain it, but this was not checked. The 600 MB rest on the measurements of one computer with one model. Other drivers or larger models may need more; llama.cpp then takes it from the page file or reports that memory was refused.
 
 GPU memory reported by llama.cpp: weights 2603.5 MiB with the embeddings once, context 64, state 50, calculating 58. Eclipse counted the embeddings twice (515 MiB); that is corrected. The new estimate is 3446 MiB. With the 742 MiB that CUDA took besides the buffers in source 3, the need is about 3517 MiB; the separate margin of 768 MiB covers the difference.
 

@@ -137,7 +137,15 @@ async fn damaged_models_are_reported() {
     let factory = LlamaFactory::new(Some(runtime));
     let config = ModelConfig { model_path: Some(cut.to_string_lossy().into_owned()), ..Default::default() };
     assert!(factory.check(&config).is_ok(), "the header itself is intact");
-    let cpu = Attempt { device: None, whole: false, compact: false, separate: false, ram_mib: 0, vram_mib: 0 };
+    let cpu = Attempt {
+        device: None,
+        whole: false,
+        host_weights: true,
+        compact: false,
+        separate: false,
+        ram_mib: 0,
+        vram_mib: 0,
+    };
     let error = factory.start(&config, &ResourceConfig::default(), &cpu).await.err();
     println!("error: {error:?}");
     assert!(error.is_some());

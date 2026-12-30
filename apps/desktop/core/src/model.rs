@@ -215,13 +215,14 @@ impl Default for ModelConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ResourceConfig {
-    /// Suspend AI if less RAM than this stays available.
+    /// Suspend AI if less RAM than this stays available, and leave it free when the model is
+    /// loaded. Not used if a dedicated GPU holds the whole model.
     pub ram_floor_mib: u64,
     /// Suspend AI if less dedicated GPU memory than this stays free.
     pub vram_floor_mib: u64,
     /// GPU memory left free when the model is loaded.
     pub vram_margin_mib: u64,
-    /// RAM for llama.cpp and the GPU driver when the whole model is on the GPU. An earlier
+    /// RAM for llama.cpp and the GPU driver when a part of the model stays in RAM. An earlier
     /// version stored an estimate that was too high as `gpuRamOverheadMib`.
     pub gpu_host_ram_mib: u64,
     /// How long a limit must be exceeded before AI is suspended.

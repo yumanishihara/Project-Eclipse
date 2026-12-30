@@ -224,6 +224,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let manager =
         InferenceManager::new(Arc::new(LlamaFactory::new(Some(runtime))), Arc::new(platform::SystemMonitor::default()));
     let manager = Arc::new(manager.with_log(directory.join("ai.log")));
+    manager.log_launch();
     let engine = Engine::open(&directory, manager)?;
     app.manage(engine.clone());
 

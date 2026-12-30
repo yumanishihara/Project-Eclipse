@@ -45,6 +45,7 @@ pub struct MockFactory {
     shared: Arc<Shared>,
     problem: Mutex<Option<ConfigProblem>>,
     failing: Mutex<Vec<BackendMode>>,
+    failure: Mutex<String>,
     gpus: Mutex<Vec<Device>>,
     discovery_time: Mutex<Duration>,
     checks: AtomicUsize,
@@ -61,6 +62,7 @@ impl Default for MockFactory {
             shared: Default::default(),
             problem: Default::default(),
             failing: Default::default(),
+            failure: Mutex::new("Simulated start failure.".into()),
             gpus: Default::default(),
             discovery_time: Default::default(),
             checks: Default::default(),
@@ -108,6 +110,10 @@ impl MockFactory {
     }
     pub fn fail_backend(&self, backend: BackendMode) {
         self.failing.lock().unwrap().push(backend);
+    }
+    /// What a failing start reports.
+    pub fn set_failure(&self, message: &str) {
+        *self.failure.lock().unwrap() = message.into();
     }
     pub fn clear_failures(&self) {
         self.failing.lock().unwrap().clear();
@@ -189,7 +195,7 @@ impl RuntimeFactory for MockFactory {
         let load_time = *self.load_time.lock().unwrap();
         tokio::time::sleep(load_time).await;
         if self.failing.lock().unwrap().contains(&backend) {
-            return Err("Simulated start failure.".into());
+            return Err(self.failure.lock().unwrap().clone());
         }
         let alive = Arc::new(AtomicBool::new(true));
         *self.current.lock().unwrap() = Some(alive.clone());

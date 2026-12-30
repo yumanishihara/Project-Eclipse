@@ -7,8 +7,8 @@ itself: before the model, loading, loaded, checking, between checks, after unloa
 it and prints the table. It only reads: process names, memory counters and the lines Eclipse writes
 to its own content-free `ai.log`. Nothing about pages, tasks or windows is read or saved.
 
-`--leave-free 1100` additionally fills RAM until about 1100 MiB are free, to test a start with
-little RAM. It never leaves less than 900 MiB, and the memory is released when the program ends.
+`--leave-free 700` additionally fills RAM until about 700 MiB are free, to test a start with
+little RAM. It stops filling at 600 MiB, and the memory is released when the program ends.
 """
 
 import argparse
@@ -32,7 +32,7 @@ GROUPS = ("application", "window", "messaging", "llama.cpp")
 STATES = ("before the model", "loading", "loaded, no check yet", "checking", "between checks", "after unloading")
 # A check keeps at least one core partly busy. Waiting for requests needs almost no time.
 BUSY_CORES = 0.05
-LEAST_FREE_MIB, LEAST_COMMIT_MIB, BLOCK_MIB = 900, 2048, 32
+LEAST_FREE_MIB, LEAST_COMMIT_MIB, BLOCK_MIB = 600, 2048, 32
 VALUES = ("working_set", "private_working_set", "shared", "commit", "peak_working_set", "virtual",
           "gpu_dedicated", "gpu_shared")
 

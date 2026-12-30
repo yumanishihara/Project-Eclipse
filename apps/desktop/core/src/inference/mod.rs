@@ -164,6 +164,8 @@ pub struct Attempt {
     pub device: Option<Device>,
     /// Everything on the GPU. Otherwise llama.cpp shares the layers between GPU and CPU.
     pub whole: bool,
+    /// Weights of the model are in RAM, so it needs more of it.
+    pub host_weights: bool,
     /// On the CPU: without a faster but larger arrangement of the weights.
     pub compact: bool,
     /// On the CPU: keeps the instructions for pages while the model answers other questions.
@@ -173,6 +175,11 @@ pub struct Attempt {
 }
 
 impl Attempt {
+    /// All weights are in the memory of a dedicated GPU, and only the program itself is in RAM.
+    pub fn only_on_gpu(&self) -> bool {
+        self.whole && !self.host_weights
+    }
+
     /// The expected need, for the log and the settings.
     pub fn estimate(&self) -> String {
         match &self.device {

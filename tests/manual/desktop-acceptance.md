@@ -122,12 +122,14 @@ For Windows with a dedicated GPU that holds the whole model. It needs Python 3.9
 4. Open 20 different pages, one after another, for 5 seconds each. States "checking" and "between checks".
 5. End the session and wait 30 seconds. State "after unloading". Press Ctrl+C and keep the output.
 
-- [ ] Every state appears. In `ai.log`, the start is "whole model", and the free RAM needed is 1024 MB.
-- [ ] The measured RAM of llama.cpp is at most the expected RAM (640 MB). Report both numbers if it is more.
+- [ ] Every state appears. In `ai.log`, the start is "whole model" with "about 600 MB of RAM", and a line after the start of Eclipse says how much RAM was free.
+- [ ] The peak of all of Eclipse is at most 850 MB. "Before the model" is about 250 MB, "checking" about 350 MB. Report all three.
 - [ ] The working set of llama.cpp does not grow from the fifth to the twentieth page.
 - [ ] After unloading, all of Eclipse is back at the value before the model, plus or minus 30 MB.
-- [ ] Little RAM: end the session, then start `python evaluations/measure_app_memory.py --leave-free 1150` and a session. The model starts on the GPU. The program fills RAM by itself, never leaves less than 900 MB and releases it at the end. Save your work first.
-- [ ] Too little RAM: set **Pause AI below this much free RAM** to 60000 and start a session. AI does not start, the message names the missing memory, and nothing else is affected. Set it back to 768: AI starts.
+- [ ] Little RAM: end the session, then start `python evaluations/measure_app_memory.py --leave-free 700` and a session. The model starts on the GPU. Use Eclipse for a minute: AI keeps working although less than 600 MB are free, and does not pause. The program fills RAM by itself, stops filling at 600 MB and releases everything at the end. The computer can become slow, so save your work first.
+- [ ] Too little RAM: keep other programs open until Task Manager shows less than 600 MB available, then start a session. AI does not start, the message says "600 MB must be free" and how much is, and the blocklist still works. Close programs: AI starts within about two minutes. If you do not get below 600 MB, note "not run".
+- [ ] Set **Pause AI below this much free RAM** to 60000: AI still starts on the GPU, because the setting does not apply there. With **CPU only** it does not start. Set it back to 768.
+- [ ] Too little GPU memory: start a program that uses most of it, such as a game, then a session with **GPU only**. The model is shared with the CPU, or the message says how much GPU memory is missing.
 - [ ] With an NVIDIA GPU and **CPU only**: `llama-server.exe` uses no dedicated GPU memory.
 - [ ] Block a website and minimize a program during these steps. Both still work.
 

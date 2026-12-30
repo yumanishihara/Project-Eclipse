@@ -203,15 +203,22 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 
 Before loading, the manager asks llama.cpp for its devices and estimates RAM and dedicated GPU memory for whole-GPU, split and CPU-only placement. Dedicated GPUs precede integrated GPUs and CUDA precedes Vulkan. Integrated GPUs and unified memory count as ordinary system RAM, not as an additional budget. The estimate uses the layout in the model header, the context length and measured working memory of the pinned release; it is not a guaranteed limit. On the CPU, Eclipse uses the faster arrangement of the weights if there is room for it and the compact one (`--no-repack`) otherwise.
 
-A start needs its estimated RAM and a reserve. Eclipse itself is already running then, so its own memory is not counted again. The reserve is the setting **Pause AI below this much free RAM** (768 MB), and half of it with the whole model on a dedicated GPU, because such a model holds little RAM and unloading it frees little. The same reserve applies to the start and while the model runs:
+Free RAM is checked once, before the model is loaded. Eclipse itself is already running then, so its own memory is not counted again. All values are in units of 1024 × 1024 bytes, like in Task Manager:
 
-| Placement | RAM of the runtime | Reserve | Free RAM needed |
-| --- | --- | --- | --- |
-| Whole model on a dedicated GPU | 640 MB | 384 MB | 1024 MB |
-| Shared between GPU and CPU | 640 MB, the embeddings and the layers on the CPU | 768 MB | the sum |
-| CPU, integrated GPU, unified memory | the whole model, context and working memory | 768 MB | the sum |
+| Placement | Free RAM needed to load | While it runs |
+| --- | --- | --- |
+| Whole model on a dedicated GPU | 600 MB, without a reserve | No limit for RAM. Only a real failure ends it |
+| Shared between GPU and CPU | 640 MB, the embeddings, the layers on the CPU, and the reserve | AI pauses if less than the reserve stays free |
+| All layers on a GPU, but the file has weights that always stay in RAM | 640 MB, these weights and the reserve | the same |
+| CPU, integrated GPU, unified memory | The whole model, context, working memory and the reserve | the same |
 
-The 640 MB cover the program with the vocabulary, two state checkpoints, buffers for transfers and the GPU driver. The [validation record](../../tests/manual/phase-ii-validation.md#memory-with-a-dedicated-gpu) lists what was measured. With less RAM, AI pauses, says how much is missing and tries again every two minutes.
+The reserve is the setting **Pause AI below this much free RAM**, 768 MB at first. The 600 MB are what loading added at most on the computer of the project owner, see the [validation record](../../tests/manual/phase-ii-validation.md#memory-with-a-dedicated-gpu). Before Eclipse is started, 850 MB should be free: about 250 MB for Eclipse and the 600 MB. Eclipse writes the free RAM at its start to `ai.log` but always starts, because everything besides AI works with less.
+
+GPU memory is a separate condition in each case. It is still watched while the model runs: if less than 256 MB stay free, another program needs it and AI pauses.
+
+With too little memory, AI pauses, says whether RAM or GPU memory is missing, and checks again after two minutes. If llama.cpp is refused memory while loading, the start fails with the same distinction. After four failed starts, with growing pauses, Eclipse waits for **Try again** or the next session. While weights are loaded into RAM, the start is stopped if less than half of the reserve is left for three seconds. A start on a dedicated GPU is not, because it may use the RAM it asked for.
+
+Without a reserve, Windows may move memory of other programs to the page file while the model loads, which can slow the computer for a moment.
 
 A check has the time set by the user. Waiting for other requests is not counted as a failure of the model. After three checks in a row without an answer in time, the manager asks the runtime itself: if it answers within 45 seconds it stays loaded, and Eclipse says that the model is too slow for the limit; otherwise it is restarted. A runtime that ended or gives invalid answers is restarted after a growing pause. After four failures it waits for the user, a changed setting or the next session. Ten minutes of successful work clear earlier failures.
 
@@ -240,7 +247,7 @@ Smaller batches and a quantized context were measured and not adopted: they save
 
 The window shows the expected memory (estimate), what llama.cpp reports, and the memory of the process as measured by the system, each named as such. `ai.log` in the data folder also records the GPUs found, free memory, failures and measurements. It is limited to about 128 KB and contains nothing about pages, tasks or folders.
 
-The model is loaded when a session needs it and released when the session ends, unless the user sets a delay. During the session it stays loaded. While loading, RAM starvation stops the attempt; a loaded runtime is supervised for sustained memory pressure and can pause and retry with backoff. Without a session the engine makes no AI decision, whether or not the model is still in memory: requests are refused, running ones are canceled, and saved labels are deleted.
+The model is loaded when a session needs it and released when the session ends, unless the user sets a delay. During the session it stays loaded. While loading weights into RAM, starvation stops the attempt; a loaded runtime is supervised for sustained memory pressure as described above and can pause and retry with backoff. Without a session the engine makes no AI decision, whether or not the model is still in memory: requests are refused, running ones are canceled, and saved labels are deleted.
 
 The model file is read again only if its path, size or time changed. Looking for devices, loading and requests have time limits and stop when they are no longer needed. A new runtime starts only after the previous process has ended. If Eclipse crashes, the runtime ends too: by a job object on Windows, a parent-death signal on Linux and a watching process on macOS.
 

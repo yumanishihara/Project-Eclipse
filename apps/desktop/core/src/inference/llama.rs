@@ -759,8 +759,15 @@ mod tests {
         let resources = ResourceConfig::default();
         let device = parse_devices("  CUDA0: NVIDIA GeForce RTX 5050 (8151 MiB, 7000 MiB free)").remove(0);
         let line = |config: &ModelConfig, device: Option<&Device>, whole| {
-            let attempt =
-                Attempt { device: device.cloned(), whole, compact: false, separate: false, ram_mib: 0, vram_mib: 0 };
+            let attempt = Attempt {
+                device: device.cloned(),
+                whole,
+                host_weights: !whole,
+                compact: false,
+                separate: false,
+                ram_mib: 0,
+                vram_mib: 0,
+            };
             arguments(config, &resources, &attempt, "m.gguf", 1234).join(" ")
         };
         let gpu = line(&config, Some(&device), false);
@@ -777,7 +784,15 @@ mod tests {
         let other = line(&other, None, false);
         assert!(!other.contains("--load-mode") && !other.contains("--ctx-checkpoints"));
         assert!(cpu.contains("--parallel 1 --ctx-size 2048") && !cpu.contains("--kv-unified"));
-        let two = Attempt { device: None, whole: false, compact: true, separate: true, ram_mib: 0, vram_mib: 0 };
+        let two = Attempt {
+            device: None,
+            whole: false,
+            host_weights: true,
+            compact: true,
+            separate: true,
+            ram_mib: 0,
+            vram_mib: 0,
+        };
         let two = arguments(&config, &resources, &two, "m.gguf", 1234).join(" ");
         assert!(two.contains("--parallel 2 --ctx-size 3072") && two.contains("--kv-unified --no-repack"));
         let fixed = ModelConfig { gpu_layers: Some(12), ..config };

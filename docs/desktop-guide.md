@@ -28,7 +28,7 @@ Eclipse does not include a model. Open **Settings → AI**:
 - **Download a model** lists five models that were tested for this purpose. Eclipse shows which of them run on your GPU, on the CPU or not at all. Qwen3.5-4B is recommended (2.7 GB). The download comes from Hugging Face, can be stopped and continued, and is checked before use. This is the only time Eclipse uses the internet.
 - **Choose GGUF file** takes a chat model you already have. Check its publisher and license. Its quality is unknown to Eclipse.
 
-As a rough guide, at the default context: Qwen3.5-4B needs about 3.6 GB of free RAM on the CPU, the 8B and 9B models about 6 GB. On a dedicated GPU that holds the whole model, most of this is GPU memory instead, and about 1 GB of free RAM is enough to start. These are estimates and results without a GPU, not guarantees.
+As a rough guide, at the default context: Qwen3.5-4B needs about 3.6 GB of free RAM on the CPU, the 8B and 9B models about 6 GB. On a dedicated GPU that holds the whole model, most of this is GPU memory instead, and 600 MB of free RAM are enough to load it while Eclipse runs, or 850 MB before Eclipse is started. These are estimates and results without a GPU, not guarantees.
 
 Memory and performance depend on model, quantization, runtime/backend, context and other applications. Eclipse estimates system RAM and dedicated VRAM separately; integrated/unified/shared memory is not an additional VRAM budget. No verified minimum memory or GPU-family guarantee is established here. CPU-only and GPU/split mechanisms exist but require native validation. Keep drivers compatible with the pinned runtime. Without a model, deterministic blocklists still work. **GPU only** never runs on the CPU alone; it shows an error instead.
 
@@ -114,7 +114,7 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 | llama.cpp is missing | Install Eclipse again, or choose your own `llama-server.exe` under **Advanced**. |
 | AI error | Read the message under **Settings → AI** and choose **Try again**. Update the GPU driver, or choose **CPU only**. |
 | AI runs on the CPU although there is a GPU, or **GPU only** shows an error | The reason is shown under **Settings → AI**, with details in `ai.log` (**Settings → Privacy → Open data folder**). Update the GPU driver, close programs that use much GPU memory, then choose **Try again**. "No GPU support" means that a CPU-only `llama-server` is in use: install Eclipse again, or choose **Use the included version** under **Advanced**. |
-| AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, choose a smaller model or lower the limits under **Advanced**. |
+| AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, or choose a smaller model. The limits under **Advanced** can be lowered; the one for RAM does not apply while a dedicated GPU holds the whole model. |
 | Websites stay open during a session | Look at the button of the extension: "!" means that Eclipse cannot check pages now, "…" that the model is loading. The page, the popup and the main window of Eclipse say why. |
 | Page checks take too long | Use the GPU, a smaller model, or a longer limit. |
 | A page is not checked | A check needs a session, a clear task and the permission to read pages. Private sites, the whitelist and pages with a password field are skipped. Reload pages that were open before the extension was installed. The popup shows the reason. |

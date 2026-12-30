@@ -6,7 +6,8 @@
 
 use super::diagnostics::Diagnostics;
 use super::resources::{
-    plan, ram_floor, required_ram, MemorySample, PressureGauge, ProcessMemory, Refusal, Request, ResourceMonitor, Usage,
+    describe_launch, plan, required_ram, MemorySample, PressureGauge, ProcessMemory, Refusal, Request, ResourceMonitor,
+    Usage,
 };
 use super::{
     parse_output, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError,
@@ -46,6 +47,8 @@ const RECHECK: Duration = Duration::from_secs(30);
 const CHECK_LIMIT: Duration = Duration::from_secs(30);
 /// How long RAM may be nearly used up before loading is stopped.
 const MAX_STARVATION: Duration = Duration::from_secs(3);
+/// Added when llama.cpp could not get memory while loading. Only a few attempts follow then.
+const ALLOCATION_FAILED: &str = "Close programs you do not need, then choose Try again.";
 /// Added when too little memory is free. The next attempt follows without the user.
 const FREE_MEMORY: &str = "Closing programs or browser tabs you do not need helps. Eclipse tries again on its own.";
 
@@ -210,6 +213,11 @@ impl InferenceManager {
     /// The GPUs of this computer. Loads no model.
     pub async fn devices(&self, config: &ModelConfig) -> DeviceReport {
         self.factory.devices(config).await
+    }
+
+    /// Records the free RAM before Eclipse and its windows take theirs. Nothing depends on it.
+    pub fn log_launch(&self) {
+        self.log.write(&describe_launch(self.monitor.sample(None).ram_available_mib));
     }
 
     /// Measured memory of the runtime, if one is loaded.
@@ -639,7 +647,7 @@ impl InferenceManager {
                     self.log.write("Stopped loading: no longer needed.");
                     return self.report(AiPhase::Idle, None);
                 }
-                _ = self.starvation(demand) => {
+                _ = self.starvation(demand, &attempt) => {
                     let reason = "System RAM ran out while the model was loading.";
                     return self.suspend(life, demand, reason.into());
                 }
@@ -688,15 +696,22 @@ impl InferenceManager {
                 }
             }
         }
-        if chosen == BackendMode::Gpu {
+        if is_memory_problem(&problem) {
+            problem = format!("{problem} {ALLOCATION_FAILED}");
+        } else if chosen == BackendMode::Gpu {
             problem += " Update the GPU driver, or choose Automatic or CPU only.";
         }
         self.fail(life, problem).await;
     }
 
-    /// Ends when so little RAM is left during loading that the whole computer suffers.
-    async fn starvation(&self, demand: &Demand) {
-        let limit = ram_floor(&demand.resources, Usage::Gpu);
+    /// Ends when so little RAM is left while weights are loaded into it that the whole computer
+    /// suffers. A model that goes to the GPU takes a known, small amount, so its start continues
+    /// unless the memory is really refused.
+    async fn starvation(&self, demand: &Demand, attempt: &Attempt) {
+        if attempt.only_on_gpu() {
+            return std::future::pending().await;
+        }
+        let limit = demand.resources.ram_floor_mib / 2;
         let mut since = None;
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -730,11 +745,8 @@ impl InferenceManager {
             if demand.model.runtime_path.is_some() { "another" } else { "included" },
         ));
         self.log.write(&format!(
-            "Free RAM {} of {} MB, reserve {} MB, or {} MB with the whole model on a GPU.",
-            memory.ram_available_mib,
-            memory.ram_total_mib,
-            demand.resources.ram_floor_mib,
-            ram_floor(&demand.resources, Usage::Gpu),
+            "Free RAM {} of {} MB, reserve {} MB, or none with the whole model on a dedicated GPU.",
+            memory.ram_available_mib, memory.ram_total_mib, demand.resources.ram_floor_mib,
         ));
         if mode == BackendMode::Cpu {
             return;
@@ -770,10 +782,15 @@ fn megabytes(value: Option<u64>) -> String {
 }
 
 /// llama.cpp's own report decides, not the plan.
+/// Whether llama.cpp was refused memory, see `memory_problem` in `llama.rs`.
+fn is_memory_problem(message: &str) -> bool {
+    ["ran out of memory", "Not enough system RAM", "could not get the memory"].iter().any(|text| message.contains(text))
+}
+
 fn usage(attempt: &Attempt, backend: &str) -> Usage {
     match &attempt.device {
         None => Usage::Cpu,
-        Some(_) if attempt.whole && backend.starts_with("GPU:") => Usage::Gpu,
+        Some(_) if attempt.only_on_gpu() && backend.starts_with("GPU:") => Usage::Gpu,
         Some(_) => Usage::Shared,
     }
 }
@@ -948,7 +965,7 @@ mod tests {
                 "2891 MB",
                 "Free RAM 1708 of",
                 "GPU Mock0: Mock GPU, 8192",
-                "about 640 MB of RAM",
+                "about 600 MB of RAM",
                 "(estimated)",
                 "Ready. GPU",
                 "Unloaded.",
@@ -959,32 +976,110 @@ mod tests {
         }
     }
 
-    /// 640 MB for the program and 384 MB in reserve, which also is the limit while it runs.
-    #[tokio::test(start_paused = true)]
-    async fn the_gpu_starts_with_the_ram_it_needs_and_waits_with_less() {
+    /// A computer with a dedicated GPU for the whole model and this much free RAM.
+    fn with_gpu(available: u64) -> (Arc<MockFactory>, Arc<MockMonitor>, Arc<InferenceManager>) {
         let (factory, monitor) = (Arc::new(MockFactory::default()), Arc::new(MockMonitor::default()));
         factory.add_gpu();
         factory.set_model_size(2891);
-        monitor.set_available(1023);
+        monitor.set_available(available);
         let manager = manager(&factory, &monitor);
-        manager.step().await;
+        (factory, monitor, manager)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_gpu_starts_with_600_mb_and_waits_with_less() {
+        let (factory, monitor, manager) = with_gpu(599);
+        // Many steps, but no attempt and no endless search for GPUs.
+        for _ in 0..100 {
+            manager.step().await;
+        }
         let status = manager.status();
         assert_eq!((status.phase, factory.starts()), (AiPhase::Suspended, 0));
         let message = status.message.unwrap();
-        assert!(message.contains("about 1024 MB must be free") && message.contains("1023 MB are"), "{message}");
+        assert!(message.contains("600 MB must be free, 599 MB are") && message.contains("system RAM"), "{message}");
         assert!(message.ends_with(FREE_MEMORY), "{message}");
-        // The next attempt follows without the user.
-        monitor.set_available(1024);
+        // The next attempt follows without the user, but not at once.
+        monitor.set_available(600);
+        manager.step().await;
+        assert_eq!(factory.starts(), 0);
         tokio::time::advance(Duration::from_secs(121)).await;
         manager.step().await;
         assert_eq!((manager.status().phase, manager.status().backend.as_deref()), (AiPhase::Ready, Some(GPU)));
-        // What the start itself takes does not pause the model.
-        monitor.set_available(1024 - 640);
-        for _ in 0..20 {
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_model_on_the_gpu_keeps_working_with_little_ram() {
+        let (factory, monitor, manager) = with_gpu(600);
+        manager.step().await;
+        assert_eq!(manager.status().phase, AiPhase::Ready);
+        for available in [599, 100, 0] {
+            monitor.set_available(available);
+            for _ in 0..60 {
+                manager.step().await;
+                tokio::time::advance(Duration::from_secs(1)).await;
+            }
+            assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 1), "{available} MB");
+            assert!(manager.classify("t", &input("a"), LIMIT).await.is_ok());
+        }
+        // Each new start needs the 600 MB again: after a crash and in the next session.
+        factory.crash();
+        for _ in 0..60 {
             manager.step().await;
             tokio::time::advance(Duration::from_secs(1)).await;
         }
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Suspended, 1));
+        monitor.set_available(600);
+        tokio::time::advance(Duration::from_secs(121)).await;
+        manager.step().await;
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 2));
+        manager.set_demand(|demand| demand.wanted = false);
+        manager.step().await;
+        monitor.set_available(599);
+        manager.set_demand(|demand| demand.wanted = true);
+        manager.step().await;
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Suspended, 2));
+    }
+
+    /// Loading may use up the 600 MB. Only memory that is really refused stops it.
+    #[tokio::test(start_paused = true)]
+    async fn loading_on_the_gpu_may_use_the_ram_it_asked_for() {
+        let (factory, monitor, manager) = with_gpu(600);
+        factory.set_load_time(Duration::from_secs(60));
+        let loading = tokio::spawn({
+            let manager = manager.clone();
+            async move { manager.step().await }
+        });
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        monitor.set_available(0);
+        loading.await.unwrap();
         assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn refused_memory_is_reported_and_tried_only_a_few_times() {
+        for (failure, resource) in [
+            ("The GPU ran out of memory while the model was loading.", "The GPU ran out of memory"),
+            ("Not enough system RAM to load the model.", "Not enough system RAM"),
+        ] {
+            let (factory, _, manager) = with_gpu(700);
+            manager.set_demand(|demand| demand.model.backend = BackendMode::Gpu);
+            factory.fail_backend(BackendMode::Gpu);
+            factory.set_failure(failure);
+            for _ in 0..1000 {
+                manager.step().await;
+                tokio::time::advance(Duration::from_secs(1)).await;
+            }
+            let status = manager.status();
+            assert_eq!((status.phase, factory.starts()), (AiPhase::Failed, MAX_START_FAILURES as usize));
+            let message = status.message.unwrap();
+            assert!(message.contains(resource) && message.ends_with(ALLOCATION_FAILED), "{message}");
+            assert!(!message.contains("driver"), "{message}");
+            // "Try again" works when the memory is available.
+            factory.clear_failures();
+            manager.set_demand(|demand| demand.retry += 1);
+            manager.step().await;
+            assert_eq!(manager.status().phase, AiPhase::Ready);
+        }
     }
 
     #[tokio::test(start_paused = true)]
@@ -1036,7 +1131,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn memory_that_disappears_while_loading_stops_the_start() {
         let (factory, monitor) = (Arc::new(MockFactory::default()), Arc::new(MockMonitor::default()));
-        factory.add_gpu();
+        // Weights go to RAM here.
         factory.set_load_time(Duration::from_secs(60));
         let manager = manager(&factory, &monitor);
         let loading = tokio::spawn({
@@ -1051,7 +1146,7 @@ mod tests {
         assert_eq!((manager.status().phase, factory.running()), (AiPhase::Suspended, 0));
         assert!(manager.status().message.unwrap().contains("System RAM ran out"));
         // It continues by itself when memory is free again.
-        monitor.set_available(1708);
+        monitor.set_available(9000);
         factory.set_load_time(Duration::ZERO);
         tokio::time::advance(Duration::from_secs(121)).await;
         manager.step().await;

@@ -311,6 +311,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "The memory could not be measured." }
           $states = (Get-Content build/memory.json -Raw | ConvertFrom-Json -AsHashtable).summary
           if (-not ($states.Values | Where-Object { $_.groups["llama.cpp"].working_set.peak -gt 20 })) { throw "llama.cpp was not measured." }
+          if (-not (Select-String "$env:LOCALAPPDATA/ProjectEclipse/ai.log" -Pattern "Eclipse starts with \d+ MB")) { throw "The free RAM at the start was not recorded." }
           if (-not $states.ContainsKey("after unloading")) { throw "The model was not unloaded." }
           Stop-Process $process
           Start-Process "$app/uninstall.exe" /S -Wait

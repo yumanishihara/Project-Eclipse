@@ -70,7 +70,7 @@ Already in the base commit, now measured:
 | --- | --- | --- |
 | No memory-mapped copy (`--load-mode`) | Peak while loading, active, steady | **Measured** 3068 instead of 5136 MiB on a processor with AMX |
 | Two state checkpoints | Active, steady | **Measured** none would save 78 MiB more, but takes half as long again |
-| Whole model on the GPU, including the embeddings | RAM in all states | **Measured** on a software GPU: 502 MiB less RAM and the same GPU memory. A user reported about 530 MB for everything a session adds |
+| Whole model on the GPU, including the embeddings | RAM in all states | **Measured** on a software GPU: 502 MiB less RAM and the same GPU memory. |
 | Model released after a session, no preloading | Idle | Tested; the process ends |
 
 New in Phase II:
@@ -81,7 +81,7 @@ New in Phase II:
 | `--no-repack` when RAM is short | The weights for faster calculation exist twice | Peak, active, steady | **Measured** 337 MiB less with AMX, nothing with AVX2 |
 | Memory of the GPU in use | The largest GPU was measured | No memory; correct choice and pause | Simulated |
 | No model use outside sessions, and starts that can be stopped | Some paths ignored the session; a second process could overlap | Idle, short peaks of two processes | Tested with a real runtime |
-| The reserve for a start on a dedicated GPU is the one that applies while it runs | 1408 MB had to be free, although 1024 MB are enough | No memory. AI starts with 384 MB less free RAM | Calculated from measured values; [details](phase-ii-validation.md#memory-with-a-dedicated-gpu) |
+| Loading onto a dedicated GPU needs 600 MB of free RAM, without a reserve, and a loaded model stays | 1408 MB had to be free, and AI paused below 384 MB | No memory. AI starts with 808 MB less free RAM | Measured by the owner on one laptop; [details](phase-ii-validation.md#memory-with-a-dedicated-gpu) |
 | Unused GPU interfaces are hidden from the runtime | Their drivers were loaded, and CUDA created a context even for the CPU | Loading, active, steady | **Measured** 64 MiB on Linux; not measured on Windows |
 | The embeddings count once for GPU memory | They were counted twice | No memory. The whole model fits with 515 MB less free GPU memory | **Measured** size of the weights on the GPU |
 | Closed windows release their web view | Hidden windows stayed loaded | Idle | Windows CI: one web view with the window, none without it. The amount of memory was not measured |
