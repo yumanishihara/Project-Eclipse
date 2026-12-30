@@ -89,7 +89,7 @@ Reported from a Windows PC with 8 GB of GPU memory and Qwen3.5-4B Q4_K_M: about 
 | GPU driver and CUDA | about 300 to 360 | 3, and the report above | mostly; the drivers of unused interfaces are not |
 | Estimate used by Eclipse | 640 | | |
 
-From source 3, without the 552 MiB of host buffers that Eclipse keeps on the GPU: 491 MiB at the end of loading, 584 MiB after the first request with its state copies. The report gives 780 − 250 = 530 MB for everything that a session adds. The estimate of 640 MB therefore stays: it is 56 MiB above the highest known value.
+From source 3, without the 552 MiB of host buffers that Eclipse keeps on the GPU: 491 MiB at the end of loading, 584 MiB after the first request. It then rose to 870 MiB during 60 cases. Ollama keeps more state copies than the two of Eclipse, which would explain it, but this was not checked. The report gives 780 − 250 = 530 MB for everything that a session adds. The estimate of 640 MB therefore stays. It is not proven for every driver, which is why the acceptance steps compare it with the measured peak.
 
 GPU memory reported by llama.cpp: weights 2603.5 MiB with the embeddings once, context 64, state 50, calculating 58. Eclipse counted the embeddings twice (515 MiB); that is corrected. The new estimate is 3446 MiB. With the 742 MiB that CUDA took besides the buffers in source 3, the need is about 3517 MiB; the separate margin of 768 MiB covers the difference.
 
@@ -102,7 +102,7 @@ GPU memory reported by llama.cpp: weights 2603.5 MiB with the embeddings once, c
 
 So the earlier options still work, and there are no staging buffers left to reduce: llama.cpp uses four of 1 MiB.
 
-**Unused GPU interfaces.** llama.cpp loads every GPU backend and asks each for its memory, which with CUDA creates a context, also for the CPU. A start now hides the interfaces it does not use. On the CPU here, with the Vulkan drivers of Mesa, this was 3055 instead of 2991 MiB (64 less). The saving on Windows is **not measured**.
+**Unused GPU interfaces.** llama.cpp loads every GPU backend and asks each for its memory, which with CUDA creates a context, also for the CPU. A start now hides the interfaces it does not use. On the CPU here, with the Vulkan drivers of Mesa, this was 2991 instead of 3055 MiB. The saving on Windows is **not measured**.
 
 **Stability.** 166 checks in a row with the real model on the CPU: 3662 MiB after loading, 3664 at the end. Twelve requests with the tiny model on the software GPU: constant, except for one step when a longer prompt needed further shaders.
 
