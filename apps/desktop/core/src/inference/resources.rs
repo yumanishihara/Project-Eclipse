@@ -121,7 +121,7 @@ fn tokens_mib(request: &Request, tokens: u32) -> u64 {
 /// CPU, dedicated GPU memory for the part on the GPU. `Gpu` never includes the CPU alone.
 pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> Result<Plan, Refusal> {
     let floor = request.resources.ram_floor_mib;
-    let fits_in_ram = |attempt: &Attempt| memory.ram_available_mib >= attempt.ram_mib + floor;
+    let fits_in_ram = |attempt: &Attempt| memory.ram_available_mib >= required_ram(request.resources, attempt);
     let cpu = |compact, separate| Attempt {
         device: None,
         whole: false,
@@ -151,13 +151,15 @@ pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> 
                 Ok(possible) => {
                     // The first one needs the least RAM.
                     let least = possible[0].ram_mib;
+                    let needed = required_ram(request.resources, &possible[0]);
                     let fitting: Vec<Attempt> = possible.into_iter().filter(&fits_in_ram).collect();
                     if fitting.is_empty() {
                         refusal.get_or_insert_with(|| {
                             Refusal::Memory(format!(
                                 "Not enough system RAM for the GPU: about {} MB must be free ({least} MB for the model \
-                                 and {floor} MB reserve), {} MB are. {} has {} MB of free GPU memory.",
-                                least + floor,
+                                 and {} MB reserve), {} MB are. {} has {} MB of free GPU memory.",
+                                needed,
+                                needed - least,
                                 memory.ram_available_mib,
                                 device.label(),
                                 device.free_mib,
@@ -231,8 +233,8 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
     let ram = |mib: u64| if integrated { cpu_ram_mib } else { mib.min(cpu_ram_mib) };
     let mut attempts = Vec::new();
 
-    let copy = if layout.tied { layout.embedding_mib } else { 0 };
-    let whole_vram = model_mib - layout.ram_only_mib.min(model_mib) + copy + work;
+    // The output layer uses the embeddings where they are, so there is no second copy of them.
+    let whole_vram = model_mib - layout.ram_only_mib.min(model_mib) + work;
     let all_layers = request.gpu_layers.is_none_or(|layers| layout.layers > 0 && layers > layout.layers);
     if request.pinned_runtime && !integrated && all_layers && device.free_mib >= whole_vram + margin {
         attempts.push(Attempt {
@@ -246,7 +248,8 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
     }
 
     let room = device.free_mib.saturating_sub(margin + work);
-    // The embeddings stay in RAM; the output layer has its own copy on the GPU.
+    // The embeddings stay in RAM; the output layer then has its own copy on the GPU.
+    let copy = if layout.tied { layout.embedding_mib } else { 0 };
     let shareable = (model_mib + copy).saturating_sub(layout.embedding_mib + layout.ram_only_mib);
     let on_gpu = match request.gpu_layers {
         Some(layers) if layout.layers > 0 => {
@@ -315,6 +318,13 @@ pub fn ram_floor(config: &ResourceConfig, usage: Usage) -> u64 {
     } else {
         config.ram_floor_mib
     }
+}
+
+/// Free RAM needed to start an attempt: what it adds, and the reserve that applies while it runs.
+/// Eclipse itself is already running, so its own memory is missing from the free RAM and must not
+/// be added.
+pub fn required_ram(config: &ResourceConfig, attempt: &Attempt) -> u64 {
+    attempt.ram_mib + ram_floor(config, if attempt.whole { Usage::Gpu } else { Usage::Shared })
 }
 
 /// Reports pressure only after a limit was exceeded for the configured time, so a
@@ -441,8 +451,63 @@ mod tests {
         assert!(error.contains("Not enough GPU memory") && error.contains("system RAM for the CPU"), "{error}");
         assert!(refusal(Gpu, 1708, &small).contains("Not enough system RAM for the GPU"));
         // Too little RAM even for the program itself.
-        let error = refusal(Gpu, 1300, &gpu);
-        assert!(error.contains("about 1408 MB") && error.contains("7000 MB of free GPU memory"), "{error}");
+        let error = refusal(Gpu, 1000, &gpu);
+        assert!(error.contains("about 1024 MB") && error.contains("7000 MB of free GPU memory"), "{error}");
+        assert!(error.contains("640 MB for the model and 384 MB reserve"), "{error}");
+    }
+
+    /// The start needed 1408 MB before: the full reserve, although half of it is enough to keep
+    /// the same model running.
+    #[test]
+    fn a_start_on_the_gpu_needs_the_reserve_that_applies_while_it_runs() {
+        let config = ResourceConfig::default();
+        let gpu = [device("CUDA0", RTX, 8192)];
+        let need = config.gpu_host_ram_mib + ram_floor(&config, Usage::Gpu);
+        assert_eq!(need, 1024);
+        for mode in [BackendMode::Gpu, BackendMode::Auto] {
+            assert_eq!(order(mode, need, &gpu), "CUDA0");
+            assert_eq!(order(mode, need - 1, &gpu), "none");
+        }
+        // What the model takes leaves more than the limit that would pause it at once.
+        assert!(need - config.gpu_host_ram_mib >= ram_floor(&config, Usage::Gpu));
+        // A larger reserve of the user counts too.
+        let own = ResourceConfig { ram_floor_mib: 2000, ..Default::default() };
+        let whole = try_plan(BackendMode::Gpu, need, &found(&gpu), None).unwrap().attempts.remove(0);
+        assert_eq!(required_ram(&own, &whole), 640 + 1000);
+        // With a part on the CPU, or on an integrated GPU, the whole reserve stays.
+        for devices in [[device("CUDA0", RTX, 4000)], [device("Vulkan0", "AMD Radeon(TM) 860M Graphics", 7000)]] {
+            let part = try_plan(BackendMode::Gpu, 9000, &found(&devices), None).unwrap().attempts.remove(0);
+            assert_eq!(required_ram(&config, &part), part.ram_mib + config.ram_floor_mib);
+            let need = required_ram(&config, &part);
+            assert!(order(BackendMode::Gpu, need, &devices).ends_with("/CPU"));
+            assert_eq!(order(BackendMode::Gpu, need - 1, &devices), "none");
+        }
+    }
+
+    /// Reported by the pinned release for Qwen3.5-4B Q4_K_M with everything on a GPU: 2603 MiB of
+    /// weights with the embeddings once, 64 MiB of context, 50 MiB of state and 58 MiB for
+    /// calculating. The driver took 742 MiB more on an RTX 5050 (evaluations/results).
+    #[test]
+    fn the_embeddings_count_once_when_everything_is_on_the_gpu() {
+        let resources = ResourceConfig::default();
+        let request = Request {
+            mode: BackendMode::Gpu,
+            resources: &resources,
+            model_mib: 2614,
+            layout: LAYOUT,
+            context_tokens: 2048,
+            gpu_layers: None,
+            pinned_runtime: true,
+        };
+        let measured = 2603 + 64 + 50 + 58 + 742;
+        let whole = |free| gpu_attempts(&request, &device("CUDA0", RTX, free), 9000).unwrap().remove(0);
+        let estimate = whole(8192).vram_mib;
+        assert_eq!(estimate, 2614 + 768 + 64);
+        // The margin that must stay free covers the difference and leaves more than 600 MiB.
+        let spare = estimate + resources.vram_margin_mib - measured;
+        assert!((600..768).contains(&spare), "{spare}");
+        assert!(whole(estimate + resources.vram_margin_mib).whole);
+        assert!(!whole(estimate + resources.vram_margin_mib - 1).whole, "the margin stays");
     }
 
     #[test]

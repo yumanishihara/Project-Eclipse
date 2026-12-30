@@ -6,7 +6,7 @@
 
 use super::diagnostics::Diagnostics;
 use super::resources::{
-    plan, ram_floor, MemorySample, PressureGauge, ProcessMemory, Refusal, Request, ResourceMonitor, Usage,
+    plan, ram_floor, required_ram, MemorySample, PressureGauge, ProcessMemory, Refusal, Request, ResourceMonitor, Usage,
 };
 use super::{
     parse_output, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError,
@@ -46,6 +46,8 @@ const RECHECK: Duration = Duration::from_secs(30);
 const CHECK_LIMIT: Duration = Duration::from_secs(30);
 /// How long RAM may be nearly used up before loading is stopped.
 const MAX_STARVATION: Duration = Duration::from_secs(3);
+/// Added when too little memory is free. The next attempt follows without the user.
+const FREE_MEMORY: &str = "Closing programs or browser tabs you do not need helps. Eclipse tries again on its own.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -605,7 +607,7 @@ impl InferenceManager {
         // "Suspended" and "Failed" end only with a real attempt, which avoids a flickering status.
         let plan = match plan(&request, &memory, &report) {
             Ok(plan) => plan,
-            Err(Refusal::Memory(reason)) => return self.suspend(life, demand, reason),
+            Err(Refusal::Memory(reason)) => return self.suspend(life, demand, format!("{reason} {FREE_MEMORY}")),
             Err(Refusal::Hardware(reason)) => return self.fail(life, reason).await,
         };
         let mut note = plan.note;
@@ -617,12 +619,13 @@ impl InferenceManager {
         for attempt in plan.attempts {
             // Other programs may have taken memory during an earlier attempt.
             let before = self.monitor.sample(attempt.device.as_ref());
-            let needed = attempt.ram_mib + demand.resources.ram_floor_mib;
+            let needed = required_ram(&demand.resources, &attempt);
             if before.ram_available_mib < needed {
                 self.log.write(&format!("Skipped {}: {} MB of RAM left.", attempt.label(), before.ram_available_mib));
                 if problem.is_empty() {
                     let available = before.ram_available_mib;
-                    let reason = format!("Not enough system RAM: {needed} MB must be free, {available} MB are.");
+                    let reason =
+                        format!("Not enough system RAM: {needed} MB must be free, {available} MB are. {FREE_MEMORY}");
                     return self.suspend(life, demand, reason);
                 }
                 continue;
@@ -727,8 +730,11 @@ impl InferenceManager {
             if demand.model.runtime_path.is_some() { "another" } else { "included" },
         ));
         self.log.write(&format!(
-            "Free RAM {} of {} MB, reserve {} MB.",
-            memory.ram_available_mib, memory.ram_total_mib, demand.resources.ram_floor_mib,
+            "Free RAM {} of {} MB, reserve {} MB, or {} MB with the whole model on a GPU.",
+            memory.ram_available_mib,
+            memory.ram_total_mib,
+            demand.resources.ram_floor_mib,
+            ram_floor(&demand.resources, Usage::Gpu),
         ));
         if mode == BackendMode::Cpu {
             return;
@@ -951,6 +957,34 @@ mod tests {
             }
             assert!(!log.contains("secret") && !log.contains("folder"));
         }
+    }
+
+    /// 640 MB for the program and 384 MB in reserve, which also is the limit while it runs.
+    #[tokio::test(start_paused = true)]
+    async fn the_gpu_starts_with_the_ram_it_needs_and_waits_with_less() {
+        let (factory, monitor) = (Arc::new(MockFactory::default()), Arc::new(MockMonitor::default()));
+        factory.add_gpu();
+        factory.set_model_size(2891);
+        monitor.set_available(1023);
+        let manager = manager(&factory, &monitor);
+        manager.step().await;
+        let status = manager.status();
+        assert_eq!((status.phase, factory.starts()), (AiPhase::Suspended, 0));
+        let message = status.message.unwrap();
+        assert!(message.contains("about 1024 MB must be free") && message.contains("1023 MB are"), "{message}");
+        assert!(message.ends_with(FREE_MEMORY), "{message}");
+        // The next attempt follows without the user.
+        monitor.set_available(1024);
+        tokio::time::advance(Duration::from_secs(121)).await;
+        manager.step().await;
+        assert_eq!((manager.status().phase, manager.status().backend.as_deref()), (AiPhase::Ready, Some(GPU)));
+        // What the start itself takes does not pause the model.
+        monitor.set_available(1024 - 640);
+        for _ in 0..20 {
+            manager.step().await;
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 1));
     }
 
     #[tokio::test(start_paused = true)]

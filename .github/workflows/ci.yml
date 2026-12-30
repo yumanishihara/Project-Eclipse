@@ -294,6 +294,25 @@ jobs:
           Start-Sleep 5
           if ($process.HasExited) { throw "The application does not start after an update." }
           Stop-Process $process
+          # A session with a task that was not checked loads the model once. This shows the memory of the
+          # installed application in every state, with the random test model and without a GPU.
+          Wait-Process $process.Id -Timeout 20 -ErrorAction SilentlyContinue
+          $file = "$env:LOCALAPPDATA/ProjectEclipse/state.json"
+          $state = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
+          $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+          $state.settings.model.modelPath = (Resolve-Path build/test-model.gguf).Path
+          $state.tasks = @(@{ id = "ci"; title = "Write a report about volcanoes"; active = $true })
+          $state.session = @{ id = "ci"; startedAt = $now; endsAt = $now + 3600000 }
+          [IO.File]::WriteAllText($file, ($state | ConvertTo-Json -Depth 20))
+          python ../../evaluations/test_measure_app_memory.py
+          if ($LASTEXITCODE -ne 0) { throw "The tests of the measuring program failed." }
+          $process = Start-Process "$app/eclipse-desktop.exe" -PassThru
+          python ../../evaluations/measure_app_memory.py --seconds 40 --every 0.1 --output build/memory.json
+          if ($LASTEXITCODE -ne 0) { throw "The memory could not be measured." }
+          $states = (Get-Content build/memory.json -Raw | ConvertFrom-Json -AsHashtable).summary
+          if (-not ($states.Values | Where-Object { $_.groups["llama.cpp"].working_set.peak -gt 20 })) { throw "llama.cpp was not measured." }
+          if (-not $states.ContainsKey("after unloading")) { throw "The model was not unloaded." }
+          Stop-Process $process
           Start-Process "$app/uninstall.exe" /S -Wait
           Start-Sleep 5
           foreach ($name in $key, $edge, $firefox) {

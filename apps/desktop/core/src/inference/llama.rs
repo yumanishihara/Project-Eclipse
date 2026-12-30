@@ -140,6 +140,22 @@ fn command(runtime: &Path) -> Command {
     command
 }
 
+/// llama.cpp loads the drivers of every GPU and asks each one for its memory, also with `--device`.
+/// With CUDA this creates a context in RAM and GPU memory. So a start does not see the GPU
+/// interfaces it does not use. The search for GPUs still sees all of them.
+fn unused_gpu_interfaces(device: Option<&Device>) -> Vec<(&'static str, &'static str)> {
+    let uses = |interface: &str| device.is_some_and(|device| device.id.starts_with(interface));
+    let mut hidden = Vec::new();
+    if !uses("CUDA") {
+        hidden.push(("CUDA_VISIBLE_DEVICES", "-1"));
+    }
+    if !uses("Vulkan") {
+        // Read by the Vulkan loader, which ignores it if it is older than 2023.
+        hidden.push(("VK_LOADER_DRIVERS_DISABLE", "*"));
+    }
+    hidden
+}
+
 #[async_trait]
 impl RuntimeFactory for LlamaFactory {
     fn check(&self, config: &ModelConfig) -> Result<ModelInfo, ConfigProblem> {
@@ -192,6 +208,7 @@ impl RuntimeFactory for LlamaFactory {
         let key = crate::util::random_hex(32);
         let mut command = command(&runtime);
         command.env("LLAMA_API_KEY", &key).args(arguments(config, resources, attempt, model, port));
+        command.envs(unused_gpu_interfaces(device));
         let mut child = command.spawn().map_err(|error| format!("llama.cpp could not be started: {error}."))?;
         // Fails only if the system refuses it. The model is still usable then, but the log
         // must explain a process that remains after a crash.
@@ -667,6 +684,18 @@ mod tests {
         let mac =
             "  MTL0: Apple Paravirtual device (4778 MiB, 4778 MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n";
         assert_eq!(parse_devices(mac).iter().map(|device| device.id.as_str()).collect::<Vec<_>>(), ["MTL0"]);
+    }
+
+    #[test]
+    fn a_start_sees_only_the_gpu_interface_it_uses() {
+        let hidden = |id: Option<&str>| {
+            let device = id.map(|id| Device { id: id.into(), name: "GPU".into(), total_mib: 0, free_mib: 0 });
+            unused_gpu_interfaces(device.as_ref())
+        };
+        let (cuda, vulkan) = (("CUDA_VISIBLE_DEVICES", "-1"), ("VK_LOADER_DRIVERS_DISABLE", "*"));
+        assert_eq!(hidden(Some("CUDA0")), [vulkan]);
+        assert_eq!(hidden(Some("Vulkan1")), [cuda]);
+        assert_eq!(hidden(None), [cuda, vulkan]);
     }
 
     #[test]
