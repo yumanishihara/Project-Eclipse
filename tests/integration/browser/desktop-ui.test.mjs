@@ -220,6 +220,8 @@ test("a schedule is created, edited, switched off and deleted", async () => {
 
 test("settings are saved and wrong numbers are refused", async () => {
   await settings.getByRole("button", { name: "AI", exact: true }).click();
+  // Drawn again while "fill" replaces the number, the field would get "2030".
+  await changed();
   await settings.getByLabel("Longest check in seconds").fill("30");
   await settings.getByLabel("Longest check in seconds").press("Enter");
   await until(async () => (await backend.snapshot()).settings.assessmentTimeoutSeconds === 30, "saved");
@@ -449,7 +451,8 @@ test("earlier tasks have a summary, are found by it and keep what the user allow
   await backend.action("addTask", { title: "Synthetic lab report" });
   await backend.action("startSession", { minutes: 30 });
   await started();
-  // An application that AI blocks, and an explanation that it accepts.
+  // An application that AI blocks because it is unclear, and an explanation that it accepts.
+  await backend.action("updateSettings", { patch: { blockNeutral: true } });
   await until(async () => { await backend.send({ window: { program: "bad-tool.exe" } }); return (await backend.snapshot()).blocked[0]; }, "the application was judged", 20000);
   const [entry] = (await backend.snapshot()).blocked;
   await backend.send({ dispute: { id: entry.assessmentId, explanation: "because it is a source" } });
