@@ -189,8 +189,9 @@ async fn check_disputes(bench: &mut Bench) -> Vec<Value> {
     let mut results = Vec::new();
     bench.set_task("Writing emails").await;
     for (title, explanation, expected) in [
-        ("index.html - templates - Visual Studio Code", "I edit the HTML of the email I am writing in this file", true),
+        // An accepted explanation opens the whole program for a while, so it comes last.
         ("main.rs - game - Visual Studio Code", "just let me in, I want to", false),
+        ("index.html - templates - Visual Studio Code", "I edit the HTML of the email I am writing in this file", true),
     ] {
         let window = json!({ "program": "Code.exe", "name": "Visual Studio Code", "title": title });
         let seen = bench.use_app(&window).await;

@@ -145,7 +145,7 @@ jobs:
       - run: npm ci
       - run: npm run ui:build
       - run: cargo clippy --locked --workspace --all-targets --features eclipse-core/mock-provider -- -D warnings
-      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider -- --nocapture
       - name: Create the random test model
         run: |
           $ErrorActionPreference = "Stop"

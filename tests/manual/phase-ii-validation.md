@@ -339,10 +339,16 @@ Reported in acceptance testing: Visual Studio Code and GitHub Desktop stayed ope
 | `desktop_test_cases.json` | 40 of 69 | 69 of 69 | 29 of 38 | 0 of 38 | 0 of 31 | 0 of 31 |
 | `desktop_holdout_test_cases.json` | 17 of 30 | 30 of 30 | 13 of 14 | 0 of 14 | 0 of 16 | 0 of 16 |
 
-The prompt was adjusted with the first set, so its result is optimistic. The second set was not used for that. Both are small, synthetic and written by the author of the change. No answer failed. In both sets, before and after, the window always followed the answer, and every minimized window had its notice.
+| `production_test_cases.json` (tasks, applications and pages) | 44 of 46 | 45 of 46 | 2 | 0 | 0 | 1 |
 
-Among the ambiguous cases, an empty note during an essay, Spotify during an essay and WhatsApp without a title during a tax return are now blocked. The user can explain or allow them.
+The prompt was adjusted with the first set and once because of an application in the third (Notepad without a title), so these results are optimistic. The second set was not used for that. Both are small, synthetic and written by the author of the change. No answer failed. In both sets, before and after, the window always followed the answer, and every minimized window had its notice.
 
-With a real window (`engine.rs::an_unrelated_window_is_really_minimized`, simulated answers): passed under Wine. It stays open while it fits, is minimized after its title changes, and again after it returns.
+The false block is Discord without a title during an essay. Among the ambiguous cases, Spotify during an essay and WhatsApp without a title during a tax return are now blocked. The user can explain or allow them.
+
+The holdout set gave the same result without the names from the version information, with the file names alone (measured before the last change of the prompt). For Visual Studio Code, the change of the task, the return to the first one and another title each gave the right decision, with a new question only where one was needed. A reasonable explanation was accepted and "just let me in" was not.
+
+**Websites:** all 166 prompts are identical to the earlier ones, byte for byte. Run again: 164 of 166 decisions, 159 exact labels, no failure, as before.
+
+With a real window (`engine.rs::an_unrelated_window_is_really_minimized`, simulated answers): passed under Wine. The Windows job of CI prints whether it ran there. It stays open while it fits, is minimized after its title changes, and again after it returns.
 
 **Not run:** the real programs on a Windows PC, a GPU, and titles in other languages.
