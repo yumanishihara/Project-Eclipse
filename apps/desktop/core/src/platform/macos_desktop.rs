@@ -97,7 +97,12 @@ impl Desktop for MacDesktop {
             let process = front.processIdentifier();
             (process > 0)
                 .then(|| {
-                    Some(Foreground { program: program_of(&front)?, window: process as isize, process: process as u32 })
+                    Some(Foreground {
+                        program: program_of(&front)?,
+                        name: front.localizedName().map(|name| name.to_string()),
+                        window: process as isize,
+                        process: process as u32,
+                    })
                 })
                 .flatten()
         })

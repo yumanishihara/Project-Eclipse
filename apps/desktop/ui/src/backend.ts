@@ -48,7 +48,7 @@ export interface CatalogModel {
 export interface Download { key: string; phase: "preparing" | "downloading" | "waiting" | "verifying" | "failed"; received: number; total: number; message: string | null }
 export interface Snapshot {
   version: string; now: number; onboarded: boolean; notice: string | null; tasks: Task[]; session: Session | null;
-  gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; models: CatalogModel[]; download: Download | null; restriction: Restriction | null;
+  gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; models: CatalogModel[]; download: Download | null; restriction: Restriction | null; applicationCheck: { name: string; text: string } | null;
   schedules: Schedule[]; nextSchedule: number | null; overrides: Override[]; blocked: BlockedPage[]; settings: Settings;
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
   memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null };

@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 pub struct Foreground {
     /// The file name of the program.
     pub program: String,
+    /// What the program calls itself, such as "Visual Studio Code" for `Code.exe`.
+    pub name: Option<String>,
     pub window: isize,
     /// The number of its process.
     pub process: u32,
@@ -57,7 +59,13 @@ pub fn normalize_app(raw: &str) -> Result<String, String> {
     }
 }
 
-pub fn display_name(app: &str) -> String {
+/// How people know the program. File names such as `Code.exe` say little, also to the model.
+pub fn app_name(app: &str, own: Option<&str>) -> String {
+    let own = own.map(|name| clean_text(name, MAX_APP_CHARS)).filter(|name| name.chars().any(char::is_alphanumeric));
+    own.unwrap_or_else(|| display_name(app))
+}
+
+fn display_name(app: &str) -> String {
     let mut chars = app.chars();
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
@@ -197,12 +205,14 @@ pub fn app_kind(app: &str) -> AppKind {
     }
 }
 
-/// A title without counters and markers, so that "(3) Chat" and "(4) Chat ●" are the same.
+/// A title without counters and markers, so that "(3) Chat" and "(4) Chat ●" are the same, and
+/// a spinner such as "⠋ build" is not a new title several times a second.
 pub fn stable_title(raw: &str) -> String {
     let kept: String = raw
         .chars()
         .map(|c| {
-            if c.is_ascii_digit() || matches!(c, '(' | ')' | '[' | ']' | '●' | '•' | '*' | '%' | ':') {
+            let moves = matches!(c, '\u{2190}'..='\u{2bff}' | '·' | '•');
+            if moves || c.is_ascii_digit() || matches!(c, '(' | ')' | '[' | ']' | '*' | '%' | ':') {
                 ' '
             } else {
                 c
@@ -273,6 +283,8 @@ impl Cooldown {
 #[derive(Default)]
 pub struct MockDesktop {
     pub current: std::sync::Mutex<Option<(String, Option<String>)>>,
+    /// What the program in front calls itself.
+    pub name: std::sync::Mutex<Option<String>>,
     pub titles_read: std::sync::Mutex<Vec<String>>,
     pub minimized: std::sync::Mutex<Vec<String>>,
     pub process: std::sync::atomic::AtomicU32,
@@ -297,6 +309,7 @@ impl Desktop for MockDesktop {
     fn foreground(&self) -> Option<Foreground> {
         self.current.lock().unwrap().as_ref().map(|(program, _)| Foreground {
             program: program.clone(),
+            name: self.name.lock().unwrap().clone(),
             window: 1,
             process: self.process.load(std::sync::atomic::Ordering::Relaxed),
         })
@@ -331,7 +344,9 @@ mod tests {
         for raw in ["", " ", ".exe", "a*b", "...", &"x".repeat(101)] {
             assert!(normalize_app(raw).is_err(), "{raw}");
         }
-        assert_eq!(display_name("discord"), "Discord");
+        assert_eq!(app_name("discord", None), "Discord");
+        assert_eq!(app_name("code", Some(" Visual Studio\nCode ")), "Visual Studio Code");
+        assert_eq!(app_name("code", Some(" - ")), "Code", "an empty name is no name");
     }
 
     #[test]
@@ -361,6 +376,10 @@ mod tests {
     fn counters_in_titles_do_not_matter() {
         assert_eq!(stable_title("(3) General ● Chat"), stable_title("(12) General Chat"));
         assert_ne!(stable_title("Physics notes"), stable_title("Movie night"));
+        for spinner in ["⠋ build", "⠙ build", "✳ build", "◐ build", "build •"] {
+            assert_eq!(stable_title(spinner), "build", "{spinner}");
+        }
+        assert_eq!(stable_title("Übung – 微積分"), "Übung – 微積分");
     }
 
     #[test]

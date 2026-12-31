@@ -33,6 +33,7 @@ windows = { version = "0.61", features = [
   "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
   "Win32_System_JobObjects",
   "Win32_System_Performance",
   "Win32_System_ProcessStatus",
@@ -63,6 +64,10 @@ required-features = ["mock-provider"]
 
 [[example]]
 name = "pipeline"
+
+[[example]]
+name = "desktop"
+required-features = ["mock-provider"]
 
 [[test]]
 name = "engine"

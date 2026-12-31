@@ -73,6 +73,7 @@ impl Engine {
                 tasks: context.tasks.clone(),
                 url: address.url,
                 host: address.host,
+                program: String::new(),
                 page: clean_content(content, settings.excerpt_chars as usize),
                 explanation: None,
                 incognito: true,

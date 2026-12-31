@@ -44,6 +44,7 @@ fn input(task: &str, title: &str) -> ClassificationInput {
         tasks: vec![task.into()],
         url: "https://example.org/page".into(),
         host: "example.org".into(),
+        program: String::new(),
         page: PageContent { title: title.into(), ..Default::default() },
         explanation: None,
         incognito: false,

@@ -55,6 +55,7 @@ fn read_cases(file: &Path) -> Vec<Case> {
                         Some(name) => name.to_string(),
                         None => url.split('/').nth(2).unwrap_or_default().to_string(),
                     },
+                    program: text(&case["program"]),
                     url,
                     page: PageContent {
                         title: text(&page["title"]),

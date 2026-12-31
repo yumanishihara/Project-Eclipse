@@ -152,6 +152,15 @@ pub struct LimitStatus {
     pub problem: Option<&'static str>,
 }
 
+/// Why the application that was used last stays open: it fits, that is unclear, or there was no
+/// check. Never saved.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplicationCheck {
+    pub name: String,
+    pub text: String,
+}
+
 /// Why an application was minimized.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -256,6 +265,7 @@ pub struct Snapshot {
     /// The system lets Eclipse read window titles. Always true on Windows.
     pub title_access: bool,
     pub restriction: Option<Restriction>,
+    pub application_check: Option<ApplicationCheck>,
     pub schedules: Vec<Schedule>,
     pub next_schedule: Option<Millis>,
     pub overrides: Vec<Override>,

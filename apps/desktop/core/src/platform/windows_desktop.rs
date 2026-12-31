@@ -1,16 +1,18 @@
 //! The foreground window on Windows 11.
 //!
 //! Windows reports a change of the foreground window as an event. Only the program name, the
-//! title (if the caller asks for it) and the minimized state are used. Nothing is injected
+//! title (if the caller asks for it) and the minimized state are used. The name that people know
+//! comes from the version information of the program file, as in Task Manager. Nothing is injected
 //! into other programs, and windows of programs with administrator rights are not affected.
 
 use crate::activity::{Desktop, Foreground};
 use async_trait::async_trait;
 use std::path::Path;
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 use tokio::sync::Notify;
-use windows::core::{BOOL, PWSTR};
+use windows::core::{BOOL, HSTRING, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -26,6 +28,9 @@ static LISTEN: Once = Once::new();
 
 /// Store applications live in a window of this program.
 const FRAME_HOST: &str = "applicationframehost.exe";
+
+/// The file of the program in front and what it calls itself, so that it is read only once.
+static NAMED: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
 
 pub struct WindowsDesktop;
 
@@ -69,8 +74,8 @@ fn process_of(window: HWND) -> u32 {
     process
 }
 
-/// The file name of a program, without its folder.
-fn program_name(process: u32) -> Option<String> {
+/// The place of a program.
+fn program_file(process: u32) -> Option<String> {
     if process == 0 {
         return None;
     }
@@ -83,8 +88,55 @@ fn program_name(process: u32) -> Option<String> {
         let _ = CloseHandle(handle);
         result.ok()?;
     }
-    let path = String::from_utf16_lossy(&buffer[..length as usize]);
-    Some(Path::new(&path).file_name()?.to_string_lossy().into_owned())
+    Some(String::from_utf16_lossy(&buffer[..length as usize]))
+}
+
+/// The file name of a program, without its folder.
+fn file_name(path: &str) -> Option<String> {
+    Some(Path::new(path).file_name()?.to_string_lossy().into_owned())
+}
+
+/// The description in the version information of a program file, such as "Visual Studio Code"
+/// for `Code.exe`.
+fn description(path: &str) -> Option<String> {
+    let file = HSTRING::from(path);
+    // SAFETY: every pointer that `VerQueryValueW` returns points into `data`, which outlives its
+    // use, and the lengths come from the same call.
+    unsafe {
+        let size = GetFileVersionInfoSizeW(&file, None);
+        if size == 0 {
+            return None;
+        }
+        let mut data = vec![0u8; size as usize];
+        GetFileVersionInfoW(&file, None, size, data.as_mut_ptr().cast()).ok()?;
+        let query = |name: &str| {
+            let (mut value, mut length) = (std::ptr::null_mut(), 0u32);
+            let found = VerQueryValueW(data.as_ptr().cast(), &HSTRING::from(name), &mut value, &mut length).as_bool();
+            (found && !value.is_null() && length > 0).then_some((value, length as usize))
+        };
+        let (languages, bytes) = query(r"\VarFileInfo\Translation")?;
+        let languages = std::slice::from_raw_parts(languages.cast::<[u8; 4]>(), bytes / 4);
+        languages.iter().find_map(|&[a, b, c, d]| {
+            let (language, page) = (u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d]));
+            let (text, length) = query(&format!(r"\StringFileInfo\{language:04x}{page:04x}\FileDescription"))?;
+            let text = std::slice::from_raw_parts(text.cast::<[u8; 2]>(), length);
+            let text: Vec<u16> =
+                text.iter().map(|unit| u16::from_le_bytes(*unit)).take_while(|unit| *unit != 0).collect();
+            Some(String::from_utf16_lossy(&text).trim().to_string()).filter(|text| !text.is_empty())
+        })
+    }
+}
+
+fn name_of(path: &str) -> Option<String> {
+    let mut named = NAMED.lock().unwrap_or_else(|error| error.into_inner());
+    match &*named {
+        Some((known, name)) if known == path => name.clone(),
+        _ => {
+            let name = description(path);
+            *named = Some((path.into(), name.clone()));
+            name
+        }
+    }
 }
 
 /// The program behind the frame of a Store application.
@@ -110,17 +162,18 @@ fn hosted_process(frame: HWND) -> Option<u32> {
     search.found
 }
 
+/// The place of the program that owns a window, and its process.
 fn program_of(window: HWND) -> Option<(String, u32)> {
     let process = process_of(window);
-    let program = program_name(process)?;
-    if program.eq_ignore_ascii_case(FRAME_HOST) {
+    let path = program_file(process)?;
+    if file_name(&path)?.eq_ignore_ascii_case(FRAME_HOST) {
         if let Some(hosted) = hosted_process(window) {
-            if let Some(program) = program_name(hosted) {
-                return Some((program, hosted));
+            if let Some(path) = program_file(hosted) {
+                return Some((path, hosted));
             }
         }
     }
-    Some((program, process))
+    Some((path, process))
 }
 
 /// The visible main windows of one process.
@@ -159,8 +212,8 @@ impl Desktop for WindowsDesktop {
         if window.is_invalid() {
             return None;
         }
-        let (program, process) = program_of(window)?;
-        Some(Foreground { program, window: window.0 as isize, process })
+        let (path, process) = program_of(window)?;
+        Some(Foreground { program: file_name(&path)?, name: name_of(&path), window: window.0 as isize, process })
     }
 
     fn title(&self, window: isize) -> Option<String> {
@@ -189,6 +242,18 @@ impl Desktop for WindowsDesktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With a program that every Windows has, and one without version information.
+    #[test]
+    fn a_program_is_known_by_the_name_it_gives_itself() {
+        let shell = format!(r"{}\explorer.exe", std::env::var("WINDIR").unwrap());
+        let name = name_of(&shell);
+        println!("explorer.exe is {name:?}");
+        assert!(name.as_ref().is_some_and(|name| name.len() > 3 && !name.contains('\0')), "{name:?}");
+        assert_eq!(name_of(&shell), name, "remembered");
+        let own = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        assert_eq!((name_of(&own), name_of(r"C:\missing.exe")), (None, None));
+    }
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
     use windows::core::w;
@@ -233,7 +298,8 @@ mod tests {
         let desktop = WindowsDesktop::new();
         assert_eq!(desktop.title(id).as_deref(), Some("Synthetic window"));
         let own = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
-        assert_eq!(program_of(handle(id)), Some((own, std::process::id())));
+        let found = program_of(handle(id)).map(|(path, process)| (file_name(&path).unwrap(), process));
+        assert_eq!(found, Some((own, std::process::id())));
         assert!(windows_of(std::process::id()).contains(&handle(id)));
         desktop.minimize_all(id);
         let limit = Instant::now() + Duration::from_secs(5);

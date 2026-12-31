@@ -1913,3 +1913,235 @@ async fn switching_quickly_starts_no_check_and_shows_nothing() {
     assert_eq!(apps.shown_during_check().await, (None, None), "the user turned it off");
     assert_eq!(apps.fixture.factory.requests(), 1);
 }
+
+// ----- Applications are judged by the current task -----
+
+const EDITOR: &str = "main.cpp - Project Eclipse - Visual Studio Code";
+
+fn answer(label: &str) -> Script {
+    Script::Raw(format!(r#"{{"classification":"{label}"}}"#))
+}
+
+impl Apps {
+    async fn set_task(&self, title: &str) {
+        let known = self.fixture.engine.snapshot().tasks;
+        self.fixture.act(UiAction::AddTask { title: title.into() });
+        for task in known {
+            self.fixture.act(UiAction::RemoveTask { id: task.id });
+        }
+        self.fixture.engine.check_tasks().await;
+    }
+
+    fn outcome(&self) -> Option<String> {
+        self.fixture.engine.snapshot().application_check.map(|check| check.text)
+    }
+}
+
+#[tokio::test]
+async fn the_model_learns_the_task_the_name_the_file_and_the_title() {
+    let apps = Apps::ready(true).await;
+    apps.set_task("Writing emails").await;
+    *apps.desktop.name.lock().unwrap() = Some("Visual Studio Code".into());
+    apps.fixture.factory.script(answer("UNPRODUCTIVE"));
+    assert!(apps.use_app("Code.exe", EDITOR, 5).await >= 1);
+    let input = apps.fixture.factory.last_input().unwrap();
+    assert_eq!(input.tasks, ["Writing emails"]);
+    assert_eq!((input.host.as_str(), input.program.as_str()), ("Visual Studio Code", "Code.exe"));
+    assert_eq!(input.page.title, EDITOR);
+    // The window of Eclipse uses the same name.
+    let snapshot = apps.fixture.engine.snapshot();
+    let restriction = snapshot.restriction.unwrap();
+    assert_eq!(restriction.name, "Visual Studio Code");
+    assert_eq!(restriction.message, "Visual Studio Code does not seem to help with your current tasks.");
+    assert_eq!((snapshot.blocked[0].host.as_str(), apps.outcome()), ("Visual Studio Code", None));
+
+    // Without a name, a title or both, the file name remains.
+    *apps.desktop.name.lock().unwrap() = None;
+    apps.fixture.settings(json!({ "windowTitles": false }));
+    apps.use_app("GitHubDesktop.exe", "bad", 5).await;
+    let input = apps.fixture.factory.last_input().unwrap();
+    assert_eq!((input.host.as_str(), input.program.as_str()), ("Githubdesktop", "GitHubDesktop.exe"));
+    assert_eq!(input.page.title, "");
+}
+
+#[tokio::test]
+async fn a_decision_about_an_application_belongs_to_the_task() {
+    let apps = Apps::ready(true).await;
+    apps.set_task("Writing Python code").await;
+    apps.fixture.factory.script(answer("PRODUCTIVE"));
+    assert_eq!(apps.use_app("Code.exe", EDITOR, 6).await, 0);
+    assert_eq!((apps.outcome().as_deref(), apps.fixture.factory.requests()), (Some("Code fits your tasks."), 1));
+
+    // The same window stays in front while the task changes.
+    apps.set_task("Writing emails").await;
+    assert_eq!(apps.outcome(), None, "it was about the earlier task");
+    apps.fixture.factory.script(answer("UNPRODUCTIVE"));
+    assert!(apps.use_app("Code.exe", EDITOR, 6).await >= 1);
+    assert_eq!(apps.fixture.factory.requests(), 2);
+    assert_eq!(apps.fixture.factory.last_input().unwrap().tasks, ["Writing emails"]);
+
+    // Both decisions are kept, each for its task, and another file is a new question.
+    apps.set_task("Writing Python code").await;
+    assert_eq!((apps.use_app("Code.exe", EDITOR, 6).await, apps.fixture.factory.requests()), (0, 2));
+    apps.set_task("Writing emails").await;
+    assert!(apps.use_app("Code.exe", EDITOR, 40).await >= 1);
+    assert_eq!(apps.fixture.factory.requests(), 2);
+    apps.use_app("Code.exe", "reply to Ms Rivera.txt - Visual Studio Code", 5).await;
+    assert_eq!(apps.fixture.factory.requests(), 3);
+
+    // Nothing of it survives the session.
+    apps.fixture.act(UiAction::StopSession {});
+    assert_eq!((apps.fixture.engine.snapshot().cached_decisions, apps.outcome()), (0, None));
+}
+
+#[tokio::test]
+async fn an_open_application_says_why_it_is_open() {
+    let apps = Apps::ready(false).await;
+    // Unclear: said once next to the application, and in the window with a way to improve it.
+    apps.use_app("Slack.exe", "", 4).await;
+    assert_eq!(
+        apps.indicator(),
+        Some(("Eclipse could not tell how Slack helps with your tasks, so it stays open.".into(), false))
+    );
+    assert!(apps.outcome().unwrap().contains("Window titles would show more"));
+    // A fitting one says so only in the window.
+    apps.fixture.factory.script(answer("PRODUCTIVE"));
+    apps.use_app("Code.exe", "", 5).await;
+    assert_eq!((apps.indicator(), apps.outcome().as_deref()), (None, Some("Code fits your tasks.")));
+    // Failed checks are neither.
+    for (script, reason) in [
+        (Script::Raw("PRODUCTIVE".into()), "The model gave no valid answer."),
+        (Script::Fail, "The assessment failed."),
+        (Script::Hang, "The assessment took too long."),
+    ] {
+        apps.fixture.settings(json!({ "assessmentTimeoutSeconds": 3 }));
+        apps.fixture.factory.script(script);
+        let program = format!("tool{}.exe", reason.len());
+        assert_eq!(apps.use_app(&program, "", 4).await, 0);
+        let expected = format!("Tool{} was not checked. {reason}", reason.len());
+        assert_eq!(apps.outcome(), Some(expected));
+    }
+    // With the permission withdrawn, nothing about applications remains.
+    apps.fixture.settings(json!({ "applicationMonitoring": false }));
+    assert_eq!(apps.outcome(), None);
+}
+
+#[tokio::test]
+async fn without_a_clear_task_applications_are_open_but_not_silently() {
+    let apps = Apps::ready(true).await;
+    apps.set_task("something unclear").await;
+    assert_eq!(apps.use_app("Code.exe", EDITOR, 5).await, 0);
+    assert_eq!(apps.fixture.factory.requests(), 0);
+    assert!(apps.outcome().unwrap().starts_with("Code was not checked. Your task is not clear yet."));
+    // Confirming it is enough. The window is still the same.
+    let id = apps.fixture.engine.snapshot().tasks[0].id.clone();
+    apps.fixture.act(UiAction::ConfirmTask { id });
+    apps.fixture.manager.step().await;
+    apps.fixture.factory.script(answer("UNPRODUCTIVE"));
+    // Only now the title may be read, so the window is new.
+    assert!(apps.use_app("Code.exe", EDITOR, 5).await >= 1);
+}
+
+#[tokio::test]
+async fn a_title_that_never_rests_does_not_prevent_the_check() {
+    let apps = Apps::ready(true).await;
+    // A spinner is not a new title.
+    for spinner in ["⠋", "⠙", "⠹", "⠸"] {
+        apps.use_app("WindowsTerminal.exe", &format!("{spinner} bad build"), 1).await;
+    }
+    assert_eq!((apps.desktop.minimized(), apps.fixture.factory.requests()), (1, 1));
+    // Another title every second: the name decides, with one question.
+    for step in 0..20u8 {
+        let title = format!("good part {}", char::from(b'a' + step));
+        if step == 0 {
+            apps.fixture.factory.script(answer("UNPRODUCTIVE"));
+        }
+        apps.use_app("player.exe", &title, 1).await;
+    }
+    assert_eq!(apps.fixture.factory.last_input().unwrap().page.title, "");
+    assert_eq!(apps.fixture.factory.requests(), 2);
+    assert!(apps.desktop.minimized() >= 2);
+}
+
+/// From a real window in front to the minimized window, with the simulated model. Whether
+/// Windows gives a window of a test the focus depends on the computer.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unrelated_window_is_really_minimized() {
+    use std::time::{Duration, Instant};
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DispatchMessageW, IsIconic, IsWindow, PeekMessageW, SetForegroundWindow, SetWindowTextW,
+        ShowWindow, PM_REMOVE, SW_RESTORE, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    };
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let (stop, stopped) = std::sync::mpsc::channel::<()>();
+    // SAFETY: the window belongs to this thread, which handles its messages until the end.
+    let thread = std::thread::spawn(move || unsafe {
+        let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
+        let none = WINDOW_EX_STYLE(0);
+        let window =
+            CreateWindowExW(none, w!("STATIC"), w!("good start"), style, 0, 0, 300, 200, None, None, None, None)
+                .unwrap();
+        sender.send(window.0 as isize).unwrap();
+        while stopped.try_recv().is_err() {
+            let mut message = Default::default();
+            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&message);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let id = receiver.recv().unwrap();
+    let window = move || windows::Win32::Foundation::HWND(id as *mut _);
+    let desktop = eclipse_core::platform::desktop().unwrap();
+    let in_front = || desktop.foreground().is_some_and(|front| front.window == id);
+    for _ in 0..10 {
+        if in_front() {
+            break;
+        }
+        // SAFETY: the window exists until the thread is told to stop.
+        let _ = unsafe { SetForegroundWindow(window()) };
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    if !in_front() {
+        println!("NOT TESTED: this computer does not give the test window the focus.");
+        stop.send(()).unwrap();
+        thread.join().unwrap();
+        return;
+    }
+    let fixture = Fixture::ready().await;
+    fixture.settings(json!({ "applicationMonitoring": true, "windowTitles": true }));
+    let watch = tokio::spawn(fixture.engine.clone().monitor(desktop.clone()));
+    // SAFETY: as above, here and below.
+    let minimized = || unsafe { IsIconic(window()) }.as_bool();
+    let wait = |seconds| Instant::now() + Duration::from_secs(seconds);
+    let limit = wait(15);
+    while fixture.engine.snapshot().application_check.is_none() && Instant::now() < limit {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(fixture.engine.snapshot().application_check.unwrap().text.ends_with("fits your tasks."));
+    assert!(!minimized(), "a fitting window stays");
+    for round in 0..2 {
+        if round == 0 {
+            unsafe { SetWindowTextW(window(), w!("bad movie night")) }.unwrap();
+        } else {
+            // The user opens it again.
+            let _ = unsafe { ShowWindow(window(), SW_RESTORE) };
+            let _ = unsafe { SetForegroundWindow(window()) };
+        }
+        let limit = wait(15);
+        while !minimized() {
+            assert!(Instant::now() < limit, "round {round}: the window was not minimized");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+    let snapshot = fixture.engine.snapshot();
+    assert!(snapshot.restriction.unwrap().message.contains("does not seem to help"));
+    assert!(snapshot.blocked[0].application && snapshot.blocked[0].title == "bad movie night");
+    assert!(unsafe { IsWindow(Some(window())) }.as_bool(), "it still exists");
+    println!("TESTED: a real window was left open, minimized and minimized again.");
+    watch.abort();
+    stop.send(()).unwrap();
+    thread.join().unwrap();
+}

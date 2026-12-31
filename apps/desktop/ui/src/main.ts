@@ -158,6 +158,7 @@ function renderStream() {
     problem && h("article", { class: "bubble notice", id: "ai-problem" }, h("p", {}, problem.text),
       problem.retry && h("button", { type: "button", class: "link", id: "retry-ai", onclick: () => act("retryAi") }, "Try again")),
     ...[...state.blocked].sort((a, b) => a.blockedAt - b.blockedAt).flatMap(blockedBubble),
+    state.applicationCheck && h("article", { class: "bubble notice", id: "application-check" }, h("p", {}, state.applicationCheck.text)),
     state.restriction && h("article", { class: "bubble notice" }, h("p", {}, state.restriction.message),
       state.restriction.browser && h("button", { type: "button", class: "link", id: "set-up-browser", onclick: () => run(async () => { await backend.dispatch("setUpBrowser", { id: state.restriction!.browser }); await backend.openSettings(); }) }, "Set up"),
       h("button", { type: "button", class: "link", id: "dismiss-restriction", onclick: () => act("dismissRestriction") }, "Dismiss")));

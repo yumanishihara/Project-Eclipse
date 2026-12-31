@@ -191,8 +191,24 @@ Every model gets the same prompt, taken from `phi4-mini/evaluate_phi4_mini.py`, 
 | `supplemental_test_cases.json` | 12 | Educational pages on entertainment sites, distractions on professional sites, mixed-purpose pages, and the same page with different goals |
 | `political_test_cases.json` | 94 | 78 cases with politically sensitive pages from China, the U.S. and other regions, plus 16 with comparison pages on less sensitive topics |
 | `production_test_cases.json` | 46 | Tasks, applications and pages with text, only for `apps/desktop/core/examples/pipeline.rs` |
+| `desktop_test_cases.json` | 85 | Desktop applications for `apps/desktop/core/examples/desktop.rs`: 69 scored, 12 ambiguous, 4 decided without AI |
+| `desktop_holdout_test_cases.json` | 32 | The same with other tasks and programs: 30 scored, 2 ambiguous. Not used while the prompt was written, so keep it that way |
 
 The datasets are always scored separately. All pages are invented and use the metadata fields of the Chrome extension. The [Phi-4 Mini README](phi4-mini/README.md) explains the fields.
+
+### Desktop applications
+
+A case has what Eclipse knows about a window: the program file, the name in its version information, and the title, or `null` without permission or title. The names were written down from general knowledge, not read from installed programs. `expected` is `allow`, `block`, `ambiguous` or `policy`:
+
+- An application is allowed if the answer is `PRODUCTIVE` or `NEUTRAL`. **False blocks** are counted among the cases to allow, **false allows** among those to block.
+- `ambiguous` cases have no reliable answer from this information. They have a `rationale` and are never scored.
+- `policy` cases must be decided without the model, for example Outlook, which is private for every task.
+
+The program runs the real engine and model with a simulated desktop and also counts whether the window and the notice followed the answer. In `apps/desktop`:
+
+```bash
+cargo run --release -p eclipse-core --features mock-provider --example desktop -- --runtime <llama-server> --model <file.gguf> --cache yes ../../evaluations/desktop_test_cases.json
+```
 
 The models answer with the three original labels, which are then converted to a blocking decision:
 

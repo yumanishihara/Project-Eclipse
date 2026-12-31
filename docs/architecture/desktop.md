@@ -101,19 +101,36 @@ If the source of the activity is missing, the limit shows why it is not tracked.
 
 ### Applications
 
-Off by default. With permission, Eclipse sees the file name of the program in front, and only during sessions, while a scheduled session waits, or while an application limit exists. The window title has a further permission and is read only during a session, never for protected or private programs and browsers. It is not saved.
+Off by default. With permission, Eclipse sees the file name of the program in front and the name it gives itself, and only during sessions, while a scheduled session waits, or while an application limit exists. The window title has a further permission and is read only during a session, never for protected or private programs and browsers. It is not saved.
 
 Windows reports a change of the foreground window as an event (`SetWinEventHook`); a look every second covers the rest. A window is judged after it stayed in front for two seconds. Counters in titles are ignored. The answer is kept for the session like that of a page, and dropped if the situation changed meanwhile.
+
+The model gets every current task, the name, the file name and, with permission, the title:
+
+```text
+Tasks:
+- Writing emails
+
+BEGIN WINDOW
+Application: Visual Studio Code
+Program file: Code.exe
+Window: main.cpp - Project Eclipse - Visual Studio Code
+END WINDOW
+```
+
+On Windows, the name is the description in the version information of the program file, as in Task Manager; on macOS, the name of the application. Without one, the file name is used. The instructions ask for relevance to the tasks, not for productivity: what the title shows counts first, then the main purpose of the program. `NEUTRAL` is for programs that serve any topic, such as a chat, when no topic is shown.
+
+A saved decision belongs to the session, the tasks, the program, its name and title, the model and the version of the prompt. Another task is therefore always another question. If a title changes so often that none lasts two seconds, the program is judged by its name after ten seconds.
 
 On macOS, the workspace of the system tells which application is in front. The title and minimizing one window need the Accessibility permission. Eclipse asks for it only when the user turns on window titles, and uses it for nothing else. Without it, the application is hidden.
 
 The only action is to minimize the window, or to hide the application. Eclipse never closes a program, so no unsaved work is lost. If a window returns, Eclipse waits 3 seconds, and 30 seconds after three times within two minutes. It explains itself at most once a minute.
 
-While the model works on an application, a small label such as "Checking Steam…" appears in the corner of its screen. It follows the check itself: it ends with the decision or a cancellation, and says for 6 seconds if there was no decision, for the same reason and application at most once in ten minutes. Known applications show nothing. On Windows, `platform/windows_indicator.rs` draws it without a web view, in a window that cannot get the focus, lets clicks through and is no entry in Alt+Tab, so it never is the program in front. On macOS the text is next to the icon in the menu bar. **While something is checked** in the settings turns it off together with the notice on pages. A failed check is repeated after 30 seconds, then after longer pauses up to 10 minutes.
+While the model works on an application, a small label such as "Checking Steam…" appears in the corner of its screen. It follows the check itself: it ends with the decision or a cancellation, and says for 6 seconds if there was no decision or the answer was unclear, for the same reason and application at most once in ten minutes. Known applications show nothing. The window of Eclipse also says why the last application stays open: it fits, that is unclear, or it was not checked and why. On Windows, `platform/windows_indicator.rs` draws it without a web view, in a window that cannot get the focus, lets clicks through and is no entry in Alt+Tab, so it never is the program in front. On macOS the text is next to the icon in the menu bar. **While something is checked** in the settings turns it off together with the notice on pages. A failed check is repeated after 30 seconds, then after longer pauses up to 10 minutes.
 
 Programs with administrator rights are not affected, because Windows does not allow it.
 
-`activity.rs` lists the protected programs: the Windows shell, sign-in and security dialogs, Task Manager, settings, uninstallers, accessibility tools, their counterparts on macOS, and Eclipse itself. They can neither be blocked nor limited. Password managers and similar programs are private. Browsers are left to the extension, unless it is [missing](#missing-extension).
+`activity.rs` lists the protected programs: the Windows shell, sign-in and security dialogs, Task Manager, settings, uninstallers, accessibility tools, their counterparts on macOS, and Eclipse itself. They can neither be blocked nor limited. Password managers, email programs and similar ones are private: they stay open for every task unless the user blocks them. Browsers are left to the extension, unless it is [missing](#missing-extension).
 
 ### Explanations
 

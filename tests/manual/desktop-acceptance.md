@@ -63,6 +63,9 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 
 - [ ] Both permissions are off at first. Nothing is minimized without them.
 - [ ] With both permissions, open a new program during a session and stay in it. After about two seconds "Checking …" appears at the bottom right and ends with the decision. Type and click meanwhile, also where the label is: the program reacts as usual and keeps the focus.
+- [ ] Task "Writing emails", with both permissions: Visual Studio Code with a project and GitHub Desktop are minimized a few seconds after they come to the front. The window of Eclipse opens and names them "Visual Studio Code" and "GitHub Desktop". Outlook stays.
+- [ ] Change the task to "Writing Python code" without ending the session: both stay open, and the window of Eclipse says "fits your tasks". Change it back: they are minimized again.
+- [ ] Repeat it without the permission for window titles. A chat program such as Discord stays open then, and the window says that Eclipse could not tell how it helps.
 - [ ] Switch between checked programs: no label. Switch away during a check: the label ends at once, and nothing is minimized.
 - [ ] End `llama-server.exe` during a check: the label says that the program was not checked.
 - [ ] The label at 200% scaling, on a second screen, and over a program in full screen. Games in exclusive full screen may hide it.

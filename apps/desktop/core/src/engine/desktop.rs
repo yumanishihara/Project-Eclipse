@@ -5,15 +5,17 @@
 //! Without a session only the name is read, and only while an explicit rule needs it.
 
 use super::*;
-use crate::activity::{app_kind, display_name, normalize_app, stable_title, AppKind, Cooldown, Desktop, Foreground};
+use crate::activity::{app_kind, app_name, normalize_app, stable_title, AppKind, Cooldown, Desktop, Foreground};
 use crate::browsers;
 use crate::inference::Subject;
-use crate::ui::Restriction;
+use crate::ui::{ApplicationCheck, Restriction};
 use crate::util::sha256_hex;
 use std::time::Instant;
 
 /// A window must be in use this long before it is judged. Switching through windows is not use.
 const SETTLE: Duration = Duration::from_secs(2);
+/// A program whose title never stays the same for that long is judged by its name after this time.
+const RESTLESS: Duration = Duration::from_secs(10);
 /// After a failed check the same window is not tried again for this long, and after each further
 /// failure for twice as long, up to the second value.
 const RETRY: Duration = Duration::from_secs(30);
@@ -44,6 +46,8 @@ pub(super) struct DesktopState {
     note: Option<(String, Instant)>,
     /// What was explained last, for which application, and when.
     explained: Option<(String, String, Instant)>,
+    /// Why the last application stays open, for the window of Eclipse. Only that one is kept.
+    pub outcome: Option<ApplicationCheck>,
 }
 
 /// The check that runs now.
@@ -68,9 +72,13 @@ pub struct Indicator {
 
 struct InUse {
     app: String,
+    name: String,
     title: Option<String>,
     window: isize,
+    /// When this title appeared.
     since: Instant,
+    /// Since when no title lasted.
+    unsteady: Instant,
     seen: Instant,
 }
 
@@ -97,6 +105,14 @@ enum AppRule {
     Allow,
     Block(Source, String),
     Assess,
+    /// There is no task to compare it with.
+    NoTask,
+}
+
+impl InUse {
+    fn is_steady(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.since) >= SETTLE
+    }
 }
 
 impl DesktopState {
@@ -141,9 +157,8 @@ impl Inner {
     }
 
     /// The order is the same as for websites.
-    fn app_rule(&self, app: &str, context: &Context, now: Instant) -> AppRule {
+    fn app_rule(&self, app: &str, name: &str, context: &Context, now: Instant) -> AppRule {
         let settings = &self.state.settings;
-        let name = display_name(app);
         let listed = |list: &[String]| list.iter().any(|entry| entry == app);
         let kind = app_kind(app);
         if !settings.application_monitoring || self.closing || kind == AppKind::Essential {
@@ -177,14 +192,17 @@ impl Inner {
                 format!("A scheduled session has begun. Declare your task or skip the session to use {name}."),
             );
         }
-        if self.has_override(&app_ref(app), context) || context.session_id.is_none() || context.tasks.is_empty() {
+        if self.has_override(&app_ref(app), context) || context.session_id.is_none() {
             return AppRule::Allow;
+        }
+        if context.tasks.is_empty() {
+            return AppRule::NoTask;
         }
         AppRule::Assess
     }
 
     pub(super) fn app_is_ruled_out(&self, app: &str, context: &Context) -> bool {
-        matches!(self.app_rule(app, context, Instant::now()), AppRule::Block(..))
+        matches!(self.app_rule(app, app, context, Instant::now()), AppRule::Block(..))
     }
 }
 
@@ -254,9 +272,8 @@ impl Engine {
             }
             return Look::default();
         }
-        let Some((window, process, app)) = desktop
-            .foreground()
-            .and_then(|Foreground { program, window, process }| Some((window, process, normalize_app(&program).ok()?)))
+        let Some((front, app)) =
+            desktop.foreground().and_then(|front| normalize_app(&front.program).ok().map(|app| (front, app)))
         else {
             // The time until now still belongs to the application used before.
             self.track_now(inner, now);
@@ -264,32 +281,43 @@ impl Engine {
             (inner.desktop.current, inner.desktop.asking, inner.desktop.note) = (None, None, None);
             return Look::default();
         };
+        let Foreground { program, name, window, process } = front;
+        let name = app_name(&app, name.as_deref());
         let title = inner.reads_title(&app).then(|| desktop.title(window)).flatten().map(|title| stable_title(&title));
-        let same = inner.desktop.current.as_ref().is_some_and(|known| known.app == app && known.title == title);
-        if same {
-            self.track_now(inner, now);
-            inner.desktop.current.iter_mut().for_each(|known| known.seen = now);
-        } else {
-            self.track_now(inner, now);
+        self.track_now(inner, now);
+        let known = inner.desktop.current.as_ref().filter(|known| known.app == app);
+        let same = known.is_some_and(|known| known.title == title);
+        let since = known.filter(|_| same).map_or(now, |known| known.since);
+        // A new title begins an unsteady time, unless the one before it did not last either.
+        let unsteady = known.filter(|known| same || !known.is_steady(now)).map_or(now, |known| known.unsteady);
+        let current = InUse { app: app.clone(), name: name.clone(), title, window, since, unsteady, seen: now };
+        let (steady, restless) = (current.is_steady(now), now.saturating_duration_since(unsteady) >= RESTLESS);
+        if !same && !restless {
             self.manager.cancel(CONTEXT);
             (inner.desktop.asking, inner.desktop.note) = (None, None);
-            inner.desktop.current =
-                Some(InUse { app: app.clone(), title: title.clone(), window, since: now, seen: now });
         }
+        // Without its title, a restless window is the same question at every look.
+        let title = current.title.clone().filter(|_| steady);
+        inner.desktop.current = Some(current);
         let context = context(inner);
         if inner.focused() {
             inner.browsers.observe(&app, process, now);
         }
-        let look = match inner.app_rule(&app, &context, now) {
+        let rule = inner.app_rule(&app, &name, &context, now);
+        let look = match rule {
             AppRule::Allow => return Look::default(),
             AppRule::Block(source, message) => self.restrict(inner, &app, source, message, None, now),
-            AppRule::Assess => {
-                let settled = inner.desktop.current.as_ref().is_some_and(|known| now - known.since >= SETTLE);
-                if !settled {
-                    return Look::default();
-                }
-                self.judge(inner, &app, title, context, now)
+            AppRule::Assess | AppRule::NoTask if !steady && !restless => {
+                return Look::default();
             }
+            AppRule::NoTask => {
+                if inner.state.settings.ai_enabled {
+                    let reason = self.fallback_reason(inner, None);
+                    self.explain(inner, &app, &name, reason, now);
+                }
+                return Look::default();
+            }
+            AppRule::Assess => self.judge(inner, &app, (program, name), title, context, now),
         };
         match (look.minimize, look.all) {
             (true, true) => desktop.minimize_all(window),
@@ -306,7 +334,15 @@ impl Engine {
     }
 
     /// Uses a known decision or prepares the question for the model.
-    fn judge(&self, inner: &mut Inner, app: &str, title: Option<String>, context: Context, now: Instant) -> Look {
+    fn judge(
+        &self,
+        inner: &mut Inner,
+        app: &str,
+        (program, name): (String, String),
+        title: Option<String>,
+        context: Context,
+        now: Instant,
+    ) -> Look {
         let status = self.manager.status();
         let (true, Some(model)) = (inner.state.settings.ai_enabled, status.model) else { return Look::default() };
         let title = title.unwrap_or_default();
@@ -315,6 +351,7 @@ impl Engine {
             &[
                 SCHEME,
                 app,
+                &name,
                 &title,
                 context.session_id.as_deref().unwrap_or_default(),
                 &context.tasks_key,
@@ -328,26 +365,31 @@ impl Engine {
             subject: Subject::Application,
             tasks: context.tasks.clone(),
             url: page.url.clone(),
-            host: display_name(app),
+            host: name.clone(),
+            program,
             page: PageContent { title, ..Default::default() },
             explanation: None,
             incognito: false,
         };
         if let Some(label) = inner.cache.get(&key, now_ms()) {
             if !blocks(&inner.state.settings, label) {
+                self.stays_open(inner, app, &name, label, now);
                 return Look::default();
             }
             let known = inner.blocked.iter().find(|entry| entry.page_ref == page && !entry.page.resolved);
             let id = known.map(|entry| entry.page.assessment_id.clone());
             let id = id.or_else(|| decide(inner, &page, input, &context, label, Source::Cache).assessment_id);
-            let message = format!("{} does not seem to help with your current tasks.", display_name(app));
+            let message = match label {
+                Label::Neutral => format!("Eclipse could not tell how {name} helps with your tasks."),
+                _ => format!("{name} does not seem to help with your current tasks."),
+            };
             return self.restrict(inner, app, Source::Ai, message, id, now);
         }
         if !self.manager.is_ready() {
             // While the model is loading, the check follows by itself.
             if matches!(status.phase, AiPhase::Failed | AiPhase::Suspended | AiPhase::NoModel | AiPhase::NoRuntime) {
                 let reason = self.fallback_reason(inner, None);
-                self.explain(inner, app, reason, now);
+                self.explain(inner, app, &name, reason, now);
             }
             return Look::default();
         }
@@ -361,7 +403,7 @@ impl Engine {
             return Look::default();
         }
         let ticket = new_id();
-        inner.desktop.asking = Some(Asking { key: key.clone(), ticket: ticket.clone(), name: display_name(app) });
+        inner.desktop.asking = Some(Asking { key: key.clone(), ticket: ticket.clone(), name });
         inner.desktop.note = None;
         let timeout = Duration::from_secs(inner.state.settings.assessment_timeout_seconds.into());
         let question = Question { page, input, key, ticket, context, revision: inner.revision, timeout };
@@ -369,13 +411,40 @@ impl Engine {
     }
 
     /// Says why the application stays open without a check, but not again and again.
-    fn explain(&self, inner: &mut Inner, app: &str, reason: &str, now: Instant) {
+    fn explain(&self, inner: &mut Inner, app: &str, name: &str, reason: &str, now: Instant) {
+        let text = format!("{name} was not checked. {reason}");
+        self.tell(inner, app, reason, text.clone(), now);
+        self.set_outcome(inner, name, text);
+    }
+
+    /// The answer of the model leaves it open. An unclear one must not look like a fitting one.
+    fn stays_open(&self, inner: &mut Inner, app: &str, name: &str, label: Label, now: Instant) {
+        if label != Label::Neutral {
+            return self.set_outcome(inner, name, format!("{name} fits your tasks."));
+        }
+        let mut text = format!("Eclipse could not tell how {name} helps with your tasks, so it stays open.");
+        self.tell(inner, app, "unclear", text.clone(), now);
+        if !inner.state.settings.window_titles {
+            text += " Window titles would show more. You can allow them in the settings under Applications.";
+        }
+        self.set_outcome(inner, name, text);
+    }
+
+    fn set_outcome(&self, inner: &mut Inner, name: &str, text: String) {
+        let outcome = Some(ApplicationCheck { name: name.into(), text });
+        if inner.desktop.outcome != outcome {
+            inner.desktop.outcome = outcome;
+            self.changes.send_modify(|count| *count += 1);
+        }
+    }
+
+    /// Shows a text next to the application for a moment.
+    fn tell(&self, inner: &mut Inner, app: &str, reason: &str, text: String, now: Instant) {
         let repeated = inner.desktop.explained.as_ref().is_some_and(|(known, last, time)| {
             known == app && last == reason && now.saturating_duration_since(*time) < REPEAT_NOTE
         });
         if !repeated {
             inner.desktop.explained = Some((app.into(), reason.into(), now));
-            let text = format!("{} was not checked. {reason}", display_name(app));
             inner.desktop.note = Some((text, now + NOTE_TIME));
         }
     }
@@ -397,6 +466,8 @@ impl Engine {
                 inner.cache.put(key, label, now_ms(), lifetime);
                 if blocks(&inner.state.settings, label) {
                     decide(&mut inner, &page, input, &context, label, Source::Ai);
+                } else if let (true, Some(app)) = (current, app_of(&page)) {
+                    self.stays_open(&mut inner, app, &input.host, label, now);
                 }
                 self.changes.send_modify(|count| *count += 1);
             }
@@ -407,7 +478,7 @@ impl Engine {
                 inner.desktop.failed = Some((key, now, count));
                 if let (true, Some(app)) = (current, app_of(&page)) {
                     let reason = self.fallback_reason(&inner, Some(error));
-                    self.explain(&mut inner, app, reason, now);
+                    self.explain(&mut inner, app, &input.host, reason, now);
                 }
             }
         }
@@ -436,8 +507,12 @@ impl Engine {
     ) -> Look {
         let Some(reaction) = inner.desktop.cooldown.act(app, now) else { return Look::default() };
         let browser = (source == Source::Browser).then(|| browsers::by_program(app)).flatten();
-        let name = browser.map_or_else(|| display_name(app), |browser| browser.name.into());
+        let name = browser.map_or_else(
+            || inner.desktop.current.as_ref().map_or(app, |known| known.name.as_str()).into(),
+            |browser| browser.name.into(),
+        );
         let browser = browser.map(|browser| browser.id);
+        inner.desktop.outcome = None;
         let restriction = Restriction { name, source, message, assessment_id, browser };
         if reaction.notify || inner.restriction.as_ref() != Some(&restriction) {
             inner.restriction = Some(restriction);

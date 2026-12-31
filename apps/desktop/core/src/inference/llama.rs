@@ -622,6 +622,7 @@ impl Classifier for LlamaServer {
             tasks: vec!["Study".into()],
             url: "https://example.com/".into(),
             host: "example.com".into(),
+            program: String::new(),
             page: Default::default(),
             explanation: None,
             incognito: false,

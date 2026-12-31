@@ -335,6 +335,7 @@ pub fn input(title: &str) -> ClassificationInput {
         tasks: vec!["Task".into()],
         url: "https://example.com/".into(),
         host: "example.com".into(),
+        program: String::new(),
         page: PageContent { title: title.into(), ..Default::default() },
         explanation: None,
         incognito: false,

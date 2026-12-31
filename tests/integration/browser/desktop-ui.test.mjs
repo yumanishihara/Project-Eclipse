@@ -356,6 +356,16 @@ test("applications need a permission of their own, and a minimized one is explai
   await shot(main, "application");
   await main.getByRole("button", { name: "Dismiss" }).click();
   await until(async () => (await backend.snapshot()).restriction === null, "dismissed");
+  // One that stays open says why. "Unclear" must not look like "fits".
+  const check = main.locator("#application-check");
+  const { blockNeutral } = (await backend.snapshot()).settings;
+  await backend.action("updateSettings", { patch: { blockNeutral: false } });
+  for (const [program, text] of [["slack.exe", "Eclipse could not tell how Slack helps with your tasks, so it stays open. Window titles would show more."], ["game.exe", null]]) {
+    await until(async () => { await backend.send({ window: { program, title: "" } }); await changed(); return await check.isVisible() === (text !== null); }, `the check of ${program}`, 20000);
+    if (text) await check.getByText(text).waitFor();
+    if (text) await shot(main, "application-open");
+  }
+  await backend.action("updateSettings", { patch: { blockNeutral } });
   await main.getByRole("button", { name: "End session" }).click();
   await main.getByText("No session").waitFor();
 });

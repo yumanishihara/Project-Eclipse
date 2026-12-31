@@ -396,6 +396,8 @@ impl Engine {
             inner.revision += 1;
             self.manager.cancel_prefix("");
             inner.incognito.clear();
+            // It was about the earlier tasks or settings.
+            inner.desktop.outcome = None;
         }
         // What the AI found out during a session has no use afterwards.
         if inner.state.session.is_none() {
@@ -556,6 +558,7 @@ impl Engine {
             tasks: context.tasks.clone(),
             url: address.url,
             host: address.host,
+            program: String::new(),
             page: content,
             explanation: None,
             incognito: false,
@@ -683,7 +686,7 @@ impl Engine {
         // the tabs have to ask again.
         self.commit(&mut inner, request_context == UI_CONTEXT);
         let minutes = ((expires_at - now) / MINUTE).max(1);
-        let subject = app.map_or("This page".into(), |app| activity::display_name(&app));
+        let subject = app.map_or("This page".into(), |_| input.host.clone());
         Ok(DisputeResult {
             message: match outcome {
                 DisputeOutcome::Accepted => {
@@ -810,6 +813,7 @@ impl Engine {
             desktop_supported: inner.desktop.supported,
             title_access: inner.desktop.title_access,
             restriction: inner.restriction.clone(),
+            application_check: inner.desktop.outcome.clone(),
             schedules: state.schedules.clone(),
             next_schedule: state
                 .schedules

@@ -38,7 +38,8 @@ pub struct PageContent {
 pub enum Subject {
     #[default]
     Page,
-    /// `host` is the name and `page.title` the title of the window, if it may be read.
+    /// `host` is the name, `program` the file name, and `page.title` the title of the window, if
+    /// it may be read.
     Application,
     /// Is `tasks[0]` a clear and productive task? The page is empty.
     Task,
@@ -50,6 +51,8 @@ pub struct ClassificationInput {
     pub tasks: Vec<String>,
     pub url: String,
     pub host: String,
+    /// The file name of an application.
+    pub program: String,
     pub page: PageContent,
     /// The user's explanation when a decision is disputed.
     pub explanation: Option<String>,

@@ -319,3 +319,30 @@ None of this could be checked in the container or in CI:
 - The macOS application on a real Mac: permissions, menu bar, sleep, Metal, memory.
 
 The procedures are in [desktop acceptance](desktop-acceptance.md).
+
+## Desktop Applications and the Current Task
+
+Reported in acceptance testing: Visual Studio Code and GitHub Desktop stayed open during "Writing emails". Reproduced with Qwen3.5-4B Q4_K_M on the CPU of the container, through the real engine with a simulated desktop.
+
+| Stage | Before | Result |
+| --- | --- | --- |
+| Task | Complete and current in each question | Correct |
+| Metadata | `Application: Code`, `Application: Githubdesktop`: the file name with a capital letter | **Defect** |
+| Instructions | `NEUTRAL` "if only the name of a program with many uses is known" | **Defect** |
+| Answer | Strict grammar and parser; no wrong conversion | Correct |
+| Saved decisions | Asked again for another task or title | Correct |
+| Minimizing | Followed every answer | Correct |
+| Notice | `NEUTRAL` allows, and nothing said so. The same without a clear task | **Defect** |
+
+| Cases | Correct before | after | False allows before | after | False blocks before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| `desktop_test_cases.json` | 40 of 69 | 69 of 69 | 29 of 38 | 0 of 38 | 0 of 31 | 0 of 31 |
+| `desktop_holdout_test_cases.json` | 17 of 30 | 30 of 30 | 13 of 14 | 0 of 14 | 0 of 16 | 0 of 16 |
+
+The prompt was adjusted with the first set, so its result is optimistic. The second set was not used for that. Both are small, synthetic and written by the author of the change. No answer failed. In both sets, before and after, the window always followed the answer, and every minimized window had its notice.
+
+Among the ambiguous cases, an empty note during an essay, Spotify during an essay and WhatsApp without a title during a tax return are now blocked. The user can explain or allow them.
+
+With a real window (`engine.rs::an_unrelated_window_is_really_minimized`, simulated answers): passed under Wine. It stays open while it fits, is minimized after its title changes, and again after it returns.
+
+**Not run:** the real programs on a Windows PC, a GPU, and titles in other languages.
