@@ -569,6 +569,8 @@ test("saved decisions and tasks are listed, renamed and deleted", async () => {
   await field().fill("");
   for (const id of ["delete-decisions", "delete-tasks"]) {
     await settings.locator(`#${id}`).click();
+    await changed(); // The question stays when the page is drawn again.
+    await settings.locator(`#${id}`).getByText("Click again to confirm").waitFor();
     await settings.locator(`#${id}`).click();
   }
   await until(async () => (await state()).tasks.length === 0 && (await state()).overrides.length === 0, "deleted");

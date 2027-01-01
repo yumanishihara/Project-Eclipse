@@ -67,14 +67,24 @@ export function choice(id: string, label: string, value: string, options: [strin
     h("select", { id, value, disabled, onchange: (event: Event) => change((event.target as HTMLSelectElement).value) }, ...options.map(([key, text]) => h("option", { value: key }, text))));
 }
 
+/** Buttons that were clicked once, and until when. Kept here, because the page can be drawn again in between. */
+const asked = new Map<string, number>();
+
 /** Deleting everything needs a second click. */
 export function deleteAll(id: string, text: string, action: () => unknown, disabled = false) {
+  const show = () => {
+    const left = (asked.get(id) ?? 0) - Date.now();
+    element.textContent = left > 0 ? "Click again to confirm" : text;
+    if (left > 0) setTimeout(() => { if (element.isConnected) show(); }, left + 10);
+  };
   const element = button(id, text, () => {
-    if (element.dataset.sure) { delete element.dataset.sure; return action(); }
-    element.dataset.sure = "yes";
-    element.textContent = "Click again to confirm";
-    return setTimeout(() => { if (element.isConnected && element.dataset.sure) { delete element.dataset.sure; element.textContent = text; } }, 4000);
+    const sure = (asked.get(id) ?? 0) > Date.now();
+    if (sure) asked.delete(id);
+    else asked.set(id, Date.now() + 4000);
+    show();
+    return sure ? action() : undefined;
   }, { disabled });
+  show();
   return element;
 }
 
