@@ -28,8 +28,8 @@ test("better matches come first, then tasks that are used often and lately", () 
   assert.deepEqual(find(tasks, "essay"), ["Essay about history", "Essay about art", "Essay about physics", "Read an essay"]);
 });
 
-test("current tasks and exactly what is typed are not suggested, and the list stays short", () => {
-  assert.deepEqual(find([task("Biology", { active: true, done: false }), task("Biology notes")], "bio"), ["Biology notes"]);
+test("exactly what is typed is not suggested, and the list stays short", () => {
+  assert.deepEqual(find([task("Biology", { active: true, done: false })], "bio"), ["Biology"], "the last task can be used again");
   assert.deepEqual(find([task("Biology")], "BIOLOGY "), []);
   assert.equal(find(Array.from({ length: 20 }, (_, index) => task(`Biology ${index}`)), "bio").length, 5);
 });

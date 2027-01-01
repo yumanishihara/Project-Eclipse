@@ -5,6 +5,9 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod updates;
+mod windows;
+
 use eclipse_core::inference::llama::{runtime_file_name, LlamaFactory};
 use eclipse_core::inference::manager::InferenceManager;
 use eclipse_core::ui::{Snapshot, UiAction};
@@ -17,13 +20,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, RunEvent, State};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt as _;
 
+const LICENSES: &str = concat!(include_str!("../../../../LICENSE"), "\n\n", include_str!("../../THIRD-PARTY.md"));
 const HIDDEN: &str = "--hidden";
 const MODEL_PAGE: &str = "https://huggingface.co/models?library=gguf&search=Qwen3.5-4B";
 #[cfg(target_os = "macos")]
@@ -43,7 +45,16 @@ fn dispatch(app: AppHandle, engine: Core, action: UiAction) -> Result<Snapshot, 
         action,
         UiAction::AddExtensionId { .. } | UiAction::RemoveExtensionId { .. } | UiAction::SetUpBrowser { .. }
     );
+    let before = engine.snapshot();
+    let first = matches!(action, UiAction::FinishOnboarding { consent: true })
+        && !before.onboarded
+        && before.tasks.is_empty()
+        && before.schedules.is_empty();
     engine.apply(action)?;
+    // Schedules need it. Whoever used Eclipse before has already decided about it.
+    if first && !borrowed_place() {
+        let _ = app.autolaunch().enable();
+    }
     if ids {
         register_host(&app, &engine)?;
     }
@@ -60,11 +71,12 @@ async fn dispute(engine: Core<'_>, id: String, explanation: String) -> Result<Di
 enum FileKind {
     Model,
     Runtime,
+    Application,
 }
 
-/// Returns false if the user closed the dialog.
+/// Nothing if the user closed the dialog. Only the name of an application is returned.
 #[tauri::command]
-async fn choose_file(app: AppHandle, engine: Core<'_>, kind: FileKind) -> Result<bool, String> {
+async fn choose_file(app: AppHandle, engine: Core<'_>, kind: FileKind) -> Result<Option<String>, String> {
     let dialog = app.dialog().file();
     let dialog = match kind {
         FileKind::Model => dialog.set_title("Choose a GGUF model").add_filter("GGUF model", &["gguf"]),
@@ -72,17 +84,27 @@ async fn choose_file(app: AppHandle, engine: Core<'_>, kind: FileKind) -> Result
             dialog.set_title("Choose llama-server.exe").add_filter("llama-server", &["exe"])
         }
         FileKind::Runtime => dialog.set_title("Choose llama-server"),
+        FileKind::Application if cfg!(windows) => {
+            dialog.set_title("Choose an application").add_filter("Application", &["exe"])
+        }
+        FileKind::Application if cfg!(target_os = "macos") => {
+            dialog.set_title("Choose an application").add_filter("Application", &["app"]).set_directory("/Applications")
+        }
+        FileKind::Application => dialog.set_title("Choose an application"),
     };
     let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_pick_file())
         .await
         .map_err(|error| error.to_string())?;
-    let Some(picked) = picked else { return Ok(false) };
+    let Some(picked) = picked else { return Ok(None) };
     let path = picked.into_path().map_err(|error| error.to_string())?;
     match kind {
         FileKind::Model => engine.set_model_path(&path)?,
         FileKind::Runtime => engine.set_runtime_path(&path)?,
+        FileKind::Application => {
+            return Ok(path.file_name().map(|name| name.to_string_lossy().into_owned()));
+        }
     }
-    Ok(true)
+    Ok(Some(String::new()))
 }
 
 #[derive(Deserialize)]
@@ -141,10 +163,14 @@ fn repair_connection(app: AppHandle, engine: Core) -> Result<(), String> {
     register_host(&app, &engine)
 }
 
-// Asynchronous, because creating a window in a synchronous command blocks on Windows.
 #[tauri::command]
-async fn open_settings(app: AppHandle) -> Result<(), String> {
-    open_settings_window(&app).map_err(|error| error.to_string())
+async fn installed_apps() -> Vec<platform::InstalledApp> {
+    tauri::async_runtime::spawn_blocking(platform::installed_apps).await.unwrap_or_default()
+}
+
+#[tauri::command]
+fn licenses() -> &'static str {
+    LICENSES
 }
 
 /// macOS shows its own question. The permission itself can only be given in System Settings.
@@ -168,7 +194,7 @@ fn extension_dir(app: &AppHandle, name: &str) -> PathBuf {
     installed
 }
 
-const MOVE_FIRST: &str = "Move Project Eclipse to the Applications folder and open it there. From its current place, \
+const MOVE_FIRST: &str = "Move Eclipse to the Applications folder and open it there. From its current place, \
                           browsers and macOS could not find it again.";
 
 /// Opened from the disk image, or where macOS runs a downloaded application that was never moved.
@@ -179,7 +205,7 @@ fn borrowed_place() -> bool {
 }
 
 fn is_borrowed(place: &str) -> bool {
-    place.contains("/AppTranslocation/") || place.starts_with("/Volumes/Project Eclipse")
+    place.contains("/AppTranslocation/") || place.starts_with("/Volumes/Eclipse")
 }
 
 fn register_host(_: &AppHandle, engine: &Engine) -> Result<(), String> {
@@ -194,77 +220,14 @@ fn register_host(_: &AppHandle, engine: &Engine) -> Result<(), String> {
         .map_err(|error| format!("The browsers could not be connected to Eclipse: {error}"))
 }
 
-/// Windows exist only while they are open. Closing one ends its web view and frees its
-/// memory; everything else runs in Rust and continues.
-fn show_main(app: &AppHandle) {
-    // Creating a window inside an event handler can block forever on Windows.
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let _ = open_main_window(&app);
-    });
-}
-
-/// Eclipse is in the Dock and has a menu only while it has a window.
+/// Until version 0.4.1, the entry for starting at sign-in had the name "Project Eclipse".
 #[cfg(target_os = "macos")]
-fn show_in_dock(app: &AppHandle, shown: bool) {
-    use tauri::ActivationPolicy::{Accessory, Regular};
-    let _ = app.set_activation_policy(if shown { Regular } else { Accessory });
-}
-
-/// Small or strongly scaled screens have less room than the usual size, even more so with a Dock.
-fn fitting(app: &AppHandle, width: f64, height: f64) -> (f64, f64) {
-    const TITLE_BAR: f64 = 40.0;
-    let Ok(Some(monitor)) = app.primary_monitor() else { return (width, height) };
-    let room = monitor.work_area().size.to_logical::<f64>(monitor.scale_factor());
-    (width.min(room.width), height.min(room.height - TITLE_BAR))
-}
-
-fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
-    #[cfg(target_os = "macos")]
-    show_in_dock(app, true);
-    if let Some(window) = app.get_webview_window("main") {
-        window.unminimize()?;
-        window.show()?;
-        return window.set_focus();
+fn replace_earlier_start(app: &AppHandle) {
+    let Ok(home) = app.path().home_dir() else { return };
+    let earlier = home.join("Library/LaunchAgents/Project Eclipse.plist");
+    if earlier.is_file() && !borrowed_place() && app.autolaunch().enable().is_ok() {
+        let _ = std::fs::remove_file(earlier);
     }
-    let (width, height) = fitting(app, 420.0, 660.0);
-    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Project Eclipse")
-        .inner_size(width, height)
-        .min_inner_size(340.0, 480.0)
-        .build()?;
-    // Without a window, Eclipse was not an active application of macOS.
-    if cfg!(target_os = "macos") {
-        window.set_focus()?;
-    }
-    Ok(())
-}
-
-fn show_settings(app: &AppHandle) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let _ = open_settings_window(&app);
-    });
-}
-
-fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
-    #[cfg(target_os = "macos")]
-    show_in_dock(app, true);
-    if let Some(window) = app.get_webview_window("settings") {
-        window.unminimize()?;
-        return window.set_focus();
-    }
-    let (width, height) = fitting(app, 960.0, 720.0);
-    let window = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
-        .title("Project Eclipse settings")
-        .inner_size(width, height)
-        .min_inner_size(640.0, 480.0)
-        .center()
-        .build()?;
-    if cfg!(target_os = "macos") {
-        window.set_focus()?;
-    }
-    Ok(())
 }
 
 static CLOSING: AtomicBool = AtomicBool::new(false);
@@ -291,9 +254,9 @@ fn close(app: AppHandle) {
 /// "Quit" has to be an item of Eclipse: the one of macOS ends a program at once.
 #[cfg(target_os = "macos")]
 fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::SubmenuBuilder;
+    use tauri::menu::{MenuBuilder, MenuItemBuilder, SubmenuBuilder};
     let item = |id, text, keys| MenuItemBuilder::with_id(id, text).accelerator(keys).build(app);
-    let eclipse = SubmenuBuilder::new(app, "Project Eclipse")
+    let eclipse = SubmenuBuilder::new(app, "Eclipse")
         .about(None)
         .separator()
         .item(&item("settings", "Settings…", "Cmd+,")?)
@@ -325,10 +288,12 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     manager.log_launch();
     let engine = Engine::open(&directory, manager)?;
     app.manage(engine.clone());
+    app.manage(windows::Stage::default());
+    app.manage(updates::Updates::default());
 
     let opener = handle.clone();
     let server = tauri::async_runtime::block_on(async {
-        ipc::Server::bind(engine.clone(), Arc::new(move || show_main(&opener)))
+        ipc::Server::bind(engine.clone(), Arc::new(move || windows::open(&opener)))
     })?;
     tauri::async_runtime::spawn(server.run());
     tauri::async_runtime::spawn(engine.clone().run());
@@ -338,6 +303,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Err(message) = register_host(&handle, &engine) {
         engine.set_notice(message);
     }
+    #[cfg(target_os = "macos")]
+    replace_earlier_start(&handle);
     // Starting at sign-in remembers a place, which changes when the application is moved.
     #[cfg(target_os = "macos")]
     if !borrowed_place() && handle.autolaunch().is_enabled().unwrap_or(false) {
@@ -360,75 +327,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    let mut changes = engine.changes();
-    let events = handle.clone();
-    tauri::async_runtime::spawn(async move {
-        while changes.changed().await.is_ok() {
-            let _ = events.emit("state-changed", ());
-            // Several changes in quick succession lead to one update of the windows.
-            tokio::time::sleep(Duration::from_millis(80)).await;
-        }
-    });
-
-    // A schedule waits for a task, or an application was minimized: explain it.
-    let mut attention = engine.attention();
-    let window = handle.clone();
-    tauri::async_runtime::spawn(async move {
-        while attention.changed().await.is_ok() {
-            show_main(&window);
-        }
-    });
-
-    let menu = MenuBuilder::new(app)
-        .item(&MenuItemBuilder::with_id("open", "Open Eclipse").build(app)?)
-        .item(&MenuItemBuilder::with_id("settings", "Settings").build(app)?)
-        .separator()
-        .item(&MenuItemBuilder::with_id("quit", "Quit Eclipse").build(app)?)
-        .build()?;
-    let mut tray = TrayIconBuilder::with_id("eclipse")
-        .tooltip("Project Eclipse")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        // Also receives the events of the menu at the top of the screen on macOS.
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show_main(app),
-            "settings" => show_settings(app),
-            "quit" => close(app.clone()),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                show_main(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
-
-    let mut indicator = engine.indicator();
-    #[cfg(not(windows))]
-    let tray = handle.clone();
-    tauri::async_runtime::spawn(async move {
-        while indicator.changed().await.is_ok() {
-            let shown = indicator.borrow_and_update().clone();
-            #[cfg(windows)]
-            platform::show_indicator(shown.as_ref());
-            // macOS shows the text next to the icon in the menu bar.
-            #[cfg(not(windows))]
-            if let Some(tray) = tray.tray_by_id("eclipse") {
-                let _ = tray.set_title(shown.map(|shown| shown.text));
-            }
-        }
-    });
-
+    windows::tray(&handle)?;
     let hidden = std::env::args().any(|argument| argument == HIDDEN) && engine.snapshot().onboarded;
+    #[cfg(target_os = "macos")]
+    windows::show_in_dock(&handle, false);
     if !hidden {
-        open_main_window(&handle)?;
-    } else {
-        #[cfg(target_os = "macos")]
-        show_in_dock(&handle, false);
+        windows::open(&handle);
     }
+    windows::follow(&handle, &engine);
+    updates::look_daily(&handle, &engine);
     Ok(())
 }
 
@@ -439,9 +346,9 @@ fn on_mac_event(_: &AppHandle, _: RunEvent) {}
 fn on_mac_event(app: &AppHandle, event: RunEvent) {
     match event {
         // Opened again in Finder, the Dock or by the extension while it is running.
-        RunEvent::Reopen { .. } => show_main(app),
-        RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, .. } if app.webview_windows().is_empty() => {
-            show_in_dock(app, false);
+        RunEvent::Reopen { .. } => windows::open(app),
+        RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, label, .. } if label == "settings" => {
+            windows::show_in_dock(app, false);
         }
         // "Quit" in the Dock and signing out do not ask before. Restrictions must end there too.
         RunEvent::Exit if !CLOSING.swap(true, Ordering::SeqCst) => {
@@ -458,10 +365,11 @@ fn main() {
     let builder = builder.menu(app_menu);
     let app = builder
         // Must be the first plugin. A second start only shows the existing window.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_main(app)))
-        .plugin(tauri_plugin_autostart::Builder::new().args([HIDDEN]).app_name("Project Eclipse").build())
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| windows::open(app)))
+        .plugin(tauri_plugin_autostart::Builder::new().args([HIDDEN]).app_name("Eclipse").build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             snapshot,
             dispatch,
@@ -470,15 +378,26 @@ fn main() {
             open_place,
             autostart,
             repair_connection,
-            open_settings,
             ask_for_title_access,
-            quit
+            installed_apps,
+            licenses,
+            quit,
+            windows::resize_bar,
+            windows::resize_session,
+            windows::show_message,
+            windows::message,
+            windows::open_settings,
+            windows::settings_page,
+            updates::updates,
+            updates::check_updates,
+            updates::download_update,
+            updates::install_update
         ])
         .setup(|app| {
             setup(app).inspect_err(|error| {
                 app.dialog()
                     .message(format!("Eclipse could not start.\n\n{error}"))
-                    .title("Project Eclipse")
+                    .title("Eclipse")
                     .kind(MessageDialogKind::Error)
                     .blocking_show();
             })
@@ -504,12 +423,8 @@ mod tests {
 
     #[test]
     fn places_that_disappear_are_recognized() {
-        let inside = "Project Eclipse.app/Contents/MacOS/eclipse-desktop";
-        for place in [
-            "/private/var/folders/x/T/AppTranslocation/1/d/",
-            "/Volumes/Project Eclipse/",
-            "/Volumes/Project Eclipse 1/",
-        ] {
+        let inside = "Eclipse.app/Contents/MacOS/eclipse-desktop";
+        for place in ["/private/var/folders/x/T/AppTranslocation/1/d/", "/Volumes/Eclipse/", "/Volumes/Eclipse 1/"] {
             assert!(is_borrowed(&format!("{place}{inside}")), "{place}");
         }
         for place in ["/Applications/", "/Users/user/Applications/", "/Volumes/Data/Applications/"] {

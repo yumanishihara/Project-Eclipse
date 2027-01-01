@@ -31,6 +31,8 @@ pub enum UiAction {
     },
     /// Ends the check of a declared task. Its answer has no effect any more.
     CancelTask {},
+    /// Ends the check of an explanation from the chatbar.
+    CancelDispute {},
     /// The user types a task, so they get more time before the screen is covered.
     Typing {},
     /// The task is finished before its time is over.

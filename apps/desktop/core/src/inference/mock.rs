@@ -39,6 +39,7 @@ struct Shared {
     held_before: Mutex<Option<String>>,
     /// The runtime runs, but does not answer any more.
     stuck: AtomicBool,
+    keeps: AtomicBool,
 }
 
 pub struct MockFactory {
@@ -135,6 +136,10 @@ impl MockFactory {
     pub fn set_task_delay(&self, delay: Duration) {
         *self.shared.task_delay.lock().unwrap() = delay;
     }
+    /// Requests that should clear the runtime fail.
+    pub fn set_keeps(&self, keeps: bool) {
+        self.shared.keeps.store(keeps, Ordering::SeqCst);
+    }
     pub fn set_stuck(&self, stuck: bool) {
         self.shared.stuck.store(stuck, Ordering::SeqCst);
     }
@@ -201,13 +206,14 @@ impl RuntimeFactory for MockFactory {
         *self.current.lock().unwrap() = Some(alive.clone());
         self.shared.running.fetch_add(1, Ordering::SeqCst);
         let name = attempt.device.as_ref().map_or("CPU".into(), |device| format!("GPU: {}", device.label()));
-        Ok(Arc::new(MockClassifier { shared: self.shared.clone(), alive, name }))
+        Ok(Arc::new(MockClassifier { shared: self.shared.clone(), alive, ended: AtomicBool::new(false), name }))
     }
 }
 
 struct MockClassifier {
     shared: Arc<Shared>,
     alive: Arc<AtomicBool>,
+    ended: AtomicBool,
     name: String,
 }
 
@@ -276,8 +282,12 @@ impl Classifier for MockClassifier {
         Ok(())
     }
 
-    async fn clear(&self) {
+    async fn clear(&self) -> bool {
+        if self.shared.keeps.load(Ordering::SeqCst) {
+            return false;
+        }
         *self.shared.held.lock().unwrap() = None;
+        true
     }
 
     async fn is_alive(&self) -> bool {
@@ -289,7 +299,10 @@ impl Classifier for MockClassifier {
     }
 
     async fn shutdown(&self) {
-        self.shared.running.fetch_sub(1, Ordering::SeqCst);
+        self.alive.store(false, Ordering::SeqCst);
+        if !self.ended.swap(true, Ordering::SeqCst) {
+            self.shared.running.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 }
 

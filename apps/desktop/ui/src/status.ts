@@ -1,39 +1,40 @@
 import type { Snapshot } from "./backend";
 
-export interface Status { tone: "good" | "wait" | "bad" | "off"; text: string }
+export type Tone = "good" | "wait" | "bad";
+/** `page`: where the settings help. */
+export interface Status { tone: Tone; text: string; help?: string; page?: "ai" | "connection" }
 
-export function aiStatus({ ai, settings, desktopSupported }: Snapshot): Status {
-  if (!settings.pageReadingConsent && !(settings.applicationMonitoring && desktopSupported)) return { tone: "off", text: "Page checks are off" };
-  const [tone, text]: [Status["tone"], string] = {
-    off: ["off", "AI is off"],
-    noModel: ["bad", "Choose an AI model"],
-    noRuntime: ["bad", "llama.cpp is missing"],
-    idle: ["good", "AI available"],
-    loading: ["wait", "AI model is loading"],
-    ready: ["good", "AI ready"],
-    suspended: ["wait", "AI paused to free memory"],
-    failed: ["bad", "AI error"]
-  }[ai.phase] as [Status["tone"], string];
-  return { tone, text };
-}
-
-// Why AI does not protect the session at the moment, or null. A choice of the user is no problem.
-export function aiProblem({ ai, settings, session, desktopSupported }: Snapshot): { text: string; retry: boolean } | null {
-  const checks = settings.pageReadingConsent || (settings.applicationMonitoring && desktopSupported);
-  if (!session || !checks) return null;
-  const reason = ai.message ?? "";
+export function aiStatus({ ai, settings }: Snapshot): Status {
+  const page = "ai";
+  if (!settings.aiEnabled) return { tone: "bad", text: "AI is off", help: "Turn it on under Local AI.", page };
+  const help = ai.message ?? undefined;
   switch (ai.phase) {
-    case "loading": return { text: "The AI model is loading. Until it is ready, only your lists apply.", retry: false };
-    case "suspended": return { text: `AI is paused, so only your lists apply. ${reason}`, retry: true };
-    case "failed": return { text: `AI does not work, so only your lists apply. ${reason}`, retry: true };
-    case "noModel": case "noRuntime": return { text: `AI is not set up, so only your lists apply. ${reason}`, retry: false };
-    case "ready": return reason ? { text: reason, retry: false } : null;
-    default: return null;
+    case "ready": return { tone: "good", text: "AI model is ready", help, page };
+    case "idle": case "off": return { tone: "good", text: "AI model is available", page };
+    case "loading": return { tone: "wait", text: "AI model is loading", page };
+    case "suspended": return { tone: "wait", text: "AI is paused to free memory", help, page };
+    case "noModel": return { tone: "bad", text: "No AI model", help: "Choose one under Local AI.", page };
+    case "noRuntime": return { tone: "bad", text: "llama.cpp is missing", help: help ?? "Install Eclipse again.", page };
+    case "failed": return { tone: "bad", text: "AI model does not work", help, page };
   }
 }
 
-export function browserStatus({ browsers, browserConnections, incognitoAccess }: Snapshot): Status {
-  if (browserConnections === 0) return { tone: "bad", text: "No browser connected" };
-  const names = browsers.filter(({ state }) => state === "connected").map(({ name }) => name).join(", ") || "Browser";
-  return incognitoAccess === false ? { tone: "wait", text: `${names} connected, private windows not covered` } : { tone: "good", text: `${names} connected` };
+export function browserStatus({ browsers, browserConnections, restriction }: Snapshot): Status {
+  const page = "connection";
+  const names = (state: string) => browsers.filter((browser) => browser.state === state).map(({ name }) => name).join(", ");
+  if (restriction?.browser) return { tone: "bad", text: `${restriction.name} is restricted`, help: restriction.message, page };
+  const incomplete = names("incomplete");
+  if (incomplete) return { tone: "bad", text: `${incomplete}: private windows are not covered`, help: "Allow them under Connection.", page };
+  const connected = names("connected");
+  if (connected) return { tone: "good", text: `${connected} connected`, page };
+  if (browserConnections) return { tone: "good", text: "Browser connected", page };
+  if (names("disconnected")) return { tone: "wait", text: "No browser connected", help: "This is normal while it is closed.", page };
+  return { tone: "bad", text: "No browser connected", help: "Install the extension under Connection.", page };
+}
+
+/** The most important one decides about the light of the chatbar. */
+export function overall(state: Snapshot): Status {
+  if (state.notice) return { tone: "bad", text: state.notice };
+  const both = [aiStatus(state), browserStatus(state)];
+  return both.find(({ tone }) => tone === "bad") ?? both.find(({ tone }) => tone === "wait") ?? { tone: "good", text: "Everything works" };
 }

@@ -283,6 +283,30 @@ pub fn unregister_host(browser: &Browser, name: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The name that people see and the file of each application. Only on macOS.
+pub fn installed_programs() -> Vec<(String, String)> {
+    if !cfg!(target_os = "macos") {
+        return Vec::new();
+    }
+    let home = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
+    let places = [Some(PathBuf::from("/Applications")), Some(PathBuf::from("/System/Applications")), home];
+    let entries = |folder: &Path| {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        entries.map(|entry| entry.path()).filter(|path| path.is_dir()).collect::<Vec<_>>()
+    };
+    let is_app = |path: &PathBuf| path.extension().is_some_and(|extension| extension == "app");
+    let (apps, folders): (Vec<_>, Vec<_>) = places.iter().flatten().flat_map(|place| entries(place)).partition(is_app);
+    // Some have a folder of their own, such as the utilities of the system.
+    let inside = folders.iter().flat_map(|folder| entries(folder)).filter(is_app);
+    apps.into_iter()
+        .chain(inside)
+        .filter_map(|path| {
+            let name = path.file_stem()?.to_string_lossy().into_owned();
+            Some((name.clone(), name))
+        })
+        .collect()
+}
+
 pub fn installed_browsers() -> Vec<&'static str> {
     let found = |browser: &&Browser| {
         if cfg!(target_os = "macos") {
@@ -322,8 +346,8 @@ mod tests {
 
     #[test]
     fn a_program_in_a_bundle_is_recognized() {
-        let inside = Path::new("/Applications/Project Eclipse.app/Contents/MacOS/eclipse-desktop");
-        assert_eq!(bundle_of(inside), Some(Path::new("/Applications/Project Eclipse.app")));
+        let inside = Path::new("/Applications/Eclipse.app/Contents/MacOS/eclipse-desktop");
+        assert_eq!(bundle_of(inside), Some(Path::new("/Applications/Eclipse.app")));
         for other in ["/usr/bin/eclipse-desktop", "/x/Contents/MacOS/eclipse-desktop", "/a.app/eclipse-desktop", "/"] {
             assert_eq!(bundle_of(Path::new(other)), None, "{other}");
         }

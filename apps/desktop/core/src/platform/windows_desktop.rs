@@ -11,14 +11,15 @@ use std::path::Path;
 use std::sync::{Mutex, Once};
 use tokio::sync::Notify;
 use windows::core::{BOOL, HSTRING, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetForegroundWindow, GetMessageW, GetWindow, GetWindowTextW,
+    EnumChildWindows, EnumWindows, GetForegroundWindow, GetMessageW, GetWindow, GetWindowRect, GetWindowTextW,
     GetWindowThreadProcessId, IsWindowVisible, ShowWindowAsync, EVENT_SYSTEM_FOREGROUND, GW_OWNER, MSG, SW_MINIMIZE,
     WINEVENT_OUTOFCONTEXT,
 };
@@ -74,6 +75,25 @@ fn process_of(window: HWND) -> u32 {
     process
 }
 
+/// Whether the window in front fills its whole screen. The desktop and the taskbar do so too.
+pub(super) fn fullscreen() -> bool {
+    let mut area = RECT::default();
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: the structures outlive the calls. A window that is gone leads to an error.
+    unsafe {
+        let window = GetForegroundWindow();
+        if window.is_invalid() || GetWindowRect(window, &mut area).is_err() {
+            return false;
+        }
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() || area != info.rcMonitor {
+            return false;
+        }
+        let file = program_file(process_of(window)).and_then(|path| file_name(&path)).unwrap_or_default();
+        !file.eq_ignore_ascii_case("explorer.exe")
+    }
+}
+
 /// The place of a program.
 fn program_file(process: u32) -> Option<String> {
     if process == 0 {
@@ -98,7 +118,7 @@ fn file_name(path: &str) -> Option<String> {
 
 /// The description in the version information of a program file, such as "Visual Studio Code"
 /// for `Code.exe`.
-fn description(path: &str) -> Option<String> {
+pub(super) fn description(path: &str) -> Option<String> {
     let file = HSTRING::from(path);
     // SAFETY: every pointer that `VerQueryValueW` returns points into `data`, which outlives its
     // use, and the lengths come from the same call.

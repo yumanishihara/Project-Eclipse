@@ -1,4 +1,4 @@
-//! Shared logic for the Project Eclipse desktop application.
+//! Shared logic for the Eclipse desktop application.
 //!
 //! Nothing outside `platform` depends on an operating system. The desktop shell
 //! (Tauri) and the Native Messaging Host are thin layers over this crate.

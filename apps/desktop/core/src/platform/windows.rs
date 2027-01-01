@@ -261,6 +261,50 @@ pub fn installed_browsers() -> Vec<&'static str> {
         .collect()
 }
 
+/// The name that people see and the file of each program that registered one of the two ways to
+/// start it. Programs from the Microsoft Store are missing here; they can be entered by name.
+pub fn installed_programs() -> Vec<(String, String)> {
+    const PATHS: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths";
+    const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+    const UNINSTALL_32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+    let mut found = Vec::new();
+    for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
+        for place in [PATHS, UNINSTALL, UNINSTALL_32] {
+            let Ok(entries) = RegKey::predef(root).open_subkey(place) else { continue };
+            for entry in entries.enum_keys().flatten() {
+                let Ok(key) = entries.open_subkey(&entry) else { continue };
+                // The icon of an installed program is usually the one in its own file.
+                let value = if place == PATHS { "" } else { "DisplayIcon" };
+                let Ok(raw) = key.get_value::<String, _>(value) else { continue };
+                let file = icon_file(&raw);
+                let lower = file.to_lowercase();
+                let helper = ["unins", "setup", "install", "update", "maintenance", r"c:\windows\"];
+                if !lower.ends_with(".exe") || helper.iter().any(|word| lower.contains(word)) {
+                    continue;
+                }
+                if !Path::new(file).is_file() {
+                    continue;
+                }
+                let name = super::windows_desktop::description(file)
+                    .or_else(|| key.get_value::<String, _>("DisplayName").ok())
+                    .or_else(|| Some(Path::new(file).file_stem()?.to_string_lossy().into_owned()));
+                found.extend(name.map(|name| (name, file.to_string())));
+            }
+        }
+    }
+    found
+}
+
+/// An icon is a file and possibly a number, such as `"C:\\a.exe",0`.
+fn icon_file(raw: &str) -> &str {
+    let raw = raw.trim();
+    let file = match raw.rsplit_once(',') {
+        Some((file, number)) if number.trim().parse::<i32>().is_ok() => file,
+        _ => raw,
+    };
+    file.trim().trim_matches('"')
+}
+
 /// The program at the beginning of a command line.
 fn program_in(command: &str) -> &str {
     match command.trim().strip_prefix('"') {

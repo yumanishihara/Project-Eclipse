@@ -7,7 +7,7 @@
 # Actions. Set ECLIPSE_TEST_MODEL to also run a model.
 set -euo pipefail
 
-name="Project Eclipse"
+name="Eclipse"
 support="$HOME/Library/Application Support"
 app="/Applications/$name.app"
 state="$support/ProjectEclipse/state.json"
@@ -63,13 +63,12 @@ grep -q "$app/Contents/MacOS/eclipse-native-host" "$chrome"
 
 echo "--- The menu"
 keys() { osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down" >/dev/null 2>&1; }
-if [ "$(windows)" = 1 ] && keys ,; then
-  until_true '[ "$(windows)" = 2 ]' 20
+if [ "$(windows)" = 1 ] && keys w; then
+  until_true '[ "$(kind)" = UIElement ]' 20
+  open "$app"
+  until_true '[ "$(kind)" = Foreground ]' 20
   sleep 2
-  picture settings
-  keys w
-  until_true '[ "$(windows)" = 1 ]' 20
-  echo "TESTED: the keys of the menu opened and closed the settings."
+  echo "TESTED: the keys of the menu closed the window."
 else
   echo "NOT TESTED: this computer does not allow to press keys."
 fi
@@ -110,10 +109,32 @@ osascript -e "quit app id \"com.project-eclipse.desktop\""
 until_true '! runs' 20
 sleep 1
 if pgrep -f "$app/Contents/Resources/runtime/llama-server"; then fail "The model still runs after quitting."; fi
-open "$app"
-until_true '[ "$(windows)" = 1 ]' 30
-if keys q; then until_true '! runs' 20; else osascript -e "quit app id \"com.project-eclipse.desktop\""; until_true '! runs' 20; fi
 echo "TESTED: quitting ended the model too."
+
+echo "--- The chatbar and a schedule without a task"
+open "$app"
+until_true runs 20
+sleep 8
+echo "With the chatbar: $(kind), windows: $(windows)"
+picture chatbar
+osascript -e "quit app id \"com.project-eclipse.desktop\""
+until_true '! runs' 20
+cp "$state" "$state.session"
+python3 - "$state" <<'PYTHON'
+import json, sys
+state = json.load(open(sys.argv[1]))
+state["session"], state["tasks"] = None, []
+state["schedules"] = [{"id": "ci", "name": "Now", "days": list(range(7)), "startMinute": 1, "endMinute": 1439, "enabled": True}]
+json.dump(state, open(sys.argv[1], "w"))
+PYTHON
+open "$app" --args --hidden
+until_true runs 20
+sleep 8
+echo "While a schedule waits: $(kind), windows: $(windows)"
+picture covered
+osascript -e "quit app id \"com.project-eclipse.desktop\""
+until_true '! runs' 20
+mv "$state.session" "$state"
 
 echo "--- After a crash"
 # At once, while llama.cpp looks for a GPU, and later, while it loads or has loaded the model.

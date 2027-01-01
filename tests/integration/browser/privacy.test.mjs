@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
-import { blocked, build, EXTENSION_ID, open, overlay, start, startBackend, until } from "./harness.mjs";
+import { betweenSessions, blocked, build, EXTENSION_ID, open, overlay, start, startBackend, until } from "./harness.mjs";
 
 let browser;
 let backend;
@@ -118,7 +118,7 @@ test("a path on an unusual port is covered by the overlay", async () => {
   const page = await browser.context.newPage();
   await page.goto(`http://localhost:${browser.port}/listed?title=good`);
   assert.match((await blocked(page)).text, /website is blocked/);
-  await backend.action("removeSite", { list: "strict", pattern: "localhost/listed" });
+  await betweenSessions(backend, () => backend.action("removeSite", { list: "strict", pattern: "localhost/listed" }));
   await page.close();
 });
 

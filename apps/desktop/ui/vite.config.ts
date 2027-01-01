@@ -10,6 +10,6 @@ export default defineConfig({
     // The content security policy allows neither data addresses nor inline code.
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
-    rollupOptions: { input: [resolve(import.meta.dirname, "index.html"), resolve(import.meta.dirname, "settings.html")] }
+    rollupOptions: { input: ["bar", "message", "session", "shade", "settings"].map((name) => resolve(import.meta.dirname, `${name}.html`)) }
   }
 });

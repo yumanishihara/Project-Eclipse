@@ -78,7 +78,8 @@ pub trait Classifier: Send + Sync {
     /// Returns the raw answer. The manager validates it with [`parse_output`].
     async fn classify(&self, input: &ClassificationInput) -> Result<String, InferenceError>;
     /// Replaces what the runtime still holds of the last request, so that nothing can be reused.
-    async fn clear(&self);
+    /// False if that is not certain.
+    async fn clear(&self) -> bool;
     /// Reads the instructions for pages again, so that the next page needs less time. Fails if the
     /// runtime does not answer.
     async fn warm(&self) -> Result<(), InferenceError>;

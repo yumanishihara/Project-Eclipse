@@ -66,7 +66,7 @@
       const lines = [status.connection === "connected" ? describePage(status.page, status) : ""];
       if (status.rulesOk === false) lines.push("Chrome did not accept the blocklist rules. Eclipse keeps trying.");
       if (status.incognitoAccess === false) {
-        lines.push("Incognito windows are not covered: nothing is checked, blocked or counted there. To change this, open chrome://extensions, choose Details for Project Eclipse and turn on Allow in Incognito. Then reload open pages.");
+        lines.push("Incognito windows are not covered: nothing is checked, blocked or counted there. To change this, open chrome://extensions, choose Details for Eclipse and turn on Allow in Incognito. Then reload open pages.");
       } else if (status.page?.incognito) {
         lines.push("Incognito windows follow the same rules as others. Eclipse saves nothing about their pages.");
       }
@@ -84,7 +84,7 @@
     const response = await chrome.runtime.sendMessage({ type: "OPEN_DESKTOP" }).catch(() => null);
     open.disabled = false;
     error.hidden = response?.ok === true;
-    error.textContent = response?.ok === true ? "" : "Eclipse could not be opened. Start Project Eclipse yourself.";
+    error.textContent = response?.ok === true ? "" : "Eclipse could not be opened. Start Eclipse yourself.";
   });
 
   refresh();

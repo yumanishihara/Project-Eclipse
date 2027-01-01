@@ -1,10 +1,11 @@
 //! The small label next to an application that Eclipse checks, on Windows 11.
 //!
-//! It looks like the label on websites. The window can never become the foreground window: it
+//! It looks like the other windows of Eclipse. The window can never become the foreground window: it
 //! does not take the focus, lets every click through to the application below, and has no entry
 //! in the taskbar or in Alt+Tab. So it cannot disturb the application or cause another check.
 
 use crate::engine::Indicator;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -24,9 +25,27 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const CHANGED: u32 = WM_APP + 1;
-/// The colors of the label on websites: #1d332c and #f1f4ef, in the byte order of Windows.
-const BACKGROUND: COLORREF = COLORREF(0x002c_331d);
-const TEXT: COLORREF = COLORREF(0x00ef_f4f1);
+/// Background and text of the other windows, in the byte order of Windows.
+const LIGHT: (COLORREF, COLORREF) = (COLORREF(0x00ff_ffff), COLORREF(0x0017_1717));
+const DARK: (COLORREF, COLORREF) = (COLORREF(0x0017_1717), COLORREF(0x00f5_f5f5));
+static IS_DARK: AtomicBool = AtomicBool::new(false);
+
+fn colors() -> (COLORREF, COLORREF) {
+    if IS_DARK.load(Ordering::Relaxed) {
+        DARK
+    } else {
+        LIGHT
+    }
+}
+
+/// White or black, like the other windows of Eclipse.
+pub fn set_dark(dark: bool) {
+    if IS_DARK.swap(dark, Ordering::Relaxed) != dark {
+        let shown = WANTED.lock().unwrap_or_else(|error| error.into_inner()).clone();
+        show_indicator(shown.as_ref());
+    }
+}
+
 const FORMAT: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(DT_WORDBREAK.0 | DT_NOPREFIX.0);
 /// At 100 percent scaling.
 const MARGIN: i32 = 16;
@@ -139,7 +158,7 @@ fn draw(context: HDC, shown: &Shown, area: &mut RECT, format: DRAW_TEXT_FORMAT) 
         );
         let old = SelectObject(context, font.into());
         SetBkMode(context, TRANSPARENT);
-        SetTextColor(context, TEXT);
+        SetTextColor(context, colors().1);
         DrawTextW(context, &mut text, area, format);
         SelectObject(context, old);
         let _ = DeleteObject(font.into());
@@ -192,7 +211,7 @@ fn paint(window: HWND) {
         let context = BeginPaint(window, &mut paint);
         let mut whole = RECT::default();
         let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(window, &mut whole);
-        let brush = CreateSolidBrush(BACKGROUND);
+        let brush = CreateSolidBrush(colors().0);
         FillRect(context, &whole, brush);
         let _ = DeleteObject(brush.into());
         let (horizontal, vertical) = (scaled(PADDING.0, shown.dpi), scaled(PADDING.1, shown.dpi));
@@ -274,7 +293,7 @@ mod tests {
             ReleaseDC(Some(window), context);
             color
         };
-        println!("color of the label: {:06x} (expected {:06x})", color.0, BACKGROUND.0);
+        println!("color of the label: {:06x} (expected {:06x})", color.0, colors().0 .0);
 
         show_indicator(None);
         wait("it ends", || !visible());

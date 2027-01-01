@@ -15,7 +15,9 @@ test("manifest declares only authorized permissions, packaged resources and scop
   assert.deepEqual(manifest.permissions, ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "nativeMessaging", "alarms"]);
   assert.deepEqual(manifest.host_permissions, matches);
   assert.deepEqual(manifest.background, { service_worker: "background.js", type: "module" });
-  assert.deepEqual(manifest.action, { default_title: "Project Eclipse", default_popup: "popup/popup.html" });
+  const icons = Object.fromEntries([16, 32, 48, 128].map((size) => [size, `icons/icon-${size}.png`]));
+  assert.deepEqual(manifest.icons, icons);
+  assert.deepEqual(manifest.action, { default_title: "Eclipse", default_popup: "popup/popup.html", default_icon: icons });
   assert.equal(manifest.incognito, "spanning");
   assert.equal(manifest.side_panel, undefined);
   assert.deepEqual(manifest.content_scripts, [{
@@ -26,7 +28,7 @@ test("manifest declares only authorized permissions, packaged resources and scop
   assert.deepEqual(manifest.web_accessible_resources, [{
     resources: ["pages/blocked.html", "pages/blocked.css", "pages/blocked.js"], matches
   }]);
-  for (const path of [manifest.background.service_worker, manifest.action.default_popup,
+  for (const path of [manifest.background.service_worker, manifest.action.default_popup, ...Object.values(manifest.icons),
     "popup/popup.js", "popup/popup.css",
     "blocking/rules.js", "blocking/state.js", "popup/desktop-status.js",
     "desktop/activity.js", "desktop/connection.js", "desktop/enforcement.js", "desktop/matching.js", "assessment/worker.js",

@@ -47,7 +47,6 @@ export function suggest(tasks: Task[], typed: string, now = Date.now(), most = 5
   if (!text) return [];
   const parts = words(text);
   return tasks
-    .filter(({ active, done }) => done || !active)
     .flatMap((task) => {
       const found = rank(task, text, parts);
       return found === null ? [] : [{ task, rank: found, weight: weight(task, now) }];

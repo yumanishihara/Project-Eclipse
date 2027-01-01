@@ -2,7 +2,7 @@
 // this does not cover.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { blocked, build, EXTENSION_ID, open, overlay, start, startBackend, until, openPopup } from "./harness.mjs";
+import { betweenSessions, blocked, build, EXTENSION_ID, open, overlay, start, startBackend, until, openPopup } from "./harness.mjs";
 
 let browser;
 let backend;
@@ -40,7 +40,7 @@ test("the extension connects when the desktop application starts", async () => {
   const { browserConnections, browsers } = await backend.snapshot();
   assert.equal(browserConnections, 1);
   // The host recognizes the browser that started it.
-  assert.deepEqual(browsers.map(({ id, state }) => [id, state]), [[process.env.ECLIPSE_CHROMIUM?.includes("msedge") ? "edge" : "chrome", "connected"]]);
+  assert.deepEqual(browsers.map(({ id, state }) => [id, state]), [[process.env.ECLIPSE_CHROMIUM?.includes("msedge") ? "edge" : "chrome", "incomplete"]], "private windows are not covered here");
 });
 
 test("starting a session assesses the page that is already open", async () => {
@@ -177,7 +177,8 @@ test("strict rules redirect before the site is contacted and follow the settings
   await until(() => page.url().endsWith("/pages/blocked.html"), "block page");
   await until(async () => /ends at/.test(await page.locator("#session").textContent()), "session end is shown");
   assert.equal(browser.requests.some((request) => request.includes("strict.com")), false);
-  await backend.action("removeSite", { list: "strict", pattern: "strict.com" });
+  await assert.rejects(backend.action("removeSite", { list: "strict", pattern: "strict.com" }), /during a focus session/);
+  await betweenSessions(backend, () => backend.action("removeSite", { list: "strict", pattern: "strict.com" }));
   await until(async () => !(await rules()).some(({ condition }) => condition.requestDomains?.[0] === "strict.com"), "rule removed");
   await page.goto("http://news.strict.com/article?title=good");
   assert.match(page.url(), /news\.strict\.com/);
@@ -188,7 +189,7 @@ test("adding a strict rule covers a page that is already open", async () => {
   await pause(400);
   await backend.action("addSite", { list: "strict", pattern: "opened.com" });
   assert.doesNotMatch((await blocked(page)).text, /This page is relevant/);
-  await backend.action("removeSite", { list: "strict", pattern: "opened.com" });
+  await betweenSessions(backend, () => backend.action("removeSite", { list: "strict", pattern: "opened.com" }));
   await open(page);
 });
 
@@ -240,8 +241,11 @@ test("the older blocking switch of the extension can be moved to the application
   await popup.evaluate(() => document.getElementById("move").click());
   await until(async () => !await visible(popup), "the switch is gone");
   assert.deepEqual((await browser.worker.evaluate(() => chrome.declarativeNetRequest.getDynamicRules())).filter(({ id }) => id < 10000), []);
-  assert.equal((await backend.snapshot()).settings.strictOutsideSessions, true);
-  await backend.action("updateSettings", { patch: { strictOutsideSessions: false } });
+  const { alwaysSites } = (await backend.snapshot()).settings;
+  assert.ok(alwaysSites.includes("youtube.com"), "still blocked without a session");
+  await betweenSessions(backend, async () => {
+    for (const pattern of alwaysSites) await backend.action("setAlways", { list: "strict", pattern, always: false });
+  });
   await popup.close();
 });
 
@@ -283,6 +287,7 @@ test("ending the session removes every restriction", async () => {
 });
 
 test("closing the desktop application normally leaves nothing blocked", async () => {
+  await backend.action("addTask", { title: "Write the synthetic report" });
   await backend.action("startSession", { minutes: 5 });
   await until(async () => (await rules()).length === 5, "rules installed");
   await backend.close();

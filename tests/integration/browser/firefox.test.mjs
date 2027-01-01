@@ -97,8 +97,8 @@ test("Firefox finds the host and is recognized", { skip }, async () => {
 });
 
 test("the blocklist redirects in Firefox", { skip }, async () => {
-  await backend.action("addSite", { list: "strict", pattern: "blocked-site.com" });
-  await backend.action("updateSettings", { patch: { strictOutsideSessions: true, pageReadingConsent: true } });
+  await backend.action("addSite", { list: "strict", pattern: "blocked-site.com", always: true });
+  await backend.action("updateSettings", { patch: { pageReadingConsent: true } });
   await until(async () => { await go("http://blocked-site.com/"); return /^moz-extension:.*blocked\.html$/.test(await address()); }, "the block page is shown");
   assert.ok(!site.requests.some((url) => url.includes("blocked-site.com")) || await until(async () => {
     const before = site.requests.length;

@@ -1,0 +1,533 @@
+//! Which windows exist, where they are and when they appear.
+//!
+//! `bar` holds the chevron or the chatbar and stays open. `settings` exists only while the user
+//! needs it. `shade` covers each screen until there is a task, `session` shows the task and
+//! its time, and `message` the state of a check. The last three never take the focus.
+
+use crate::close;
+use eclipse_core::engine::Indicator;
+use eclipse_core::ui::{Snapshot, UiAction};
+use eclipse_core::{platform, Engine};
+use serde::{Deserialize, Serialize};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::window::{Effect, EffectState, EffectsBuilder};
+use tauri::{
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, State, Theme, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Wry,
+};
+
+/// Showing a hidden window would take the focus, so it is moved away instead.
+const AWAY: PhysicalPosition<i32> = PhysicalPosition::new(-20_000, -20_000);
+const MARGIN: f64 = 16.0;
+/// Room for the notice of a running check below the time of the session.
+const NOTICE_HEIGHT: f64 = 84.0;
+const MESSAGE: (f64, f64) = (260.0, 300.0);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Message {
+    kind: String,
+    text: String,
+}
+
+#[derive(Default)]
+struct Inner {
+    bar: (f64, f64),
+    session: (f64, f64),
+    /// The lower right corner, where the user left it.
+    corner: Option<PhysicalPosition<i32>>,
+    /// Another application fills the screen.
+    fullscreen: bool,
+    message: Option<Message>,
+    message_ended: Option<Instant>,
+    /// The chatbar opens as soon as its window exists.
+    open: bool,
+    page: String,
+    state: Option<Snapshot>,
+    theme: Option<eclipse_core::model::Appearance>,
+    stop: Option<MenuItem<Wry>>,
+}
+
+#[derive(Default)]
+pub struct Stage(Mutex<Inner>);
+
+impl Stage {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.0.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
+/// The primary screen, or any other if the system does not name one.
+fn screen(app: &AppHandle) -> Option<Monitor> {
+    app.primary_monitor().ok().flatten().or_else(|| app.available_monitors().ok()?.into_iter().next())
+}
+
+fn pixels((width, height): (f64, f64), scale: f64) -> PhysicalSize<u32> {
+    PhysicalSize::new((width * scale).ceil() as u32, (height * scale).ceil() as u32)
+}
+
+/// Without a frame, always visible, and not in the taskbar.
+fn surface<'a>(app: &'a AppHandle, label: &str, page: &str) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+        .title("Eclipse")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .resizable(false)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .skip_taskbar(true)
+        .focused(false)
+        .accept_first_mouse(true)
+        .position(f64::from(AWAY.x), f64::from(AWAY.y))
+        .inner_size(10.0, 10.0)
+}
+
+// ----- Chevron and chatbar -----
+
+fn place_bar(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("bar") else { return Ok(()) };
+    let (size, away) = {
+        let inner = app.state::<Stage>();
+        let inner = inner.lock();
+        (inner.bar, inner.fullscreen || inner.bar.0 < 1.0)
+    };
+    let Some(screen) = screen(app).filter(|_| !away) else { return window.set_position(AWAY) };
+    let (area, scale) = (screen.work_area(), screen.scale_factor());
+    let size = pixels(size, scale);
+    window.set_size(size)?;
+    window.set_position(PhysicalPosition::new(
+        area.position.x + (area.size.width as i32 - size.width as i32) / 2,
+        area.position.y + area.size.height as i32 - size.height as i32 - (6.0 * scale) as i32,
+    ))
+}
+
+#[tauri::command]
+pub async fn resize_bar(
+    app: AppHandle,
+    stage: State<'_, Stage>,
+    width: f64,
+    height: f64,
+    focus: bool,
+) -> Result<(), String> {
+    stage.lock().bar = (width.clamp(0.0, 4000.0), height.clamp(0.0, 4000.0));
+    let place = || {
+        place_bar(&app)?;
+        match app.get_webview_window("bar") {
+            Some(window) if focus => window.set_focus(),
+            _ => Ok(()),
+        }
+    };
+    place().map_err(|error| error.to_string())
+}
+
+/// Opens the chatbar, or the first start if that is not done yet.
+pub fn open(app: &AppHandle) {
+    if !app.state::<Arc<Engine>>().snapshot().onboarded {
+        show_settings(app, "");
+    } else if app.get_webview_window("bar").is_some() {
+        let _ = app.emit("open-bar", ());
+    } else {
+        app.state::<Stage>().lock().open = true;
+    }
+}
+
+// ----- Result of a check -----
+
+#[tauri::command]
+pub async fn show_message(app: AppHandle, stage: State<'_, Stage>, message: Option<Message>) -> Result<(), String> {
+    let shown = message.is_some();
+    {
+        let mut inner = stage.lock();
+        inner.message_ended = (!shown).then(Instant::now);
+        inner.message = message;
+    }
+    let show = || {
+        let window = match app.get_webview_window("message") {
+            Some(window) => window,
+            None if shown => surface(&app, "message", "message.html").focusable(false).build()?,
+            None => return Ok(()),
+        };
+        let Some(screen) = screen(&app).filter(|_| shown) else { return window.set_position(AWAY) };
+        let (area, size) = (screen.work_area(), pixels(MESSAGE, screen.scale_factor()));
+        window.set_size(size)?;
+        window.set_position(PhysicalPosition::new(
+            area.position.x + (area.size.width as i32 - size.width as i32) / 2,
+            area.position.y + (area.size.height as i32 - size.height as i32) / 2,
+        ))
+    };
+    show().map_err(|error: tauri::Error| error.to_string())?;
+    app.emit("message-changed", ()).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn message(stage: State<Stage>) -> Option<Message> {
+    stage.lock().message.clone()
+}
+
+// ----- Task and remaining time -----
+
+/// The user may have moved the window since.
+fn remember_corner(app: &AppHandle, window: &WebviewWindow) {
+    let (Ok(place), Ok(size)) = (window.outer_position(), window.outer_size()) else { return };
+    if place.x > AWAY.x / 2 {
+        app.state::<Stage>().lock().corner =
+            Some(PhysicalPosition::new(place.x + size.width as i32, place.y + size.height as i32));
+    }
+}
+
+fn place_session(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("session") else { return Ok(()) };
+    let (size, corner, away) = {
+        let inner = app.state::<Stage>();
+        let inner = inner.lock();
+        (inner.session, inner.corner, inner.fullscreen || inner.session.0 < 1.0)
+    };
+    let Some(primary) = screen(app).filter(|_| !away) else { return window.set_position(AWAY) };
+    let inside = |corner: &PhysicalPosition<i32>, screen: &Monitor| {
+        let (place, size) = (screen.position(), screen.size());
+        (place.x..=place.x + size.width as i32).contains(&corner.x)
+            && (place.y..=place.y + size.height as i32).contains(&corner.y)
+    };
+    let screens = app.available_monitors()?;
+    let found = corner.and_then(|corner| Some((corner, screens.iter().find(|screen| inside(&corner, screen))?)));
+    let (corner, scale) = found.map(|(corner, screen)| (corner, screen.scale_factor())).unwrap_or_else(|| {
+        let (area, scale) = (primary.work_area(), primary.scale_factor());
+        let x = area.position.x + area.size.width as i32 - (MARGIN * scale) as i32;
+        let y = area.position.y + area.size.height as i32 - ((MARGIN + NOTICE_HEIGHT) * scale) as i32;
+        (PhysicalPosition::new(x, y), scale)
+    });
+    let size = pixels(size, scale);
+    window.set_size(size)?;
+    // It grows to the left and keeps its right edge.
+    window.set_position(PhysicalPosition::new(corner.x - size.width as i32, corner.y - size.height as i32))
+}
+
+#[tauri::command]
+pub async fn resize_session(app: AppHandle, stage: State<'_, Stage>, width: f64, height: f64) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window("session") {
+        remember_corner(&app, &window);
+    }
+    stage.lock().session = (width.clamp(0.0, 4000.0), height.clamp(0.0, 1000.0));
+    place_session(&app).map_err(|error| error.to_string())
+}
+
+// ----- Settings -----
+
+/// Eclipse is in the Dock and has a menu only while the settings are open.
+#[cfg(target_os = "macos")]
+pub fn show_in_dock(app: &AppHandle, shown: bool) {
+    use tauri::ActivationPolicy::{Accessory, Regular};
+    let _ = app.set_activation_policy(if shown { Regular } else { Accessory });
+}
+
+/// Creating a window inside an event handler can block forever on Windows.
+pub fn show_settings(app: &AppHandle, page: &str) {
+    let (app, page) = (app.clone(), page.to_string());
+    tauri::async_runtime::spawn(async move {
+        let _ = open_settings_window(&app, page);
+    });
+}
+
+/// Small or strongly scaled screens have less room than the usual size, even more so with a Dock.
+fn fitting(app: &AppHandle, width: f64, height: f64) -> (f64, f64) {
+    const TITLE_BAR: f64 = 40.0;
+    let Some(screen) = screen(app) else { return (width, height) };
+    let room = screen.work_area().size.to_logical::<f64>(screen.scale_factor());
+    (width.min(room.width), height.min(room.height - TITLE_BAR))
+}
+
+fn open_settings_window(app: &AppHandle, page: String) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    show_in_dock(app, true);
+    app.state::<Stage>().lock().page = page;
+    if let Some(window) = app.get_webview_window("settings") {
+        window.unminimize()?;
+        app.emit("settings-page", ())?;
+        return window.set_focus();
+    }
+    let (width, height) = fitting(app, 960.0, 720.0);
+    let window = WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+        .title("Eclipse Settings")
+        .inner_size(width, height)
+        .min_inner_size(640.0, 480.0)
+        .center()
+        .build()?;
+    // Without a window, Eclipse was not an active application of macOS.
+    if cfg!(target_os = "macos") {
+        window.set_focus()?;
+    }
+    Ok(())
+}
+
+// Asynchronous, because creating a window in a synchronous command blocks on Windows.
+#[tauri::command]
+pub async fn open_settings(app: AppHandle, page: String) -> Result<(), String> {
+    open_settings_window(&app, page).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn settings_page(stage: State<Stage>) -> String {
+    std::mem::take(&mut stage.lock().page)
+}
+
+// ----- Everything that follows from the state -----
+
+/// Covers all screens except for the taskbar. The system blurs what is behind, where it can.
+fn cover(app: &AppHandle) -> tauri::Result<()> {
+    let first = screen(app).map(|screen| *screen.position());
+    for (index, screen) in app.available_monitors()?.into_iter().enumerate() {
+        let label = format!("shade-{index}");
+        if app.get_webview_window(&label).is_some() {
+            continue;
+        }
+        let page = if Some(*screen.position()) == first { "shade.html?first" } else { "shade.html" };
+        let effects = EffectsBuilder::new().effects([Effect::Acrylic, Effect::FullScreenUI]).state(EffectState::Active);
+        let window = surface(app, &label, page).focusable(false).effects(effects.build()).build()?;
+        window.set_size(screen.work_area().size)?;
+        window.set_position(screen.work_area().position)?;
+    }
+    // The chatbar stays above.
+    if let Some(bar) = app.get_webview_window("bar") {
+        bar.set_always_on_top(false)?;
+        bar.set_always_on_top(true)?;
+    }
+    Ok(())
+}
+
+fn uncover(app: &AppHandle) -> tauri::Result<()> {
+    let windows = app.webview_windows();
+    windows.iter().filter(|(label, _)| label.starts_with("shade-")).try_for_each(|(_, window)| window.destroy())
+}
+
+fn is_covered(state: &Snapshot) -> bool {
+    state.onboarded && state.gate.as_ref().is_some_and(|gate| gate.covered)
+}
+
+fn arrange(app: &AppHandle, state: &Snapshot) -> tauri::Result<()> {
+    let stage = app.state::<Stage>();
+    paint(app, &stage, state);
+    let bar = app.get_webview_window("bar").is_some();
+    if state.onboarded && !bar {
+        let open = std::mem::take(&mut stage.lock().open);
+        surface(app, "bar", if open { "bar.html?open" } else { "bar.html" }).build()?;
+    }
+    if is_covered(state) {
+        cover(app)?;
+    } else {
+        uncover(app)?;
+    }
+    // macOS shows the time in the menu bar.
+    let wanted = !cfg!(target_os = "macos") && state.session.is_some() && state.settings.session_indicator;
+    match app.get_webview_window("session") {
+        None if wanted => {
+            stage.lock().session = (0.0, 0.0);
+            surface(app, "session", "session.html").focusable(false).build()?;
+        }
+        Some(window) if !wanted => {
+            remember_corner(app, &window);
+            window.destroy()?;
+        }
+        _ => {}
+    }
+    if let Some(stop) = &stage.lock().stop {
+        let scheduled = state.gate.as_ref().is_some_and(|gate| !gate.open);
+        stop.set_enabled(state.session.is_some() || scheduled)?;
+        stop.set_text(if scheduled { "Skip this session" } else { "End session" })?;
+    }
+    Ok(())
+}
+
+/// Title bars and the notice of Windows follow the appearance that was chosen.
+fn paint(app: &AppHandle, stage: &Stage, state: &Snapshot) {
+    use eclipse_core::model::Appearance::{Dark, Light, System};
+    let chosen = state.settings.appearance;
+    if stage.lock().theme.replace(chosen) != Some(chosen) {
+        app.set_theme(match chosen {
+            System => None,
+            Light => Some(Theme::Light),
+            Dark => Some(Theme::Dark),
+        });
+    }
+    #[cfg(windows)]
+    {
+        let window = app.webview_windows().into_values().next();
+        let system = || window.and_then(|window| window.theme().ok()) == Some(Theme::Dark);
+        platform::set_dark(chosen == Dark || (chosen == System && system()));
+    }
+}
+
+/// What changes without an event: the time, other applications and the screens.
+fn tick(app: &AppHandle, indicator: Option<&Indicator>) -> tauri::Result<()> {
+    let stage = app.state::<Stage>();
+    let (expired, moved) = {
+        let mut inner = stage.lock();
+        let covered = inner.state.as_ref().is_some_and(is_covered);
+        let fullscreen = platform::fullscreen() && !covered;
+        let moved = std::mem::replace(&mut inner.fullscreen, fullscreen) != fullscreen;
+        let expired = inner.message_ended.is_some_and(|ended| ended.elapsed() > Duration::from_secs(30));
+        if expired {
+            inner.message_ended = None;
+        }
+        (expired, moved.then_some(fullscreen))
+    };
+    if let Some(window) = app.get_webview_window("message").filter(|_| expired) {
+        window.destroy()?;
+    }
+    if let Some(fullscreen) = moved {
+        if let Some(window) = app.get_webview_window("session").filter(|_| fullscreen) {
+            remember_corner(app, &window);
+        }
+        place_session(app)?;
+    }
+    // The taskbar or the resolution can change too.
+    place_bar(app)?;
+    if cfg!(target_os = "macos") {
+        show_in_menu_bar(app, indicator)?;
+    }
+    Ok(())
+}
+
+/// Minutes and seconds, with hours only if there are any.
+fn countdown(milliseconds: i64) -> String {
+    let seconds = (milliseconds.max(0) + 999) / 1000;
+    match seconds / 3600 {
+        0 => format!("{:02}:{:02}", seconds / 60, seconds % 60),
+        hours => format!("{hours}:{:02}:{:02}", seconds / 60 % 60, seconds % 60),
+    }
+}
+
+fn shortened(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.into();
+    }
+    format!("{}…", text.chars().take(most - 1).collect::<String>().trim_end())
+}
+
+/// The text next to the icon in the menu bar: what is being checked, otherwise the remaining time.
+fn menu_bar_text(state: &Snapshot, notice: Option<&Indicator>, now: i64) -> Option<String> {
+    if let Some(notice) = notice {
+        return Some(notice.text.clone());
+    }
+    let session = state.session.as_ref().filter(|_| state.settings.session_indicator)?;
+    let time = countdown(session.ends_at? - now);
+    let task = state.tasks.iter().find(|task| task.active).filter(|_| state.settings.timer_with_task);
+    Some(match task {
+        Some(task) => {
+            let name = if task.summary.is_empty() { &task.title } else { &task.summary };
+            format!("{} {time}", shortened(name, 24))
+        }
+        None => time,
+    })
+}
+
+fn show_in_menu_bar(app: &AppHandle, indicator: Option<&Indicator>) -> tauri::Result<()> {
+    let Some(tray) = app.tray_by_id("eclipse") else { return Ok(()) };
+    let stage = app.state::<Stage>();
+    let inner = stage.lock();
+    let Some(state) = &inner.state else { return Ok(()) };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    tray.set_title(menu_bar_text(state, indicator, now.as_millis() as i64))?;
+    let task = state.session.as_ref().and_then(|_| state.tasks.iter().find(|task| task.active));
+    tray.set_tooltip(Some(task.map_or("Eclipse", |task| task.title.as_str())))
+}
+
+/// Keeps all windows up to date. Only this task creates and closes them, except for the settings
+/// and messages.
+pub fn follow(app: &AppHandle, engine: &Arc<Engine>) {
+    let (app, engine) = (app.clone(), engine.clone());
+    let (mut changes, mut attention, mut indicator) = (engine.changes(), engine.attention(), engine.indicator());
+    tauri::async_runtime::spawn(async move {
+        let mut second = tokio::time::interval(Duration::from_secs(1));
+        second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        changes.mark_changed();
+        loop {
+            tokio::select! {
+                changed = changes.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    changes.borrow_and_update();
+                    let state = engine.snapshot();
+                    let _ = arrange(&app, &state);
+                    app.state::<Stage>().lock().state = Some(state);
+                    let _ = app.emit("state-changed", ());
+                    // Several changes in quick succession lead to one update of the windows.
+                    tokio::time::sleep(Duration::from_millis(80)).await;
+                }
+                // Something was blocked: explain it and ask for the reason.
+                Ok(()) = attention.changed() => open(&app),
+                Ok(()) = indicator.changed() => {
+                    #[cfg(windows)]
+                    platform::show_indicator(indicator.borrow_and_update().as_ref());
+                    #[cfg(target_os = "macos")]
+                    let _ = show_in_menu_bar(&app, indicator.borrow_and_update().clone().as_ref());
+                }
+                _ = second.tick() => {
+                    let shown = indicator.borrow().clone();
+                    let _ = tick(&app, shown.as_ref());
+                }
+            }
+        }
+    });
+}
+
+/// The way to everything important that works even if a window does not.
+pub fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let stop = MenuItemBuilder::with_id("stop", "End session").enabled(false).build(app)?;
+    let menu = MenuBuilder::new(app)
+        .item(&MenuItemBuilder::with_id("open", "Open Eclipse").build(app)?)
+        .item(&MenuItemBuilder::with_id("settings", "Settings").build(app)?)
+        .item(&stop)
+        .separator()
+        .item(&MenuItemBuilder::with_id("quit", "Quit Eclipse").build(app)?)
+        .build()?;
+    app.state::<Stage>().lock().stop = Some(stop);
+    let mut tray = TrayIconBuilder::with_id("eclipse")
+        .tooltip("Eclipse")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        // Also receives the events of the menu at the top of the screen on macOS.
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => open(app),
+            "settings" => show_settings(app, ""),
+            "stop" => {
+                let _ = app.state::<Arc<Engine>>().apply(UiAction::StopSession {});
+            }
+            "quit" => close(app.clone()),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                open(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{countdown, shortened};
+
+    #[test]
+    fn the_time_is_short_and_never_negative() {
+        for (left, text) in
+            [(1_500_000, "25:00"), (1_499_001, "25:00"), (59_000, "00:59"), (-5, "00:00"), (3_661_000, "1:01:01")]
+        {
+            assert_eq!(countdown(left), text);
+        }
+    }
+
+    #[test]
+    fn long_tasks_are_shortened() {
+        assert_eq!(shortened("Essay", 10), "Essay");
+        assert_eq!(shortened("Essay about volcanoes", 10), "Essay abo…");
+        assert_eq!(shortened("éééé", 3), "éé…");
+    }
+}

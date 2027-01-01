@@ -158,7 +158,7 @@ mod mac {
         let act = |action| engine.apply(action).unwrap();
         act(UiAction::FinishOnboarding { consent: false });
         act(UiAction::AddTask { title: "Study biology".into() });
-        act(UiAction::AddSite { list: SiteList::BlockedApps, pattern: "Calculator.app".into() });
+        act(UiAction::AddSite { list: SiteList::BlockedApps, pattern: "Calculator.app".into(), always: false });
         runtime.spawn(engine.clone().run());
         runtime.spawn(engine.clone().monitor(desktop.clone()));
         let is_front = || front(&*desktop).is_some_and(|(name, _)| name == "calculator");

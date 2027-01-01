@@ -44,9 +44,7 @@ fn main() -> ExitCode {
         "--register" => std::env::current_exe().and_then(|host| registration::register(&host, &data_dir, &[])),
         "--unregister" => registration::unregister(&data_dir),
         _ => {
-            eprintln!(
-                "Project Eclipse messaging host. A browser starts this program. Options: --register, --unregister"
-            );
+            eprintln!("Eclipse messaging host. A browser starts this program. Options: --register, --unregister");
             return ExitCode::FAILURE;
         }
     };

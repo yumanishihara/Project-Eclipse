@@ -272,6 +272,17 @@ export async function overlay(page) {
   }
 }
 
+// What would weaken a focus session can only be changed without one. Ends the session, makes the
+// change and starts the next one with the same task.
+export async function betweenSessions(backend, change) {
+  const { title } = (await backend.snapshot()).tasks.find(({ active, done }) => active && !done);
+  await backend.action("stopSession");
+  await change();
+  await backend.action("addTask", { title });
+  await backend.action("startSession", { minutes: 30 });
+  await until(async () => (await backend.snapshot()).session, "the next session");
+}
+
 export async function until(check, label, timeout = 12000) {
   const end = Date.now() + timeout;
   let last;

@@ -4,6 +4,8 @@ type Attributes = Record<string, unknown>;
 
 // The value each field was drawn with, to tell what the user typed since.
 const drawn = new WeakMap<Element, string>();
+// Typed in since it was drawn or saved, even if the value is the first one again.
+const edited = new WeakSet<Element>();
 let drawing = false;
 
 export function h(tag: string, attributes: Attributes = {}, ...children: (Child | Child[])[]): HTMLElement {
@@ -16,7 +18,11 @@ export function h(tag: string, attributes: Attributes = {}, ...children: (Child 
     } else if (name.startsWith("on") && typeof value === "function") element.addEventListener(name.slice(2), value as EventListener);
     else if (name === "value") {
       (element as HTMLInputElement).value = String(value);
-      if (tag === "input") drawn.set(element, String(value));
+      if (tag === "input") {
+        drawn.set(element, String(value));
+        element.addEventListener("input", () => edited.add(element));
+        element.addEventListener("change", () => edited.delete(element));
+      }
     }
     else if (value === true) element.setAttribute(name, "");
     else element.setAttribute(name, String(value));
@@ -51,9 +57,11 @@ export function rerender(container: HTMLElement, ...content: Child[]): void {
   const opened = new Set([...container.querySelectorAll<HTMLDetailsElement>("details[open]")].map((item) => item.id));
   const active = container.contains(document.activeElement) ? (document.activeElement as Field) : null;
   const original = active ? drawn.get(active) : undefined;
-  const typed = active?.id && "value" in active && active.value !== original ? active.value : null;
+  const typed = active?.id && "value" in active && (active.value !== original || edited.has(active)) ? active.value : null;
   let selection: [number | null, number | null] | null = null;
   try { if (active) selection = [(active as HTMLInputElement).selectionStart, (active as HTMLInputElement).selectionEnd]; } catch { /* Not a text field. */ }
+  // Fields for numbers do not tell their selection. All of it is selected after the Tab key.
+  const whole = active instanceof HTMLInputElement && active.value !== "" && document.getSelection()?.toString() === active.value;
 
   drawing = true;
   container.replaceChildren(...content.filter((child): child is Node | string => Boolean(child)));
@@ -73,7 +81,8 @@ export function rerender(container: HTMLElement, ...content: Child[]): void {
     next.value = typed;
     if (original !== undefined && next.dataset.draft === undefined) reportChange(next);
   }
-  try { if (selection && "value" in next) (next as HTMLInputElement).setSelectionRange(selection[0], selection[1]); } catch { /* Not a text field. */ }
+  if (whole) (next as HTMLInputElement).select();
+  else try { if (selection && "value" in next) (next as HTMLInputElement).setSelectionRange(selection[0], selection[1]); } catch { /* Not a text field. */ }
 }
 
 export function clearDrafts(form: HTMLElement): void {

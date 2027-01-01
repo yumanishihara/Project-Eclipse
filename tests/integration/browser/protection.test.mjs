@@ -2,7 +2,7 @@
 // Every test looks at the page itself: whether it is covered, and what it says.
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { blocked, browserWorker, build, open, overlay, start, startBackend, until } from "./harness.mjs";
+import { betweenSessions, blocked, browserWorker, build, open, overlay, start, startBackend, until } from "./harness.mjs";
 
 let browser;
 let backend;
@@ -75,6 +75,7 @@ test("a changed task and a new session lead to new checks of open pages", async 
   await blocked(page);
   await backend.action("stopSession");
   await open(page);
+  await backend.action("addTask", { title: "Write the synthetic report" });
   await backend.action("startSession", { minutes: 60 });
   await blocked(page, "in the new session");
 });
@@ -97,29 +98,29 @@ test("while AI does not work, every page says so and the button of the extension
 });
 
 test("a page whose check takes too long is explained and tried again by itself", async () => {
-  await backend.action("updateSettings", { patch: { assessmentTimeoutSeconds: 3 } });
-  await backend.send({ delay: 4000 });
+  await betweenSessions(backend, () => backend.action("updateSettings", { patch: { assessmentTimeoutSeconds: 10 } }));
+  await backend.send({ delay: 11000 });
   await page.goto(url("slow.com", "bad slow"));
-  await says(/took too long/);
+  await says(/took too long/, undefined, 25000);
   assert.equal(await until(() => inWorker(async () => { const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); return chrome.action.getBadgeText({ tabId: tab.id }); }), "the mark for this tab"), "!");
   assert.equal((await backend.snapshot()).cachedDecisions >= 0 && (await pageState()).state, "failed", "it does not count as allowed");
   await backend.send({ delay: 0 });
-  await until(async () => (await overlay(page))?.kind === "cover", "the second check", 25000);
+  await until(async () => (await overlay(page))?.kind === "cover", "the second check", 40000);
   await blocked(page);
 });
 
 test("a slow model is not taken away from the pages that it can check", async () => {
-  await backend.send({ delay: 4000 });
+  await backend.send({ delay: 11000 });
   for (let number = 1; number <= 4; number += 1) {
     await page.goto(url(`slow${number}.com`, "bad slow"));
-    await says(/took too long/, `page ${number}`);
+    await says(/took too long/, `page ${number}`, 25000);
   }
   await until(async () => /longer than the time allowed/.test((await backend.snapshot()).ai.message), "the window of Eclipse explains it");
   assert.equal((await backend.snapshot()).ai.phase, "ready");
   await backend.send({ delay: 0 });
   await page.goto(url("quick.com", "bad quick"));
   await blocked(page);
-  await backend.action("updateSettings", { patch: { assessmentTimeoutSeconds: 20 } });
+  await betweenSessions(backend, () => backend.action("updateSettings", { patch: { assessmentTimeoutSeconds: 20 } }));
 });
 
 test("a lost connection during a session is visible on new pages", async () => {
@@ -143,7 +144,7 @@ test("an application is checked next to pages, visibly and with effect, and page
   assert.equal(await indicator(), null, "not shown just because applications are observed");
   const minimized = await use("bad game");
   const checking = await until(indicator, "the check is shown", 10000);
-  assert.deepEqual(checking, { text: "Checking Steam…", checking: true });
+  assert.deepEqual(checking, { text: "Evaluating Steam…", checking: true });
   assert.equal(await until(async () => (await backend.snapshot()).blocked.some(({ host }) => /steam/i.test(host)), "the decision", 10000), true);
   assert.equal(await indicator(), null, "gone with the decision");
   await until(async () => await use("bad game") > minimized, "it is minimized again without a new check", 10000);

@@ -661,13 +661,15 @@ impl Classifier for LlamaServer {
     ///
     /// A request that was cancelled at once may not have reached the slot yet. It has to start
     /// first, otherwise it would come after the clearing. See [`LlamaServer::begin`].
-    async fn clear(&self) {
+    async fn clear(&self) -> bool {
         let _started = self.starting.clone().lock_owned().await;
         let mut body = json!({ "prompt": "-", "n_predict": 1, "temperature": 0, "cache_prompt": false });
         if self.separate {
             body["id_slot"] = json!(0);
         }
-        let _ = self.client.post(format!("{}/completion", self.base)).bearer_auth(&self.key).json(&body).send().await;
+        let answer =
+            self.client.post(format!("{}/completion", self.base)).bearer_auth(&self.key).json(&body).send().await;
+        answer.is_ok_and(|answer| answer.status().is_success())
     }
 
     fn reused_tokens(&self) -> Option<u64> {

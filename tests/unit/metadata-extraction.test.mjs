@@ -31,6 +31,13 @@ test("metadata helper exposes only extractPage without DOM globals or sampler AP
   assert.deepEqual(Object.keys(context), ["EclipseExtraction"]);
   assert.deepEqual(Object.keys(context.EclipseExtraction), ["extractPage"]);
 });
+test("headings without a known style or outside the view of the user are not read", () => {
+  const unknown = document(element("body", {}, element("h1", {}, "Shown"), element("h2", { secret: "" }, forbidden())));
+  unknown.defaultView.getComputedStyle = (node) => (node.hasAttribute("secret") ? undefined : node.style);
+  assert.deepEqual(extract(unknown).headings, ["Shown"]);
+  const moved = document(element("body", {}, element("h1", {}, "Shown", element("span", { away: "" }, forbidden())), element("h2", { away: "" }, forbidden())));
+  assert.deepEqual(plain(context.EclipseExtraction.extractPage(moved, (node) => !node.hasAttribute("away"))).headings, ["Shown"]);
+});
 test("first usable standard description beats earlier OG and respects mixed case", () => {
   assert.deepEqual(extract(document(element("body"), undefined, element("head", {}, meta("OG", { property: "og:description" }), meta(" \n "),
     meta(" First\n standard ", { name: "DeScRiPtIoN" }), meta("Second")))), { title: "Synthetic title", metaDescription: "First standard", headings: [] });

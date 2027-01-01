@@ -37,7 +37,7 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] On an invented page that changes its address, title or text without loading, the new content is checked.
 - [ ] Private sites and a page with a password field are not read. The popup says why.
 - [ ] Without **Allow in Incognito**, Eclipse and the popup say that Incognito windows are not covered.
-- [ ] Turn on **Allow in Incognito** for Project Eclipse at `chrome://extensions` and open a new Incognito window. The status in Eclipse changes within seconds.
+- [ ] Turn on **Allow in Incognito** for Eclipse at `chrome://extensions` and open a new Incognito window. The status in Eclipse changes within seconds.
 - [ ] During a session, a suitable and an unsuitable page get the same decisions as in a regular window. The first check shows a note about it.
 - [ ] Block an Incognito page, then use another window and return: the cover turns neutral, and the page is checked again.
 - [ ] Explain a blocked Incognito page. It opens. Reload it: it is checked again. The page is not in the lists of Eclipse, and its address is in no file of `%LOCALAPPDATA%\ProjectEclipse`.

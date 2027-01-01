@@ -312,7 +312,10 @@ impl InferenceManager {
             if let (true, Some(permit)) = (input.incognito, permit.take()) {
                 let runtime = runtime.clone();
                 tokio::spawn(async move {
-                    let _ = tokio::time::timeout(CLEAR_TIMEOUT, runtime.clear()).await;
+                    // If it may still hold something, it ends. The next check starts another one.
+                    if !tokio::time::timeout(CLEAR_TIMEOUT, runtime.clear()).await.unwrap_or(false) {
+                        runtime.shutdown().await;
+                    }
                     drop(permit);
                 });
             }

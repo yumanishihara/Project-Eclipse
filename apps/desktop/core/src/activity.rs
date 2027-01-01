@@ -72,6 +72,7 @@ pub fn normalize_app(raw: &str) -> Result<String, String> {
 /// A copy of an application gets another file name, such as "Google Chrome 2.app", and must not
 /// become an ordinary one by that. Above all, Eclipse must never restrict itself.
 const BUNDLES: &[(&str, &str)] = &[
+    // The file is called "Eclipse", like the development environment, which is an ordinary program.
     ("com.project-eclipse.desktop", "project eclipse"),
     ("com.apple.systempreferences", "system settings"),
     ("com.apple.activitymonitor", "activity monitor"),
@@ -446,7 +447,7 @@ mod tests {
             Foreground { program: program.into(), bundle, system: false, name: None, window: 1, process: 1 }.app()
         };
         for (program, bundle, kind) in [
-            ("Project Eclipse 2.app", "com.project-eclipse.desktop", AppKind::Essential),
+            ("Eclipse 2.app", "com.project-eclipse.desktop", AppKind::Essential),
             ("Google Chrome copy.app", "com.google.Chrome", AppKind::Browser),
             ("Passwords alt.app", "com.apple.Passwords", AppKind::Private),
         ] {

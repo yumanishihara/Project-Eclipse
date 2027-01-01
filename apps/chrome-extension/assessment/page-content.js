@@ -35,6 +35,8 @@
     return style;
   }
 
+  helpers.visible = (element) => visibleStyle(element, element.ownerDocument.defaultView) !== null;
+
   // Text can be hidden without a hidden element around it: in closed details, or in an
   // element whose shadow tree does not show it.
   function rendered(text, range) {

@@ -16,8 +16,9 @@ const kept = async () => {
   const { cachedDecisions: cached, blocked: list, overrides } = await backend.snapshot();
   return { pages: (await backend.send({ incognito: true })).pages, cached, blocked: list.length, overrides: overrides.length };
 };
+const declare = () => backend.action("addTask", { title: "Write the synthetic report" }); // A task ends with its session.
 // A new session, so that nothing about regular pages of an earlier test is in the lists.
-const fresh = async () => { await backend.action("stopSession"); await backend.action("startSession", { minutes: 30 }); };
+const fresh = async () => { await backend.action("stopSession"); await declare(); await backend.action("startSession", { minutes: 30 }); };
 const requests = () => backend.send({ requests: true });
 const stateOf = async (tabId) => (await worker()).evaluate((id) => chrome.tabs.sendMessage(id, { type: "ECLIPSE_PAGE_STATE" }, { frameId: 0 }), tabId);
 const checked = (tabId, label) => until(async () => (await stateOf(tabId))?.state === "checked", label ?? "the page was checked");
@@ -167,6 +168,12 @@ test("a dispute in an Incognito window opens this page and is not remembered", a
   await page.press("Enter", 13);
   await until(async () => (await stateOf(page.tabId)).state === "override", "allowed");
   assert.deepEqual(await kept(), { pages: 0, cached: 0, blocked: 0, overrides: 0 });
+  // The page keeps no sign of it after it was left.
+  const other = await browser.context.newPage();
+  await other.bringToFront();
+  await until(async () => (await stateOf(page.tabId)).state !== "override", "the state ends");
+  await other.close();
+  await use(page.tabId, page.windowId);
   await page.goto(url("disputed.com", "bad disputed"));
   await blocked(page, "the next visit is checked again");
   const regular = await browser.context.newPage();
@@ -289,6 +296,7 @@ test("both kinds of windows use one daily limit, without session or AI", async (
 });
 
 test("withdrawing the permission ends everything in Incognito windows", async () => {
+  await declare();
   await backend.action("startSession", { minutes: 30 });
   await use(page.tabId, page.windowId);
   await page.goto(url("revoked.com", "bad revoked"));

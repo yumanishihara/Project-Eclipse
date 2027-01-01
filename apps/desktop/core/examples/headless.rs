@@ -49,6 +49,8 @@ async fn main() {
     });
     let engine = Engine::open(&directory, manager).expect("a writable data folder");
     match option("--model") {
+        // After a restart during a session, the model is already chosen and cannot be changed.
+        _ if engine.snapshot().settings.model.model_path.is_some() => {}
         Some(model) => engine.set_model_path(&model).expect("a valid model"),
         None => {
             // The simulated runtime accepts any path, but the engine checks files.
@@ -94,6 +96,9 @@ async fn main() {
             Ok(Value::Null)
         } else if let Some(delay) = request.get("delay").and_then(Value::as_u64) {
             mock.set_delay(std::time::Duration::from_millis(delay));
+            Ok(Value::Null)
+        } else if let Some(delay) = request.get("taskDelay").and_then(Value::as_u64) {
+            mock.set_task_delay(std::time::Duration::from_millis(delay));
             Ok(Value::Null)
         } else if request.get("indicator").is_some() {
             Ok(json!(*engine.indicator().borrow()))

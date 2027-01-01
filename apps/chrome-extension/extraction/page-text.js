@@ -13,7 +13,9 @@
     return text.trimEnd();
   }
 
-  helpers.extractPage = (document) => {
+  // `isVisible` decides in addition about every heading and what is inside it. Whatever has no known
+  // style does not count as visible.
+  helpers.extractPage = (document, isVisible = () => true) => {
     const result = { title: normalize(document.title, 200), metaDescription: null, headings: [] };
     let visited = 0;
     let metaCount = 0;
@@ -52,8 +54,8 @@
       const signals = `${element.getAttribute("id") ?? ""} ${element.getAttribute("class") ?? ""}`.toLowerCase().split(/\s+/);
       if (signals.some((signal) => ancillary.has(signal.replace(/_/g, "-")))) return false;
       const style = view?.getComputedStyle(element);
-      return !style || (style.display !== "none" && !["hidden", "collapse"].includes(style.visibility)
-        && style.contentVisibility !== "hidden" && style.opacity !== "0") ? (style ?? {}) : false;
+      return style && (style.display !== "none" && !["hidden", "collapse"].includes(style.visibility)
+        && style.contentVisibility !== "hidden" && style.opacity !== "0") ? style : false;
     }
     for (let ancestor = body, depth = 0; ancestor; ancestor = ancestor.parentElement, depth += 1) {
       visited += 1;
@@ -83,9 +85,12 @@
       const article = entry.article || node.tagName === "ARTICLE";
       let heading = entry.heading;
       if (!heading && /^H[1-3]$/.test(node.tagName)) {
-        if (headings.length >= 100) continue;
+        if (headings.length >= 100 || !isVisible(node)) continue;
         heading = { text: "", characters: 0, main, article };
         headings.push(heading);
+      } else if (heading && !isVisible(node)) {
+        heading.text += " ";
+        continue;
       }
       const block = node.tagName === "BR" || (style.display
         ? style.display.split(/\s+/).some((display) => blockDisplays.has(display)) : blocks.has(node.tagName));

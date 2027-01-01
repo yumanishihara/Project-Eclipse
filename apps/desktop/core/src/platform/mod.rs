@@ -17,7 +17,7 @@ mod windows_desktop;
 mod windows_indicator;
 
 #[cfg(windows)]
-pub use windows_indicator::show_indicator;
+pub use windows_indicator::{set_dark, show_indicator};
 
 /// Tests with real windows run one after the other, because there is only one foreground.
 #[cfg(all(test, windows))]
@@ -95,6 +95,43 @@ pub fn desktop() -> Option<std::sync::Arc<dyn crate::activity::Desktop>> {
     return Some(std::sync::Arc::new(macos_desktop::MacDesktop::new()));
     #[cfg(not(any(windows, target_os = "macos")))]
     None
+}
+
+/// An application that the user can choose for the blocklist.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledApp {
+    pub name: String,
+    /// As the rules know it.
+    pub program: String,
+}
+
+/// Installed applications by name. Without browsers, system programs and others that are never
+/// restricted. Reads names from the system only when the user opens the list.
+pub fn installed_apps() -> Vec<InstalledApp> {
+    let mut apps: Vec<InstalledApp> = system::installed_programs()
+        .into_iter()
+        .filter_map(|(name, program)| {
+            let program = crate::activity::normalize_app(&program).ok()?;
+            let ordinary = crate::activity::app_kind(&program) == crate::activity::AppKind::Ordinary;
+            let name = crate::util::clean_text(&name, 80);
+            (ordinary && !name.is_empty()).then_some(InstalledApp { name, program })
+        })
+        .collect();
+    apps.sort_by_key(|app| (app.name.to_lowercase(), app.program.clone()));
+    // The same program under several names, or several entries for one.
+    let mut seen = std::collections::HashSet::new();
+    apps.retain(|app| seen.insert(app.program.clone()));
+    apps
+}
+
+/// Whether the application in front covers its whole screen, such as a film or a presentation.
+pub fn fullscreen() -> bool {
+    #[cfg(windows)]
+    return windows_desktop::fullscreen();
+    // On macOS such applications have a space of their own, without the windows of others.
+    #[cfg(not(windows))]
+    false
 }
 
 /// Lets the system ask the user for the permission to read window titles, where one exists.
@@ -178,6 +215,17 @@ mod tests {
         let free = free_disk_space(&std::env::temp_dir());
         assert!(free.is_none_or(|free| free > 0), "{free:?}");
         println!("free: {free:?}");
+    }
+
+    #[test]
+    fn installed_applications_have_names_that_rules_understand() {
+        let apps = installed_apps();
+        println!("{} applications, {:?}", apps.len(), apps.iter().take(5).collect::<Vec<_>>());
+        for app in &apps {
+            assert_eq!(crate::activity::normalize_app(&app.program).as_deref(), Ok(app.program.as_str()));
+            assert_eq!(crate::activity::app_kind(&app.program), crate::activity::AppKind::Ordinary, "{app:?}");
+        }
+        assert!(!apps.is_empty() || cfg!(target_os = "linux"));
     }
 
     #[test]

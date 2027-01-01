@@ -13,7 +13,7 @@
 // a new check.
 (() => {
   if (globalThis.top !== globalThis.self || !/^https?:$/.test(location.protocol)) return;
-  const { excerpt, hasPasswordField, stableTitle, changed, createOverlay } = globalThis.EclipseAssessment;
+  const { excerpt, visible, hasPasswordField, stableTitle, changed, createOverlay } = globalThis.EclipseAssessment;
   // Dynamic pages set their title after the address. Wait for it, but not for long.
   const SETTLE_MS = 700;
   const LOAD_LIMIT_MS = 4000;
@@ -125,7 +125,7 @@
   }
 
   function read(excerptChars) {
-    const page = globalThis.EclipseExtraction.extractPage(document);
+    const page = globalThis.EclipseExtraction.extractPage(document, visible);
     return { title: page.title, description: page.metaDescription, headings: page.headings, excerpt: excerpt(document, excerptChars) };
   }
 
@@ -301,6 +301,7 @@
     if (incognito && !blockedBy) {
       invalidate();
       sample = null;
+      state = { state: "none", message: "" };
     }
     if (waiting || state.state === "pending") {
       invalidate();

@@ -261,7 +261,7 @@ test("the button of the extension shows whether the session is enforced", async 
   assert.equal(await shown({ healthy: true, connected: false, interrupted: true }), "!");
   assert.match(state.title, /Not connected/);
   assert.equal(await shown({ interrupted: false }), "", "closed on purpose");
-  assert.equal(state.title, "Project Eclipse");
+  assert.equal(state.title, "Eclipse");
   await shown({ connected: true, ...ai("failed") });
   state.policy = { ...state.policy, sessionActive: false };
   assert.equal(await shown({}), "", "no session");

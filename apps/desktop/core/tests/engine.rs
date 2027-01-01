@@ -896,6 +896,20 @@ async fn a_late_answer_about_an_incognito_page_changes_nothing() {
 }
 
 #[tokio::test]
+async fn a_runtime_that_may_still_hold_an_incognito_page_ends() {
+    let fixture = Fixture::ready().await;
+    fixture.factory.set_keeps(true);
+    fixture.incognito("1:tab", URL, "good secret").await;
+    assert!(fixture.factory.held().is_some(), "the request failed");
+    // The task that clears it needs a moment.
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(fixture.factory.running(), 0, "nothing can use what is left");
+    fixture.factory.set_keeps(false);
+    fixture.manager.step().await;
+    assert_ne!(fixture.manager.status().phase, AiPhase::Ready, "the manager notices it");
+}
+
+#[tokio::test]
 async fn the_runtime_holds_nothing_of_an_incognito_page_when_the_next_request_starts() {
     let fixture = Fixture::ready().await;
     fixture.assess(URL, "good").await;

@@ -2,7 +2,7 @@
 // Contains no information about pages.
 const FAILURE = "#a32a2a";
 const WAITING = "#8a5a00";
-const TITLE = "Project Eclipse";
+const TITLE = "Eclipse";
 
 // What is wrong, or null. Choices of the user, such as working without AI, are not a problem.
 export function describeProblem({ connected, interrupted, rulesOk, policy }) {

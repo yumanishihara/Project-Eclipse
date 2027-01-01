@@ -65,7 +65,7 @@ impl Classifier for Recorded {
         self.1.lock().unwrap().push((input.clone(), answer.clone()));
         answer
     }
-    async fn clear(&self) {
+    async fn clear(&self) -> bool {
         self.0.clear().await
     }
     async fn warm(&self) -> Result<(), InferenceError> {

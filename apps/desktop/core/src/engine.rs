@@ -903,6 +903,10 @@ impl Engine {
                 inner.more_time(now_ms());
                 return Ok(());
             }
+            UiAction::CancelDispute {} => {
+                self.manager.cancel(UI_CONTEXT);
+                return Ok(());
+            }
             UiAction::CancelTask {} => {
                 self.cancel_task(&mut inner);
                 return Ok(());
@@ -973,7 +977,7 @@ impl Engine {
             inner.refuse_weakening(&action)?;
         }
         let reassess = match action {
-            UiAction::Typing {} | UiAction::CancelTask {} => false, // Already done, they change nothing on disk.
+            UiAction::Typing {} | UiAction::CancelTask {} | UiAction::CancelDispute {} => false, // Already done, they change nothing on disk.
             UiAction::DeclareTask { title, minutes } => inner.declare(&title, minutes, now)?,
             UiAction::FinishTask {} => {
                 if inner.state.session.is_none() {

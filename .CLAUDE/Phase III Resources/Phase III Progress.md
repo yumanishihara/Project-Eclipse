@@ -6,21 +6,21 @@ For the next session: read [AGENTS.md](../../AGENTS.md), the [instructions](<Pha
 | --- | --- |
 | Status | In progress |
 | Branch | `phase-iii` |
-| Current stage | 2: settings model and engine |
+| Current stage | 5 and 6: real application, model, packages, documentation |
 | Latest commit | See `git log` |
 
 ## Done
 
 - Reference material read, repository audited, plan and requirement IDs ECL-070 to ECL-091.
-- Engine of stages 2, 3 and 4: settings version 2 with migration, locks, tasks from the chatbar, the 30 second rule, leisure periods, browser states with temporary access, news and texts of the screening box.
-
-## In progress
-
-- Stage 1: name, icons and theme. Stage 2: settings window and first start.
+- Stages 1 to 4: name, icons and theme; settings version 2 with migration and the new settings window; chatbar, screening and session windows, screen covers; browser states with temporary access; daily news.
+- Stage 5 (code): update check with signature, off in builds without an address and a key; replacement of an earlier "Project Eclipse" installation.
+- Audit findings AUD-01, AUD-02 and AUD-06.
 
 ## Remaining
 
-- Stages 1 to 6 of the plan.
+- Try the real application with the real model, and the update with a throwaway key.
+- Benchmarks, memory and speed. CI on Windows and macOS including installers.
+- Documentation, requirement statuses, screenshots, final report. Then turn off the scheduled check-in.
 
 ## Tests
 
@@ -29,6 +29,9 @@ For the next session: read [AGENTS.md](../../AGENTS.md), the [instructions](<Pha
 | Baseline `32f4c5d` | `npm test` | 190 passed |
 | Baseline | `cargo test -p eclipse-core --features mock-provider` | 231 passed |
 | Engine | the same, and `cargo clippy` with `-D warnings` | 252 passed (mock model), no warnings |
+| Windows and settings | `npm test` | 191 passed |
+| Windows and settings | `cargo test --workspace --features eclipse-core/mock-provider`, clippy | 258 passed (mock model), no warnings |
+| Windows and settings | `npm run test:browser` in parts, Chromium | 90 passed (mock model), 6 Firefox tests skipped: no Firefox here |
 
 ## Problems
 
@@ -36,7 +39,7 @@ None open.
 
 ## Exact next action
 
-Rename the product in all visible places, make the icons from the supplied logos, then build the windows in `apps/desktop/ui` and `apps/desktop/src-tauri`.
+Look at the CI results of the latest push, then start the application with the real model on a virtual display.
 
 ## Resumption
 

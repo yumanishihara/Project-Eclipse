@@ -1,6 +1,6 @@
 [package]
 name = "eclipse-core"
-description = "Platform-independent decision, storage, inference and messaging logic for Project Eclipse"
+description = "Platform-independent decision, storage, inference and messaging logic for Eclipse"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

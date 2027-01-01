@@ -79,9 +79,10 @@ test("a used-up limit blocks the open page and new visits until it is changed", 
 
 test("a scheduled session waits for a task, and the page leads to Eclipse", async (t) => {
   const now = new Date();
-  if (now.getHours() === 23 && now.getMinutes() > 55) return t.skip("The schedule would end during the test.");
+  const minute = now.getHours() * 60 + now.getMinutes();
+  if (minute < 1 || minute > 1435) return t.skip("The schedule would start or end during the test.");
   await page.goto(url("reading.com", "good reading"));
-  const schedule = { id: "", name: "Now", days: [0, 1, 2, 3, 4, 5, 6], startMinute: 0, endMinute: 1439, enabled: true };
+  const schedule = { id: "", name: "Now", days: [0, 1, 2, 3, 4, 5, 6], startMinute: 1, endMinute: 1439, enabled: true };
   await backend.action("saveSchedule", { schedule });
   await waits();
   await until(async () => (await rules()).length === 5, "the blocklist applies");

@@ -44,7 +44,7 @@ pub fn caller(arguments: &[String]) -> Option<String> {
 pub fn host_manifest(host: &Path, family: Family, extra_ids: &[String]) -> Value {
     let mut manifest = json!({
         "name": HOST_NAME,
-        "description": "Connects the Project Eclipse extension to the desktop application",
+        "description": "Connects the Eclipse extension to the desktop application",
         "path": host,
         "type": "stdio",
     });

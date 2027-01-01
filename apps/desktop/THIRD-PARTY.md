@@ -11,7 +11,8 @@ This is a summary of principal third-party components in the stabilized source b
 | [Tokio](https://github.com/tokio-rs/tokio) | MIT | Asynchronous runtime |
 | [windows-rs](https://github.com/microsoft/windows-rs) | MIT or Apache-2.0 | Windows API access |
 | [objc2](https://github.com/madsmtm/objc2) and its framework crates | MIT, or Zlib or Apache-2.0 | macOS API access, in the macOS application only |
-| [reqwest](https://github.com/seanmonstar/reqwest) with [native-tls](https://github.com/sfackler/rust-native-tls) | MIT or Apache-2.0 | Connection to the runtime, and model downloads with the TLS of the system |
+| [reqwest](https://github.com/seanmonstar/reqwest) with [native-tls](https://github.com/sfackler/rust-native-tls) | MIT or Apache-2.0 | Connection to the runtime, and model and application downloads with the TLS of the system |
+| [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) | MIT | Signature of updates, through the updater plugin of Tauri |
 
 `Cargo.lock` lists all Rust dependencies with their exact versions, and
 `package-lock.json` lists all npm dependencies.

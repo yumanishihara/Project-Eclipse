@@ -9,28 +9,29 @@
     :host([data-kind=cover]) { inset: 0 !important; }
     :host([data-kind=note]) { right: 16px !important; bottom: 16px !important; }
     * { box-sizing: border-box; margin: 0; font-family: system-ui, sans-serif; }
-    .cover { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: 24px; background: #f1f4ef; color: #182d2a; font-size: 16px; line-height: 1.6; }
-    .card { width: 100%; max-width: 34rem; border-top: 5px solid #366654; padding-top: 24px; }
-    .brand { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #366654; }
-    h1 { font-size: 30px; line-height: 1.2; margin: 12px 0; }
+    .cover { position: absolute; inset: 0; overflow: auto; display: grid; place-items: center; padding: 24px; background: #f4f4f4; color: #171717; font-size: 16px; line-height: 1.6; }
+    .card { width: 100%; max-width: 36rem; padding: 28px; border: 1px solid #d9d9d9; border-radius: 16px; background: #fff; }
+    .brand { font-size: 14px; font-weight: 600; color: #595959; }
+    h1 { font-size: 28px; font-weight: 600; line-height: 1.2; margin: 8px 0 12px; }
     .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
-    button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 18px; border-radius: 6px; border: 1px solid #315e51; background: #315e51; color: #fff; cursor: pointer; }
-    button.plain { background: transparent; color: #315e51; }
+    button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 18px; border-radius: 10px; border: 1px solid #171717; background: #171717; color: #fff; cursor: pointer; }
+    button.plain { background: transparent; border-color: #d9d9d9; color: #171717; }
     button:disabled { opacity: .6; cursor: default; }
-    button:focus-visible, textarea:focus-visible { outline: 3px solid #5875c4; outline-offset: 2px; }
+    button:focus-visible, textarea:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
     form { margin-top: 24px; }
     [hidden] { display: none !important; }
     label { display: block; font-weight: 600; margin-bottom: 6px; }
-    textarea { width: 100%; min-height: 88px; font: inherit; padding: 10px; border: 1px solid #7d9389; border-radius: 6px; background: #fff; color: #182d2a; resize: vertical; }
+    textarea { width: 100%; min-height: 88px; font: inherit; padding: 10px; border: 1px solid #8a8a8a; border-radius: 10px; background: #fff; color: #171717; resize: vertical; }
     .result { margin-top: 16px; font-weight: 600; }
-    .note { max-width: 320px; padding: 10px 16px; border-radius: 8px; background: #1d332c; color: #f1f4ef; font-size: 14px; line-height: 1.4; box-shadow: 0 2px 12px rgb(0 0 0 / .3); }
+    .note { max-width: 320px; padding: 10px 16px; border: 1px solid #d9d9d9; border-radius: 12px; background: #fff; color: #171717; font-size: 14px; line-height: 1.4; box-shadow: 0 2px 12px rgb(0 0 0 / .2); }
     @media (prefers-color-scheme: dark) {
-      .cover { background: #15221e; color: #e2ece4; }
-      .card { border-color: #90b9a0; }
-      .brand { color: #90b9a0; }
-      button { background: #9fcbb9; border-color: #9fcbb9; color: #14271e; }
-      button.plain { background: transparent; color: #9fcbb9; }
-      textarea { background: #1e2f29; color: #e2ece4; border-color: #597568; }
+      .cover { background: #101010; color: #f5f5f5; }
+      .card, .note { background: #1b1b1b; border-color: #3a3a3a; color: #f5f5f5; }
+      .brand { color: #b3b3b3; }
+      button { background: #f5f5f5; border-color: #f5f5f5; color: #171717; }
+      button.plain { background: transparent; border-color: #3a3a3a; color: #f5f5f5; }
+      button:focus-visible, textarea:focus-visible { outline-color: #8ab4f8; }
+      textarea { background: #101010; color: #f5f5f5; border-color: #777; }
     }`;
 
   const TITLES = { strict: "This website is blocked", limit: "This website is blocked for today", gate: "Your focus session is waiting", waiting: "This page is paused" };
@@ -101,7 +102,7 @@
       const inner = element("div", undefined, "card");
       inner.setAttribute("role", "dialog");
       inner.setAttribute("aria-label", title);
-      inner.append(element("p", "Project Eclipse", "brand"), element("h1", title), element("p", text));
+      inner.append(element("p", "Eclipse", "brand"), element("h1", title), element("p", text));
       cover.append(inner);
       return { cover, inner };
     }

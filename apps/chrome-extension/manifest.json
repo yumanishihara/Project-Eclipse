@@ -1,15 +1,17 @@
 {
   "manifest_version": 3,
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxd9bnS5rlD25160Vxeq0mJGNIMFeHRxqN+RL3CG2NkYt9O6OaYgj3lwbx9Fiz4GJw+wZpkZsEDK5eWD23q8ZQOeeWYdsaTm5HjJgF3Gj25ysN1pN22HofZc5EH8DiP5hkW9mQqa3jTwg5FuSz0B+Oyi/7cSHZBmgf1QXVcIFkhw7Mulj736wtmBGF/CJId3T4Jvfps7wDsEsstRPIVibX/nFVvA4ZkO8ZPcuSKxajasgW1Li+kIPH1/RGypjjJZ/QIOD2vFnEJHzuvq3cq+3anetwkLxCK4Opncnloq/fBvMnHfWWQm7Bh228Lt3p1ZnYQDn7PXSUOk52cEw5omu0QIDAQAB",
-  "name": "Project Eclipse Prototype",
+  "name": "Eclipse",
   "version": "0.4.1",
-  "description": "Voluntary website blocking, and local task-aware page checks with the Eclipse desktop application.",
+  "description": "Connects this browser to the Eclipse desktop application, which checks pages on your computer during focus sessions.",
   "minimum_chrome_version": "116",
   "incognito": "spanning",
   "permissions": ["declarativeNetRequestWithHostAccess", "storage", "webNavigation", "nativeMessaging", "alarms"],
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": {
-    "default_title": "Project Eclipse",
-    "default_popup": "popup/popup.html"
+    "default_title": "Eclipse",
+    "default_popup": "popup/popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
   },
   "host_permissions": ["http://*/*", "https://*/*"],
   "background": {

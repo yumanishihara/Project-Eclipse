@@ -1,6 +1,6 @@
 [package]
 name = "eclipse-native-host"
-description = "Chrome Native Messaging Host for Project Eclipse"
+description = "Chrome Native Messaging Host for Eclipse"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
