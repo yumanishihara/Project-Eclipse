@@ -23,17 +23,17 @@ The application is the same Tauri 2 and Rust program as on Windows. Sessions, de
 | Without a window | Icon in the notification area | Icon in the menu bar, and no place in the Dock |
 | Application in front | Foreground window | `NSWorkspace`: name, bundle identifier, place. At once and every second |
 | Recognizing it | File name | File name; well-known applications by their bundle identifier, also if they were renamed |
-| Window titles | Optional | Optional, and needs the permission "Accessibility" |
+| Window titles | During a session | The same, and needs the permission "Accessibility" |
 | Unrelated application | Its window is minimized | With the permission, its window leaves full screen and is minimized. Without another visible window, or without the permission, the application is hidden as with Command-H |
 | Protected programs | By name | By name, and everything in `/System/Library/`, such as Finder, Dock and sign-in dialogs |
-| Application that does not react | Message in the window of Eclipse | The same, with a hint about the permission if it is missing |
+| Application that does not react | Message in the chatbar | The same, with a hint about the permission if it is missing |
 | GPU | CUDA, Vulkan | Metal |
 | Memory | RAM and GPU memory separately | One number. The reserve applies only if macOS reports memory pressure |
 | llama.cpp after a crash of Eclipse | Ends (job object) | Ends (a small watching process) |
-| Start at sign-in | Registry | `~/Library/LaunchAgents/Project Eclipse.plist` |
+| Start at sign-in | Registry | `~/Library/LaunchAgents/Eclipse.plist` |
 | Chrome extension | Folder opens | Folder is selected in Finder, to be dragged onto the page of the browser |
 | Installation | Installer | Disk image or archive |
-| Safari | – | Not covered. It is listed as such |
+| Safari | – | Not supported, and minimized like every browser without an extension |
 
 Eclipse never closes an application, its windows or its documents. It reads neither the screen, nor keys, nor other contents of a window. The bundle identifier stays in memory, is not saved and is not part of what the model sees.
 
@@ -43,7 +43,7 @@ Eclipse never closes an application, its windows or its documents. It reads neit
 | --- | --- | --- |
 | Accessibility | Title of the window in front, minimizing one window, leaving full screen | Names still work. The whole application is hidden |
 
-Eclipse asks for it only when the user turns on window titles. It needs no permission for screen recording, input monitoring, automation or full disk access.
+Eclipse asks for it only when the user chooses **Ask for permission** under **Settings → Connection**. It needs no permission for screen recording, input monitoring, automation or full disk access.
 
 macOS ties the permission to the signature. Without an Apple developer certificate, every new version looks like another program: remove Eclipse from the list with "−" and allow it again.
 
@@ -148,13 +148,13 @@ Results in `build/release/bundle`:
 
 | File | Content |
 | --- | --- |
-| `macos/Project Eclipse.app` | The application |
-| `macos/Project Eclipse_<version>_arm64.zip` | The same as an archive |
-| `dmg/Project Eclipse_<version>_aarch64.dmg` | Disk image |
+| `macos/Eclipse.app` | The application |
+| `macos/Eclipse_<version>_arm64.zip` | The same as an archive |
+| `dmg/Eclipse_<version>_aarch64.dmg` | Disk image |
 
 They contain the messaging host, both extensions, llama.cpp with Metal and the licenses. No model is included. llama.cpp is downloaded from its release and compared with the SHA-256 in `runtime.json`; models are compared with the SHA-256 that Hugging Face publishes.
 
-CI builds the same files on every push to the branch. They are attached to the run as `project-eclipse-macos-unsigned` for 14 days. Nothing is published.
+CI builds the same files on every push to the branch. They are attached to the run as `eclipse-macos-unsigned` for 14 days. Nothing is published.
 
 ### Signature
 
@@ -168,15 +168,15 @@ export APPLE_ID="..." APPLE_PASSWORD="..." APPLE_TEAM_ID="..."
 npm run bundle:mac
 ```
 
-`scripts/prepare-bundle.mjs` then signs llama.cpp, and Tauri signs the rest, sends it to Apple and attaches the answer. Check the result with `spctl --assess --type execute --verbose "Project Eclipse.app"`. `APPLE_PASSWORD` is an app-specific password; never put it into the repository.
+`scripts/prepare-bundle.mjs` then signs llama.cpp, and Tauri signs the rest, sends it to Apple and attaches the answer. Check the result with `spctl --assess --type execute --verbose "Eclipse.app"`. `APPLE_PASSWORD` is an app-specific password; never put it into the repository.
 
 ### Removal
 
 1. In the settings of Eclipse, turn off **Start Eclipse when you sign in**, and quit it.
-2. Disconnect the browsers: `"/Applications/Project Eclipse.app/Contents/MacOS/eclipse-native-host" --unregister`
+2. Disconnect the browsers: `"/Applications/Eclipse.app/Contents/MacOS/eclipse-native-host" --unregister`
 3. Delete the application, and the extension in each browser.
 4. To delete tasks, settings and models too, delete `~/Library/Application Support/ProjectEclipse`.
-5. Remove Project Eclipse under **Privacy & Security → Accessibility**.
+5. Remove Eclipse under **Privacy & Security → Accessibility**.
 
 ## Acceptance on a Mac
 
@@ -235,3 +235,10 @@ The audit of the documents was merged into `main` at `9f52283` and is included h
 | `docs/roadmap.md` | The row "macOS compatibility" and the section "macOS": disk image, virtual tests and a first measurement are done; Intel was investigated |
 | `tests/manual/desktop-acceptance.md` | Replace the section "macOS" with a link to the list above, or move the list there |
 | `AGENTS.md` | Besides the above, only if `docs/platforms/` becomes a permanent place for documents |
+
+## Changes in Phase III
+
+- The application is called `Eclipse.app`. That is also the name of the Eclipse IDE: whoever has both has to rename one or keep them in different folders. The identifier `com.project-eclipse.desktop` and the data folder stay.
+- An entry for starting at sign-in with the earlier name is replaced at the first start from **Applications**. The old `Project Eclipse.app` has to be moved to the Trash by hand, because macOS has no installer that could do it.
+- The chatbar, the covers and the answers are windows of their own. Eclipse is in the Dock only while the settings are open.
+- The remaining time and the notice of a check are next to the icon in the menu bar.

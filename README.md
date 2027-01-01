@@ -1,18 +1,19 @@
-# Project Eclipse  
-Project Eclipse is a local-first productivity application that assesses whether the current website or desktop application relates to the user's task. AI assessment runs locally; browsing content is not sent to remote AI services. User-requested model downloads contact Hugging Face, and installer prerequisites may require downloads. See the [privacy and data boundaries](docs/requirements.md#data-governance).
+# Eclipse  
+Eclipse is a local-first productivity application that assesses whether the current website or desktop application relates to the user's task. AI assessment runs locally; browsing content is not sent to remote AI services. User-requested model downloads contact Hugging Face, builds with a source for updates look there once a day, and installer prerequisites may require downloads. See the [privacy and data boundaries](docs/requirements.md#data-governance).
 
 ## Current Progress
-The development version remains **`0.4.1`**. Initial Phase II implementation and stabilization were merged into `main` at `cad9266`. The [browser extension](apps/chrome-extension/) and [desktop application](apps/desktop/) are implemented, with automated regression coverage and limited manual evidence, not completed native acceptance or a production-readiness claim.
+The development version remains **`0.4.1`**. Phase III, the new interface and the preparation of a beta, is on the branch `phase-iii`; its [report](tests/manual/phase-iii-report.md) says what was tested and what is open. The [browser extension](apps/chrome-extension/) and [desktop application](apps/desktop/) are implemented, with automated regression coverage and limited manual evidence, not completed native acceptance or a production-readiness claim.
 
 The project owner manually confirms reliable enforcement against unrelated desktop applications during focus sessions. Desktop classification is less accurate than website classification because only program identity and optionally a window title are available, rather than page context. This is a classification limitation, not failure of the minimize/hide mechanism. Broader Windows/browser/hardware checks and real-Mac acceptance remain open; see [status and evidence](docs/requirements.md#post-stabilization-baseline).
 
 The desktop application (Windows 11, early version for macOS) currently does:
-- Manage tasks, focus sessions and schedules.
+- Ask for your task in a small chatbar and run focus sessions, by hand or by schedule.
+- Cover the screen when a scheduled session begins, until you say what you are working on. You can always skip it.
 - Check pages against the current tasks with a local AI model through llama.cpp.
 - Let users explain why a blocked page is relevant.
 - Offer evaluated models for download and estimate which fit the computer.
-- Watch that the extension works in each browser.
-- Minimize applications that do not fit the current tasks, if the user allows it.
+- Watch that the extension works in each browser, and minimize a browser that is not covered.
+- Minimize applications that do not fit the current task. It never closes a program.
 - Apply optional daily time limits to websites and applications, without AI.
 
 The extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox currently does:
@@ -46,7 +47,7 @@ The system consists of two major components:
 - **Native Messaging Host:** Connects the browser extension to the
   application.
 - **Application Monitoring:** Extends context-aware interventions
-  beyond the browser, only with permission.
+  beyond the browser, only after the agreement at the first start.
 
 ## Setup
 The [desktop guide](docs/desktop-guide.md) explains how to install and build the

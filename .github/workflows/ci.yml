@@ -393,7 +393,8 @@ jobs:
           # The runner has the Visual C++ runtime, but other computers may not.
           foreach ($file in Get-ChildItem "$app/*.exe") {
             $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file))
-            if ($text -match "(?i)(vcruntime|msvcp)140[_\d]*\.dll") { throw "$($file.Name) needs $($Matches[0])." }
+            # Names of libraries end with a zero. The licenses inside the program mention them too.
+            if ($text -match "(?i)(vcruntime|msvcp)140[_\d]*\.dll\x00") { throw "$($file.Name) needs $($Matches[0])." }
           }
           & "$app/runtime/llama-server.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "llama-server does not start." }

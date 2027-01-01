@@ -110,6 +110,7 @@ nav button[aria-current] { background: var(--shade); font-weight: 600; }
 .card { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .card h2, summary { font-size: 1.05rem; font-weight: 600; }
 .card.notice { border-color: var(--wait); }
+details.card { display: block; }
 details > *:not(summary) { margin-top: 10px; }
 summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }

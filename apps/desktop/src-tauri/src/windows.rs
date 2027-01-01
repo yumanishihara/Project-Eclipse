@@ -38,6 +38,8 @@ struct Inner {
     session: (f64, f64),
     /// The lower right corner, where the user left it.
     corner: Option<PhysicalPosition<i32>>,
+    /// Where Eclipse has put the session window, and the corner that belongs to it.
+    placed: Option<(PhysicalPosition<i32>, PhysicalPosition<i32>)>,
     /// Another application fills the screen.
     fullscreen: bool,
     message: Option<Message>,
@@ -169,12 +171,14 @@ pub fn message(stage: State<Stage>) -> Option<Message> {
 
 // ----- Task and remaining time -----
 
-/// The user may have moved the window since.
+/// The user may have moved the window since. Only the way it was moved counts, because a system
+/// can give a window another size than the one that it was asked for.
 fn remember_corner(app: &AppHandle, window: &WebviewWindow) {
-    let (Ok(place), Ok(size)) = (window.outer_position(), window.outer_size()) else { return };
-    if place.x > AWAY.x / 2 {
-        app.state::<Stage>().lock().corner =
-            Some(PhysicalPosition::new(place.x + size.width as i32, place.y + size.height as i32));
+    let Ok(place) = window.outer_position() else { return };
+    let inner = app.state::<Stage>();
+    let mut inner = inner.lock();
+    if let Some((placed, corner)) = inner.placed.filter(|(placed, _)| *placed != place) {
+        inner.corner = Some(PhysicalPosition::new(corner.x + place.x - placed.x, corner.y + place.y - placed.y));
     }
 }
 
@@ -185,7 +189,10 @@ fn place_session(app: &AppHandle) -> tauri::Result<()> {
         let inner = inner.lock();
         (inner.session, inner.corner, inner.fullscreen || inner.session.0 < 1.0)
     };
-    let Some(primary) = screen(app).filter(|_| !away) else { return window.set_position(AWAY) };
+    let Some(primary) = screen(app).filter(|_| !away) else {
+        app.state::<Stage>().lock().placed = None;
+        return window.set_position(AWAY);
+    };
     let inside = |corner: &PhysicalPosition<i32>, screen: &Monitor| {
         let (place, size) = (screen.position(), screen.size());
         (place.x..=place.x + size.width as i32).contains(&corner.x)
@@ -202,7 +209,9 @@ fn place_session(app: &AppHandle) -> tauri::Result<()> {
     let size = pixels(size, scale);
     window.set_size(size)?;
     // It grows to the left and keeps its right edge.
-    window.set_position(PhysicalPosition::new(corner.x - size.width as i32, corner.y - size.height as i32))
+    let place = PhysicalPosition::new(corner.x - size.width as i32, corner.y - size.height as i32);
+    app.state::<Stage>().lock().placed = Some((place, corner));
+    window.set_position(place)
 }
 
 #[tauri::command]

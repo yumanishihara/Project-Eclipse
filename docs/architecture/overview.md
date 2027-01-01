@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Project Eclipse consists of a desktop application for Windows 11 and macOS and a Manifest V3 extension for Chromium browsers and Firefox. The application manages focus sessions and daily limits, checks task relevance with local inference, and can observe which program is in front; the extension carries out browser decisions. This document describes the merged stabilization baseline `cad9266`, not the concurrent macOS port. The owner manually confirms reliable restriction of unrelated desktop applications during focus sessions; full Windows acceptance is still incomplete. The baseline macOS application can be built but has no recorded real-Mac acceptance; the MacBook Neo minimum target is unverified. Anti-circumvention is not a goal.
+Eclipse consists of a desktop application for Windows 11 and macOS and a Manifest V3 extension for Chromium browsers and Firefox. The application manages focus sessions and daily limits, checks task relevance with local inference, and can observe which program is in front; the extension carries out browser decisions. This document describes the merged stabilization baseline `cad9266`, not the concurrent macOS port. The owner manually confirms reliable restriction of unrelated desktop applications during focus sessions; full Windows acceptance is still incomplete. The baseline macOS application can be built but has no recorded real-Mac acceptance; the MacBook Neo minimum target is unverified. Anti-circumvention is not a goal.
 
 ## Document Responsibilities
 

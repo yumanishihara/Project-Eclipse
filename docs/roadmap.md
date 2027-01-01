@@ -10,19 +10,19 @@ The [Phase II validation record](../tests/manual/phase-ii-validation.md) and [re
 
 ## Current Capability Map
 
-| Capability | Stabilized `main` baseline (`cad9266`) |
+| Capability | Branch `phase-iii` |
 | --- | --- |
 | Canonical applications | One extension in `apps/chrome-extension/`; Rust/Tauri desktop in `apps/desktop/` |
 | Extension alone | Holds the last rules for a limited time; the older blocking switch continues until it is moved to the application |
-| Browser integration | Sessions, rules, local inference, disputes, tray and installer; the defects of Stage 1 are corrected with regression tests |
+| Browser integration | Sessions, rules, local inference, disputes, chatbar, settings, tray and installer; the defects of Stage 1 are corrected with regression tests |
 | Sessions | Declared and checked task, chosen duration, schedules that wait for a task |
-| Browsers | Chromium browsers and Firefox; a browser without the extension can be kept minimized during sessions. Safari open |
+| Browsers | Chromium browsers and Firefox; a browser without the extension is kept minimized. Safari open |
 | Models | Seven evaluated models can be downloaded, two of them small and clearly weaker; fit is estimated, not guaranteed native compatibility |
 | Task history | Search, summary and exceptions per task |
 | Applications and limits | Implemented mechanisms on Windows and macOS; owner manually confirms reliable enforcement against unrelated desktop applications during focus sessions. Application classification is less accurate than website classification; broader native acceptance and limit checks remain open |
 | Background operation | Rust logic runs without a window or web view; no separate system service |
 | Platforms | Windows 11 x64 with incomplete native acceptance; an unsigned application for Apple Silicon without any |
-| Open findings | Privacy cleanup, task-result guarding, persistence/cache races, monitoring-purpose and crash-binding gaps, plus licensing verification concerns, remain in [requirements](requirements.md#open-audit-findings); stabilization does not mean defect-free |
+| Open findings | Reporting of failed saves, the crash-binding gap and licensing verification concerns remain in [requirements](requirements.md#open-audit-findings); stabilization does not mean defect-free |
 
 ## Phase II Stages
 
@@ -88,14 +88,15 @@ These are candidate workstreams, not new binding requirements or implementation 
 
 | Workstream | Proposed next step and boundary |
 | --- | --- |
-| UI/UX redesign and settings overhaul | Review information architecture, consent clarity, status and recovery flows before implementation; excluded from Phase II |
+| UI/UX redesign and settings overhaul | Done in Phase III on the branch `phase-iii`, see the [report](../tests/manual/phase-iii-report.md). Acceptance on real computers is open |
+| Beta release | Needs decisions and accounts of the owner: version number, signing for Windows and macOS, stores of the browsers, an address and a key for updates, and a Safari extension if wanted |
 | Desktop classification | Improve task-relative judgments with the existing permitted program/name/title context; reduced accuracy is a classifier limitation, not failure of minimization. No additional sensors or data collection are authorized |
-| macOS compatibility | Review the separately developed `feat/macos-port` implementation when available, then update documentation and perform native acceptance. This audit neither inspects that worktree nor claims its unfinished work is in `main` |
+| macOS compatibility | Native acceptance on a real Mac; the port itself is merged |
 | Pilot testing | Define a consented test protocol and supported configurations after acceptance prerequisites; do not introduce telemetry or export browsing content |
 | Specialized model distillation | Research feasibility, licensing, synthetic data and evaluation methodology before approving a training pipeline or changing the recommended model |
 | Hardware acceleration | Measure existing CPU, CUDA, Vulkan and Metal paths first. NPU and Apple Neural Engine support are exploratory, not implemented backends or compatibility promises |
 
-The immediate documentation baseline is the merged stabilization source, not the concurrent macOS port. Native browser/platform acceptance, resource-pressure measurements and accessibility checks remain necessary alongside any future workstream.
+Native browser/platform acceptance, resource-pressure measurements and accessibility checks remain necessary alongside any future workstream.
 
 ## Cross-Stage Rules
 

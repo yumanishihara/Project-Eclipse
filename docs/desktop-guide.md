@@ -1,29 +1,29 @@
 # Desktop Guide
 
-For the stabilized `main` baseline (`cad9266`): Windows 11 x64, and an early version for macOS on Apple Silicon. Browsers: Chrome 116 or newer, Edge, Brave, Opera, Vivaldi and Firefox 128 or newer. Acceptance on real computers is incomplete; this is a setup guide, not a compatibility certificate. See [browser evidence](architecture/desktop.md#browsers) and [current status](requirements.md#post-stabilization-baseline). The concurrent macOS port is outside this guide until reviewed. Eclipse is unsigned prototype software; only proceed through a SmartScreen warning after verifying the installer source.
+For the branch `phase-iii`: Windows 11 x64, and an early version for macOS on Apple Silicon. Browsers: Chrome 116 or newer, Edge, Brave, Opera, Vivaldi and Firefox 128 or newer. Acceptance on real computers is incomplete; this is a setup guide, not a compatibility certificate. See [browser evidence](architecture/desktop.md#browsers) and the [Phase III report](../tests/manual/phase-iii-report.md). Eclipse is unsigned prototype software; only proceed through a SmartScreen warning after verifying the installer source.
 
 ## Install
 
-1. Run `Project Eclipse_0.4.1_x64-setup.exe`. It installs for the current user and needs no administrator rights.
-2. Start Eclipse and decide whether it may read pages during sessions.
-3. In Eclipse, open **Settings → Browsers and help**. It lists the browsers on this computer. Choose **Set up** for yours; the folder of the extension opens.
+1. Run `Eclipse_0.4.1_x64-setup.exe`. It installs for the current user, needs no administrator rights, and replaces an earlier "Project Eclipse". Tasks, settings and models stay.
+2. Start Eclipse. It explains what it observes and blocks. Agree, or quit; before that, nothing is observed.
+3. Open the settings with the gear of the chatbar and choose **Connection**. It lists the browsers on this computer. Choose **Install extension** for yours; the folder of the extension opens.
 4. Add the extension:
    - **Chrome, Edge, Brave, Opera, Vivaldi**: open the page that Eclipse names, such as `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and select that folder.
    - **Firefox**: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select `manifest.json` in that folder. Then choose the Eclipse icon and allow it on all websites. Firefox forgets it when it is closed, so repeat this after each start.
-5. Allow private windows if they should follow the same rules: **Allow in Incognito** (Edge: **Allow in InPrivate**) in the details of the extension, or **Run in Private Windows** in Firefox. Only you can do this. Without it, Eclipse says that these windows are not covered.
+5. Allow private windows. This is part of the installation, and a browser without it counts as incomplete: **Allow in Incognito** (Edge: **Allow in InPrivate**) in the details of the extension, or **Run in Private Windows** in Firefox. Only you can do this.
 6. Reload pages that were already open and check that the browser is shown as connected. If it refuses a blocking rule, the popup of the extension says so.
 
 **Safari** is not supported. [Why](architecture/desktop.md#browsers)
 
-**macOS**: there is no download. [Build the application](#build-it-yourself), move it to **Applications** before the first start, and allow it under **System Settings → Privacy & Security**, because it is not signed by Apple. You can drag the extension folder from the Finder window to the page of the browser.
+**macOS**: there is no published download. [Build the application](#build-it-yourself), move it to **Applications** before the first start, and allow it under **System Settings → Privacy & Security**, because it is not signed by Apple. You can drag the extension folder from the Finder window to the page of the browser.
 
-**Update**: run the new installer over the old version; tasks, settings and models stay. Then choose the reload arrow of Project Eclipse on the extension page of the browser and reload open pages.
+**Update**: run the new installer over the old version; tasks, settings and models stay. Builds with a source for updates also find them under **Settings → General**. Then choose the reload arrow of Eclipse on the extension page of the browser and reload open pages.
 
 If you already loaded the extension from a repository folder, remove that copy first. Its settings start again.
 
 ## Choose a Model
 
-Eclipse does not include a model. Open **Settings → AI**:
+Eclipse does not include a model. Open **Settings → Local AI**:
 
 - **Download a model** lists seven models with evaluation results. Eclipse estimates which fit on your GPU, shared with the CPU, or on the CPU; this is not measured compatibility. Qwen3.5-4B Q4_K_M is recommended (about 2.7 GB for the offered GGUF). Qwen3.5-2B (1.3 GB) and Qwen3.5-0.8B (0.5 GB) need less memory, but let many unrelated pages through, the smallest one nearly all; Eclipse never chooses them by itself. The user-requested download contacts Hugging Face for public metadata and model bytes, can be stopped and continued, and is checked before use. There is no telemetry or remote assessment. Build/install dependencies, including WebView2 when absent, may require separate downloads.
 - **Choose GGUF file** takes a chat model you already have. Check its publisher and license. Its quality is unknown to Eclipse.
@@ -34,25 +34,30 @@ Memory and performance depend on model, quantization, runtime/backend, context a
 
 ## Use
 
-1. Write what you want to get done, such as "Biology chapter 4 summary", and mark it **Working on this**. While you type, Eclipse suggests your earlier tasks, also by words in the middle or with a small typing error.
-2. Choose a length and start the session. If AI is available, it first checks whether the task is clear. If it is not, change the task or choose **Keep it as it is**. Without AI the session starts at once.
-3. A page that does not fit is covered. Choose **This page is relevant** to explain why you need it. The blocklist and used-up limits accept no explanation.
+A small arrow above the middle of the taskbar or Dock opens the **chatbar**.
 
-**Schedules** start sessions at fixed times. If no task is declared then, Eclipse opens its window and asks for one, and ordinary websites and applications wait. **Skip this session** is always possible. Turn on **Start Eclipse when you sign in** for schedules.
+1. Write what you want to get done, such as "Biology chapter 4 summary". While you type, Eclipse suggests your earlier tasks, also by words in the middle or with a small typing error.
+2. Choose the minutes and send it. AI first checks whether the task is clear and productive. If it is rejected, describe it better or choose **Use this task anyway**. Without AI the session starts at once.
+3. Task and remaining time appear in a corner of the screen, on macOS in the menu bar. You can move the box. **Finish task** and **End session** are behind the status light of the chatbar, and in the menu of the tray icon.
+4. A page that does not fit is covered, a program is minimized. Explain on the page, or with **Dispute** in the chatbar, why you need it. The blocklist and used-up limits accept no explanation.
 
-**Applications**: under **Settings → Applications** you can allow Eclipse to see which program is in front, and separately to read window titles. During sessions, Eclipse then minimizes programs that do not fit. It never closes them. A small label such as "Checking Steam…" shows when an application is checked. Known applications show none. The window of Eclipse says why the last application stayed open. Chats, assistants and notes can only be judged with their window title. Email programs and password managers are never read or judged; add them to **Blocked applications** if they distract you. On macOS, titles also need the Accessibility permission of the system; without it, Eclipse hides the whole application.
+**Schedules** (**Settings → Focus Sessions**) start sessions at fixed times. If no task is declared then, Eclipse covers the screen except the taskbar and the chatbar and asks for one. **Skip this session** is always possible. After you finished a task in such a session, you have 30 seconds for the next one.
 
-The owner confirms reliable enforcement during focus sessions, but application classification is less accurate than website classification because there is less context. A program remaining open can reflect an uncertain or failed assessment, not failure of the minimizing mechanism. The [open privacy findings](requirements.md#open-audit-findings) also qualify heading visibility and private runtime-state cleanup; this guide is not a claim that every intended guarantee has passed acceptance.
+**During a focus session** some settings are locked: removing entries of the blocklist, the running schedule, the model and the advanced settings. You can end the session at any time.
 
-**Browsers without the extension**: with the permission for applications, Eclipse minimizes such a browser during a session after 20 seconds. Choose **Set up** to use it for 5 minutes and add the extension, or add the browser to **Allowed applications**.
+**Blocklist**: each website or application is blocked either always or only during focus sessions. **Daily limits** are on the same page: minutes per day for a website or a program, without AI. If Eclipse cannot see whether the target is in use, the limit says so.
 
-**Limits**: under **Settings → Limits** you choose minutes per day for a website or a program. Limits also work without a session and never use AI. A limit for a program needs the permission above. If Eclipse cannot see whether the target is in use, the limit says so.
+**Applications**: Eclipse sees which program is in front, and during a session its window title. It minimizes programs that do not fit and never closes them. A small label such as "Evaluating Steam…" shows when something is checked. Chats, assistants and notes can only be judged by their title. Email programs and password managers are never judged; add them to the blocklist if they distract you. On macOS, titles also need the Accessibility permission of the system; without it, Eclipse hides the whole application. Applications are judged less accurately than websites, because there is less to go by.
 
-Closing a window keeps Eclipse running in the notification area. **Quit Eclipse** ends every restriction of Eclipse and the AI runtime. If you used the blocking switch of an earlier version, the extension popup still shows it and offers **Move to Eclipse**. After a redirect to the block page, enter the address again.
+**Browsers without the extension** are minimized, also outside of sessions: 20 seconds after you begin to use one without a working extension, or after 2 minutes if the extension worked before. **Open for 10 minutes** under **Connection** gives time to install or repair it, three times; after that it is available again 24 hours later. As soon as the extension works, the browser stays open. Quitting Eclipse ends this too.
 
-No permission includes another one. Use synthetic pages for tests, and never send real page content to external AI services.
+**Without a focus session** nothing is checked by AI. If you turn on **Keep AI evaluation active outside focus sessions** under **Blocking**, you always declare what you do, also something recreational, and what does not belong to it is blocked.
 
-Your earlier tasks stay until you remove them or choose **Delete finished tasks**. Under **Settings → Tasks** you can add a summary, which the search also uses, and remove exceptions. After Eclipse accepted an explanation, **Keep for this task** allows that page whenever you work on the same task. Pages from private windows cannot be kept.
+Closing the settings keeps Eclipse running. **Quit Eclipse** in the menu of the tray icon ends every restriction and the AI runtime. If you used the blocking switch of an earlier version, the extension popup still shows it and offers **Move to Eclipse**. After a redirect to the block page, enter the address again.
+
+Use synthetic pages for tests, and never send real page content to external AI services.
+
+Your earlier tasks stay under **Settings → Blocking → Saved tasks** until you delete them. After Eclipse accepted an explanation, **Keep for this task** allows that page whenever you work on the same task. Pages from private windows cannot be kept.
 
 ## Build It Yourself
 
@@ -110,22 +115,23 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 
 | Problem | Solution |
 | --- | --- |
-| A browser is not connected | Start Eclipse, then choose **Repair connections**. Check on the extension page of the browser that the ID is the one shown in Eclipse. Restart the browser. In Firefox, load the extension again. |
-| A browser is minimized during a session | Its extension does not answer. Choose **Set up**, or add the browser to **Allowed applications**. |
+| A browser is not connected | Start Eclipse, then choose **Repair connections** under **Connection**. Check on the extension page of the browser that the ID is the one shown there. Restart the browser. In Firefox, load the extension again. |
+| A browser is minimized | Its extension does not answer or is not allowed in private windows. **Connection** says which. Choose **Open for 10 minutes** and follow the steps there. |
 | A download fails | Eclipse tries again several times and keeps what it received. Choose **Continue** later. If the website is blocked in your network, download the file elsewhere and use **Choose GGUF file**. |
-| Choose an AI model | Download one or select a GGUF file. If it was moved, select it again. |
+| "No AI model" | Download one or select a GGUF file. If it was moved, select it again. |
 | llama.cpp is missing | Install Eclipse again, or choose your own `llama-server.exe` under **Advanced**. |
-| AI error | Read the message under **Settings → AI** and choose **Try again**. Update the GPU driver, or choose **CPU only**. |
-| AI runs on the CPU although there is a GPU, or **GPU only** shows an error | The reason is shown under **Settings → AI**, with details in `ai.log` (**Settings → Privacy → Open data folder**). Update the GPU driver, close programs that use much GPU memory, then choose **Try again**. "No GPU support" means that a CPU-only `llama-server` is in use: install Eclipse again, or choose **Use the included version** under **Advanced**. |
-| AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, or choose a smaller model. The limits under **Advanced** can be lowered; the one for RAM does not apply while a dedicated GPU holds the whole model. |
-| Websites stay open during a session | Look at the button of the extension: "!" means that Eclipse cannot check pages now, "…" that the model is loading. The page, the popup and the main window of Eclipse say why. |
-| Page checks take too long | Use the GPU, a smaller model, or a longer limit. |
-| A page is not checked | A check needs a session, a clear task and page-reading permission. Private sites, the whitelist and visible password/OTP fields skip collection; unavailable visibility APIs also skip it. Reload pages open before installation. The popup shows the reason. |
-| A website stays blocked without a session | Check the older blocking switch in the extension popup if it is shown, and **Also block outside sessions** and **Limits** in Eclipse. |
-| A program is minimized again and again | It is on your list, its limit is used up, or it does not fit your task. The window of Eclipse says which. Add it to **Allowed applications**, or explain it there. |
-| A limit says **Not tracked** | Connect the browser, or allow Eclipse to see the program in front. Time before that is not counted. |
+| AI error | Read the message under **Settings → Local AI** and choose **Try again**. Update the GPU driver, or choose **CPU only**. |
+| AI runs on the CPU although there is a GPU, or **GPU only** shows an error | The reason is shown under **Settings → Local AI**, with details in `ai.log` (**Settings → General → Open data folder**). Update the GPU driver, close programs that use much GPU memory, then choose **Try again**. "No GPU support" means that a CPU-only `llama-server` is in use: install Eclipse again, or choose **Restore bundled runtime** under **Advanced**. |
+| AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, or choose a smaller model. |
+| Websites stay open during a session | Look at the button of the extension: "!" means that Eclipse cannot check pages now, "…" that the model is loading. The page, the popup and the status light of the chatbar say why. |
+| Page checks take too long | Use the GPU, a smaller model, or a longer limit under **Blocking**. |
+| A page is not checked | A check needs a session and a clear task. Private sites and visible password/OTP fields skip collection; unavailable visibility APIs also skip it. Reload pages open before installation. The popup shows the reason. |
+| A website stays blocked without a session | Check the older blocking switch in the extension popup if it is shown, and whether the entry under **Blocklist** applies always, or its daily limit is used up. |
+| A program is minimized again and again | It is on your list, its limit is used up, or it does not fit your task. The chatbar says which. Explain it there with **Dispute**. |
+| A limit says **Not tracked** | Connect the browser. Time before that is not counted. |
+| The chatbar is in the way | The arrow above it closes it. In full screen it disappears by itself. |
 | Eclipse does not start | Another copy may be running. Look in the notification area. Settings are in `%LOCALAPPDATA%\ProjectEclipse`; a damaged file is kept and replaced. |
 
 ## Remove
 
-Uninstall **Project Eclipse** in the Windows settings and remove the extension in each browser. Choose to delete the application data to remove tasks, settings and downloaded models too. A model file you chose yourself stays where it is. On macOS, quit Eclipse, delete the application and, if you want, `~/Library/Application Support/ProjectEclipse`.
+Uninstall **Eclipse** in the Windows settings and remove the extension in each browser. Choose to delete the application data to remove tasks, settings and downloaded models too. A model file you chose yourself stays where it is. On macOS, quit Eclipse, delete the application and, if you want, `~/Library/Application Support/ProjectEclipse`.
