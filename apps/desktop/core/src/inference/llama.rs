@@ -175,7 +175,12 @@ impl RuntimeFactory for LlamaFactory {
             Ok(runtime) => runtime,
             Err(message) => return problem(&message),
         };
-        let run = command(&runtime).args(["--log-verbosity", "4", "--list-devices"]).output();
+        let run = async {
+            let child = command(&runtime).args(["--log-verbosity", "4", "--list-devices"]).spawn()?;
+            // The first look at a GPU can take long. After a crash, this process must end too.
+            let _guard = platform::bind_child_lifetime(&child);
+            child.wait_with_output().await
+        };
         // The first start after an installation reads several hundred megabytes of GPU libraries.
         let output = match tokio::time::timeout(Duration::from_secs(60), run).await {
             Ok(Ok(output)) => output,

@@ -20,7 +20,7 @@ if [ -e "$app" ] || [ -e "$support/ProjectEclipse" ]; then
 fi
 mkdir -p "$shots" "$support/Mozilla"
 
-fail() { echo "FAILED: $1"; picture failure; exit 1; }
+fail() { echo "FAILED: $1"; ps -axo pid,ppid,stat,etime,command | grep -iE "eclipse|llama" | grep -v grep || true; picture failure; exit 1; }
 picture() { screencapture -x "$shots/$1.png" 2>/dev/null || echo "NOT TESTED: no picture of $1"; }
 process() { pgrep -f "$1/Contents/MacOS/eclipse-desktop" || true; }
 runs() { [ -n "$(process "$app")" ]; }
@@ -100,12 +100,15 @@ if pgrep -f "$app/Contents/Resources/runtime/llama-server"; then fail "The model
 echo "TESTED: quitting ended the model too."
 
 echo "--- After a crash"
-open "$app" --args --hidden
-until_true runs 20
-if [ -n "${ECLIPSE_TEST_MODEL:-}" ]; then until_true 'pgrep -f "$app/Contents/Resources/runtime/llama-server" >/dev/null' 60; fi
-kill -9 "$(process "$app")"
-sleep 3
-if pgrep -f "$app/Contents/Resources/runtime/llama-server"; then fail "The model still runs after a crash."; fi
+# At once, while llama.cpp looks for a GPU, and later, while it loads or has loaded the model.
+for moment in "" ".*--port"; do
+  open "$app" --args --hidden
+  until_true runs 20
+  if [ -n "${ECLIPSE_TEST_MODEL:-}" ]; then until_true "pgrep -f '$app/Contents/Resources/runtime/llama-server$moment' >/dev/null" 120; fi
+  kill -9 "$(process "$app")"
+  until_true '! pgrep -f "$app/Contents/Resources/runtime/llama-server"' 10
+done
+echo "TESTED: after a crash, llama.cpp ends too."
 tail -n 30 "$support/ProjectEclipse/ai.log" || true
 
 echo "--- Removing"

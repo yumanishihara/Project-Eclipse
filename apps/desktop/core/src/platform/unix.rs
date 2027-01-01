@@ -94,13 +94,14 @@ pub fn bind_child_lifetime(child: &Child) -> io::Result<ChildGuard> {
 }
 
 /// A shell that waits until its input is closed, which the system does when Eclipse ends. It
-/// checks the name of the process first, because process numbers are used again.
+/// checks the name of the process first, because process numbers are used again. `ucomm` is the
+/// name without the path, which `ps` would cut off.
 struct Watcher(std::process::Child);
 
 impl Watcher {
     fn start(id: u32, name: &str) -> io::Result<Self> {
         const SCRIPT: &str = r#"trap '' INT HUP TERM; read -r _
-case "$(ps -o comm= -p "$1")" in *"$2"*) kill -9 "$1";; esac"#;
+case "$(ps -o ucomm= -p "$1")" in *"$2"*) kill -9 "$1";; esac"#;
         std::process::Command::new("/bin/sh")
             .args(["-c", SCRIPT, "eclipse-watcher", &id.to_string(), name])
             .stdin(Stdio::piped())

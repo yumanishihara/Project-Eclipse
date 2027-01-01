@@ -5,6 +5,11 @@ on:
     branches: [main, phase-ii, "feat/**", "claude/**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      installer:
+        description: Also build the Windows installer, which can take hours
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -81,6 +86,12 @@ jobs:
           cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
       - name: Start, close, reopen and quit the application
         run: ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf" ../../tests/integration/macos-app.sh
+      - if: always() # TEMPORARY
+        run: |
+          for file in build/screenshots/*.png; do
+            sips -Z 1000 -s format jpeg -s formatOptions 45 "$file" --out /tmp/p.jpg >/dev/null
+            echo "PICTURE $(basename "$file") $(base64 -i /tmp/p.jpg | tr -d '\n')"
+          done
       # Not signed by Apple: macOS asks whoever downloads it before it opens.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -117,10 +128,100 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install chromium
       - run: npm run test:browser
 
+  # Only when started by hand, because of the size of the model. Shows the memory and the speed of
+  # the recommended model on a virtual Mac. Nothing is compared with the results in `evaluations`.
+  macos-model:
+    name: Recommended model on macOS
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - run: npm run prepare:bundle
+      - run: cargo build --locked --release -p eclipse-core --example pipeline
+      - run: curl -sSfL -o build/model.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
+      - name: Measure
+        run: |
+          system_profiler SPHardwareDataType | grep -E "Model|Chip|Cores|Memory"
+          shasum -a 256 build/model.gguf
+          mkdir -p build/measured
+          for backend in auto cpu; do
+            echo "--- $backend"
+            (while sleep 1; do
+              process=$(pgrep -x llama-server) || continue
+              echo "$(date +%T) pressure $(sysctl -n kern.memorystatus_vm_pressure_level) $(sysctl -n vm.swapusage) $(footprint -p "$process" 2>/dev/null | grep -m1 -o 'Footprint: .*')"
+            done) > "build/measured/$backend.txt" & sampler=$!
+            build/release/examples/pipeline --runtime "$PWD/build/bundle/runtime/llama-server" --model "$PWD/build/model.gguf" \
+              --backend $backend --limit 30 --output "build/measured/$backend.json" ../../evaluations/production_test_cases.json || echo "FAILED: $backend"
+            kill $sampler
+            sort -u -k2 "build/measured/$backend.txt" | tail -n 15
+          done
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-model
+          path: apps/desktop/build/measured
+          retention-days: 14
+
+  # Not offered, because the llama.cpp release that Eclipse uses has no file for Intel Macs. Only when
+  # started by hand, this shows whether an application with a compiled runtime would work.
+  macos-intel:
+    name: macOS on Intel
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - run: gh release view "$(node -p 'require("./runtime.json").release')" --repo ggml-org/llama.cpp --json assets --jq '.assets[].name'
+        env:
+          GH_TOKEN: ${{ github.token }} # Read-only.
+      - name: Compile llama.cpp and create the random test model
+        run: |
+          git init --quiet build/llama.cpp
+          git -C build/llama.cpp fetch --quiet --depth 1 https://github.com/ggml-org/llama.cpp "$(node -p 'require("./runtime.json").commit')"
+          git -C build/llama.cpp checkout --quiet FETCH_HEAD
+          cmake -S build/llama.cpp -B build/llama -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_METAL=OFF \
+            -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          cmake --build build/llama --target llama-server --parallel "$(sysctl -n hw.ncpu)"
+          pip install --quiet build/llama.cpp/gguf-py
+          python ../../tests/fixtures/make-tiny-model.py build/llama.cpp build/test-model.gguf
+      - run: npm ci && npm run ui:build
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider -- --nocapture
+      - run: npm run prepare:bundle -- --runtime "$PWD/build/llama/bin"
+      - run: npx tauri build --bundles app,dmg --config src-tauri/tauri.bundle.conf.json
+      - name: Test the runtime of the application
+        run: |
+          export ECLIPSE_TEST_LLAMA_SERVER="$PWD/build/release/bundle/macos/Project Eclipse.app/Contents/Resources/runtime/llama-server"
+          export ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf"
+          cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
+      - run: ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf" ../../tests/integration/macos-app.sh
+
   # Pushes to a feature branch only run the tests. Start the workflow by hand for an installer.
   cuda:
     name: CUDA backend of llama.cpp
-    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feat/')) }}
+    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feat/')) && (github.event_name != 'workflow_dispatch' || inputs.installer) }}
     runs-on: windows-2022 # CUDA needs the compiler of Visual Studio 2022.
     timeout-minutes: 300
     steps:
