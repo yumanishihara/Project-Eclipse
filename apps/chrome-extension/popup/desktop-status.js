@@ -84,7 +84,7 @@
     const response = await chrome.runtime.sendMessage({ type: "OPEN_DESKTOP" }).catch(() => null);
     open.disabled = false;
     error.hidden = response?.ok === true;
-    error.textContent = response?.ok === true ? "" : "Eclipse could not be opened. Start it from the Windows Start menu.";
+    error.textContent = response?.ok === true ? "" : "Eclipse could not be opened. Start Project Eclipse yourself.";
   });
 
   refresh();

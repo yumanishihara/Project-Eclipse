@@ -11,7 +11,7 @@ const main = h("main", { class: "settings", tabindex: "-1" });
 const message = h("p", { class: "toast", role: "status", hidden: true });
 let state: Snapshot;
 let editing: Schedule | null = null;
-let startsWithWindows: boolean | null = null;
+let startsAtSignIn: boolean | null = null;
 let shown = "";
 let timer = 0;
 
@@ -109,8 +109,8 @@ function overview() {
           button(`override-${id}`, "Remove", () => act("removeOverride", { id }))))))),
     card("Defaults",
       number("default-minutes", "Session length in minutes", settings.defaultSessionMinutes, 1, 720, (value) => update({ defaultSessionMinutes: value })),
-      startsWithWindows !== null && toggle("autostart", "Start Eclipse when you sign in", startsWithWindows, (value) => run(async () => { startsWithWindows = await backend.autostart(value); }, "Saved."),
-        "Needed for schedules. Eclipse starts in the notification area."))
+      startsAtSignIn !== null && toggle("autostart", "Start Eclipse when you sign in", startsAtSignIn, (value) => run(async () => { startsAtSignIn = await backend.autostart(value); }, "Saved."),
+        `Needed for schedules. Eclipse starts in the ${onMac() ? "menu bar" : "notification area"}.`))
   ];
 }
 
@@ -172,6 +172,9 @@ function websites() {
   ];
 }
 
+const onMac = () => state.platform === "macos";
+const appExample = () => (onMac() ? "Chess" : "game.exe");
+
 function applications() {
   const { settings } = state;
   if (!state.desktopSupported) return [card("Applications", hint("Eclipse can see applications on Windows and macOS only."))];
@@ -181,9 +184,11 @@ function applications() {
       toggle("titles", "Also read window titles during sessions", settings.windowTitles, (value) => update({ windowTitles: value }), "Titles show what you do in a program, so AI can judge better. They can contain names of files or people. They are used on this computer only and are not saved. Without titles, AI sees only the name."),
       settings.windowTitles && !state.titleAccess && h("div", {}, h("p", { class: "chip", "data-tone": "wait" }, "macOS does not allow this yet"),
         hint("Allow Project Eclipse in System Settings under Privacy & Security, Accessibility. Eclipse uses it only for the title of the window in front and to minimize that window. Without it, titles are not read and the whole application is hidden instead."),
-        button("title-access", "Allow in System Settings", () => run(() => backend.askForTitleAccess())))),
-    siteList("blockedApps", "Blocked applications", `Always minimized during sessions${settings.strictOutsideSessions ? " and, like your website blocklist, outside of them" : ""}, without AI. Eclipse never closes a program.`, settings.strictApps, undefined, "game.exe"),
-    siteList("allowedApps", "Allowed applications", "Never checked and never minimized by AI.", settings.allowedApps, undefined, "game.exe")
+        hint("If Eclipse is already allowed there, for example after an update, remove it from the list with “−” and allow it again."),
+        h("div", { class: "row" }, button("title-access", "Ask for permission", () => run(() => backend.askForTitleAccess())),
+          button("permission-page", "Open System Settings", () => run(() => backend.openPlace("permissionPage")))))),
+    siteList("blockedApps", "Blocked applications", `Always minimized during sessions${settings.strictOutsideSessions ? " and, like your website blocklist, outside of them" : ""}, without AI. Eclipse never closes a program.`, settings.strictApps, undefined, appExample()),
+    siteList("allowedApps", "Allowed applications", "Never checked and never minimized by AI.", settings.allowedApps, undefined, appExample())
   ];
 }
 
@@ -191,7 +196,7 @@ const used = (seconds: number) => `${Math.floor(seconds / 60)} min`;
 
 function limits() {
   const kind = h("select", { id: "limit-kind", "aria-label": "Kind", "data-draft": true }, h("option", { value: "website" }, "Website"), h("option", { value: "application" }, "Application")) as HTMLSelectElement;
-  const target = h("input", { id: "limit-target", required: true, placeholder: "example.com or game.exe", "aria-label": "Website or application", spellcheck: "false", autocomplete: "off", "data-draft": true }) as HTMLInputElement;
+  const target = h("input", { id: "limit-target", required: true, placeholder: `example.com or ${appExample()}`, "aria-label": "Website or application", spellcheck: "false", autocomplete: "off", "data-draft": true }) as HTMLInputElement;
   const minutes = h("input", { type: "number", id: "limit-minutes", required: true, min: 1, max: 1440, value: 30, "aria-label": "Minutes a day", "data-draft": true }) as HTMLInputElement;
   minutes.defaultValue = "30";
   const save = (limit: backend.UsageLimit, values: Partial<backend.UsageLimit>) => {
@@ -265,7 +270,7 @@ function modelList() {
     const label = model.recommended ? "Recommended" : model.alternative ? "The best one for this computer" : null;
     return h("li", {}, h("div", {},
       h("p", {}, h("strong", {}, model.name), ` ${model.quantization}, about ${gigabytes(model.megabytes * 1e6)}, ${model.license} `, label && h("span", { class: "chip", "data-tone": "good" }, label)),
-      hint(`${model.correct} of ${model.decisions} decisions were right in an earlier test outside Eclipse. ${model.fit ? `${FITS[model.fit]}.` : "Checking your hardware…"}`),
+      hint(`${model.correct} of ${model.decisions} decisions were right in ${model.testedInEclipse ? "a test with Eclipse" : "an earlier test outside Eclipse"}. ${model.caution ? `${model.caution} ` : ""}${model.fit ? `${FITS[model.fit]}.` : "Checking your hardware…"}`),
       own && progress(own)),
       h("span", { class: "row" },
         own && running ? button(`stop-${model.key}`, "Stop", () => act("stopDownload"))
@@ -276,7 +281,7 @@ function modelList() {
   };
   return card("Download a model",
     hint("Eclipse downloads a model only when you choose it here, from Hugging Face, and checks that the file is complete. This is the only time Eclipse uses the internet. Hugging Face sees your internet address, but nothing about you, your tasks or your pages. Afterwards everything works offline."),
-    hint("The numbers come from tests of the same models with another program (Ollama). Not every file was tried with this version of Eclipse."),
+    hint("Smaller models need less memory and make more mistakes. Most numbers come from tests of the same models with another program (Ollama). Not every file was tried with this version of Eclipse."),
     h("ul", { class: "list" }, ...models.map(entry)));
 }
 
@@ -305,16 +310,18 @@ function ai() {
       number("cache", "Reuse decisions within a session for hours", settings.cacheHours, 0, 168, (value) => update({ cacheHours: value })),
       number("override", "Allow explained pages for minutes", settings.overrideMinutes, 5, 480, (value) => update({ overrideMinutes: value }))),
     card("Hardware",
-      hint(`Free system RAM: ${gib(memory.ramAvailableMib)} of ${gib(memory.ramTotalMib)}.${memory.vramFreeMib === null ? "" : ` Free dedicated GPU memory: ${gib(memory.vramFreeMib)} of ${gib(memory.vramTotalMib ?? 0)}.`}`),
+      hint(`Available system RAM: ${gib(memory.ramAvailableMib)} of ${gib(memory.ramTotalMib)}.${memory.pressure ? ` Memory pressure reported by macOS: ${memory.pressure}.` : ""}${memory.vramFreeMib === null ? "" : ` Free dedicated GPU memory: ${gib(memory.vramFreeMib)} of ${gib(memory.vramTotalMib ?? 0)}.`}`),
+      ...state.gpus.map((gpu) => hint(`GPU: ${gpu}.`)),
       status.runtime && hint(`Expected: ${status.runtime.estimate}.${state.runtimeMemory ? ` Measured: llama.cpp uses ${gib(state.runtimeMemory.currentMib)} of system RAM, ${gib(state.runtimeMemory.peakMib)} at most.` : ""}`),
-      choice("backend", "Run the model on", model.backend, [["auto", "Automatic"], ["gpu", "GPU only"], ["cpu", "CPU only"]], (value) => setModel({ backend: value }), "Automatic prefers the GPU and uses the CPU if that is not possible. With “GPU only”, Eclipse shows an error instead. Both share the work with the CPU if the model does not fit into GPU memory."),
+      choice("backend", "Run the model on", model.backend, [["auto", "Automatic"], ["gpu", "GPU only"], ["cpu", "CPU only"]], (value) => setModel({ backend: value }), `Automatic prefers the GPU and uses the CPU if that is not possible. With “GPU only”, Eclipse shows an error instead. Both share the work with the CPU if the model does not fit into ${onMac() ? "the memory that the GPU may use" : "GPU memory"}.`),
       h("details", { id: "advanced" }, h("summary", {}, "Advanced"),
         number("layers-optional", "GPU layers", model.gpuLayers, 0, 999, (value) => setModel({ gpuLayers: value })),
         number("threads-optional", "CPU threads", model.threads, 1, 128, (value) => setModel({ threads: value })),
         number("context", "Context size in tokens", model.contextTokens, 1024, 32768, (value) => setModel({ contextTokens: value })),
         number("load-timeout", "Longest model start in seconds", model.loadTimeoutSeconds, 10, 900, (value) => setModel({ loadTimeoutSeconds: value })),
-        number("ram-floor", "Pause AI below this much free RAM (MB)", resources.ramFloorMib, 256, 65536, (value) => setResources({ ramFloorMib: value }), "Not used while a dedicated GPU holds the whole model."),
-        number("vram-floor", "Pause AI below this much free GPU memory (MB)", resources.vramFloorMib, 0, 65536, (value) => setResources({ vramFloorMib: value })),
+        number("ram-floor", "Pause AI below this much free RAM (MB)", resources.ramFloorMib, 256, 65536, (value) => setResources({ ramFloorMib: value }), onMac() ? "Used only while macOS itself reports that memory is short." : "Not used while a dedicated GPU holds the whole model."),
+        // The GPU of a Mac uses the same memory.
+        !onMac() && number("vram-floor", "Pause AI below this much free GPU memory (MB)", resources.vramFloorMib, 0, 65536, (value) => setResources({ vramFloorMib: value })),
         number("cooldown", "Wait before resuming in seconds", resources.cooldownSeconds, 10, 3600, (value) => setResources({ cooldownSeconds: value })),
         number("unload", "Unload the model after a session in seconds", resources.releaseDelaySeconds, 0, 3600, (value) => setResources({ releaseDelaySeconds: value })),
         status.runtime && hint(`llama.cpp reports: ${status.runtime.reported}`),
@@ -343,7 +350,8 @@ function browserCard(browser: backend.Browser) {
   const steps = firefox
     ? ["Choose “Set up”. A folder opens.", `Open Firefox and enter ${extensionsPage} in the address bar.`, "Choose “Load Temporary Add-on” and select the file manifest.json in that folder.",
       "Choose the Eclipse icon and allow it on all websites. For private windows, also allow it under Add-ons, Project Eclipse, “Run in Private Windows”.", "Reload pages that were already open."]
-    : ["Choose “Set up”. A folder opens.", `Open ${name} and enter ${extensionsPage} in the address bar.`, "Turn on Developer mode.", "Choose “Load unpacked” and select that folder.", "Reload pages that were already open."];
+    : [onMac() ? "Choose “Set up”. Finder shows the folder “chrome-extension”." : "Choose “Set up”. A folder opens.", `Open ${name} and enter ${extensionsPage} in the address bar.`, "Turn on Developer mode.",
+      onMac() ? "Drag the folder “chrome-extension” from Finder onto that page." : "Choose “Load unpacked” and select that folder.", "Reload pages that were already open."];
   return card(name, h("p", { class: "chip", "data-tone": tone }, text),
     connection !== "connected" && h("details", { id: `steps-${id}`, open: setupSeconds !== null }, h("summary", {}, "Set up the extension"),
       h("ol", {}, ...steps.map((step) => h("li", {}, step))),
@@ -436,4 +444,4 @@ app.classList.add("wide");
 app.replaceChildren(nav, main, message);
 void backend.onChange(() => { void refresh(); });
 setInterval(() => { if ((section === "session" && state?.session) || (section === "limits" && state?.limits.length)) void refresh(true); }, 15000);
-backend.autostart().then((value) => { startsWithWindows = value; return refresh(true); }).catch(() => refresh(true));
+backend.autostart().then((value) => { startsAtSignIn = value; return refresh(true); }).catch(() => refresh(true));

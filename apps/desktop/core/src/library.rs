@@ -5,8 +5,9 @@
 //! the only connection Eclipse makes to the internet: nothing is looked up before, and a
 //! finished model is never compared with a newer one.
 //!
-//! The publisher's commit and the SHA-256 of the file are taken once from Hugging Face, over
-//! HTTPS, and belong to the download until it is finished. An interrupted download continues
+//! The publisher's commit and the SHA-256 of the file are part of this list for the newer models,
+//! and are otherwise taken once from Hugging Face, over HTTPS. They belong to the download until it
+//! is finished. An interrupted download continues
 //! where it stopped. A file is used only if its digest is right.
 
 use crate::inference::gguf;
@@ -33,8 +34,22 @@ pub struct Model {
     /// Of the file for llama.cpp, in December 2026. The evaluated files of Qwen3.5 are larger,
     /// because they contain parts for images.
     pub megabytes: u64,
-    /// Correct decisions among the 60 of the evaluation. Measured with Ollama, not in Eclipse.
+    /// Correct decisions among the 60 of the evaluation.
     pub correct: u32,
+    /// They were measured with this file and the prompt of Eclipse, otherwise with Ollama.
+    pub tested_in_eclipse: bool,
+    /// What the user has to know before choosing it.
+    pub caution: Option<&'static str>,
+    /// The exact file, if it was checked before. Then nothing is looked up, and a later version of
+    /// the publisher is not used.
+    pub pin: Option<Pin>,
+}
+
+pub struct Pin {
+    pub revision: &'static str,
+    pub file: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
 }
 
 pub const TEST_DECISIONS: u32 = 60;
@@ -50,6 +65,9 @@ pub const MODELS: &[Model] = &[
         repository: "unsloth/Qwen3.5-4B-GGUF",
         megabytes: 2741,
         correct: 60,
+        tested_in_eclipse: false,
+        caution: None,
+        pin: None,
     },
     Model {
         key: "qwen3.5-9b",
@@ -60,6 +78,9 @@ pub const MODELS: &[Model] = &[
         repository: "unsloth/Qwen3.5-9B-GGUF",
         megabytes: 5681,
         correct: 60,
+        tested_in_eclipse: false,
+        caution: None,
+        pin: None,
     },
     Model {
         key: "qwen3-4b-instruct",
@@ -70,6 +91,9 @@ pub const MODELS: &[Model] = &[
         repository: "unsloth/Qwen3-4B-Instruct-2507-GGUF",
         megabytes: 2497,
         correct: 58,
+        tested_in_eclipse: false,
+        caution: None,
+        pin: None,
     },
     Model {
         key: "granite-4.1-8b",
@@ -80,6 +104,9 @@ pub const MODELS: &[Model] = &[
         repository: "ibm-granite/granite-4.1-8b-GGUF",
         megabytes: 5348,
         correct: 57,
+        tested_in_eclipse: false,
+        caution: None,
+        pin: None,
     },
     Model {
         key: "granite-4.1-3b",
@@ -90,11 +117,56 @@ pub const MODELS: &[Model] = &[
         repository: "ibm-granite/granite-4.1-3b-GGUF",
         megabytes: 2100,
         correct: 55,
+        tested_in_eclipse: false,
+        caution: None,
+        pin: None,
+    },
+    Model {
+        key: "qwen3.5-2b",
+        name: "Qwen3.5-2B",
+        parameters: "2B",
+        quantization: "Q4_K_M",
+        license: "Apache-2.0",
+        repository: "unsloth/Qwen3.5-2B-GGUF",
+        megabytes: 1281,
+        correct: 45,
+        tested_in_eclipse: true,
+        caution: Some("It blocks much less: in all 166 tests, it let 40 of 77 unrelated pages through."),
+        pin: Some(Pin {
+            revision: "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+            file: "Qwen3.5-2B-Q4_K_M.gguf",
+            size: 1_280_835_840,
+            sha256: "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
+        }),
+    },
+    Model {
+        key: "qwen3.5-0.8b",
+        name: "Qwen3.5-0.8B",
+        parameters: "0.8B",
+        quantization: "Q4_K_M",
+        license: "Apache-2.0",
+        repository: "unsloth/Qwen3.5-0.8B-GGUF",
+        megabytes: 533,
+        correct: 44,
+        tested_in_eclipse: true,
+        caution: Some(
+            "It hardly blocks anything: in all 166 tests, it let 71 of 77 unrelated pages through. Only for computers \
+             where no other model runs.",
+        ),
+        pin: Some(Pin {
+            revision: "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+            file: "Qwen3.5-0.8B-Q4_K_M.gguf",
+            size: 532_517_120,
+            sha256: "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+        }),
     },
 ];
 
 /// The approved recommendation. Another model is only proposed, never chosen for the user.
 pub const RECOMMENDED: &str = "qwen3.5-4b";
+
+/// Models with fewer correct decisions are offered, but never proposed as the best one.
+pub const PROPOSED_FROM: u32 = 55;
 
 pub fn by_key(key: &str) -> Option<&'static Model> {
     MODELS.iter().find(|model| model.key == key)
@@ -151,6 +223,17 @@ struct Origin {
 }
 
 impl Origin {
+    fn pinned(model: &Model) -> Option<Self> {
+        let pin = model.pin.as_ref()?;
+        Some(Self {
+            repository: model.repository.into(),
+            revision: pin.revision.into(),
+            file: pin.file.into(),
+            size: pin.size,
+            sha256: pin.sha256.into(),
+        })
+    }
+
     fn is_valid(&self) -> bool {
         let hex = |text: &str, length| text.len() == length && text.bytes().all(|byte| byte.is_ascii_hexdigit());
         hex(&self.revision, 40)
@@ -226,7 +309,8 @@ impl Library {
 
     fn origin(&self, model: &Model) -> Option<Origin> {
         let origin: Origin = serde_json::from_slice(&fs::read(self.origin_file(model)).ok()?).ok()?;
-        (origin.is_valid() && origin.repository == model.repository).then_some(origin)
+        let expected = Origin::pinned(model).is_none_or(|pinned| pinned == origin);
+        (origin.is_valid() && origin.repository == model.repository && expected).then_some(origin)
     }
 
     pub fn stored(&self, model: &Model) -> Stored {
@@ -366,7 +450,10 @@ impl Library {
         let origin = match self.origin(model) {
             Some(origin) => origin,
             None => {
-                let origin = self.look_up(client, model).await?;
+                let origin = match Origin::pinned(model) {
+                    Some(origin) => origin,
+                    None => self.look_up(client, model).await?,
+                };
                 // Nothing that is there can belong to it.
                 let _ = fs::remove_file(self.partial_file(model));
                 let json = serde_json::to_vec_pretty(&origin).expect("plain data");
@@ -564,7 +651,29 @@ mod tests {
     fn the_list_agrees_with_the_evaluation() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../evaluations/models.json");
         let registry: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-        for model in MODELS {
+        for model in MODELS.iter().filter(|model| model.pin.is_some()) {
+            let files = registry["eclipse_files"].as_array().unwrap();
+            let entry = files.iter().find(|entry| entry["key"] == model.key).unwrap();
+            let pinned = Origin::pinned(model).unwrap();
+            assert!(pinned.is_valid() && model.tested_in_eclipse && model.caution.is_some());
+            assert_eq!(model.megabytes, (pinned.size + 500_000) / 1_000_000);
+            for (name, value) in [
+                ("name", model.name),
+                ("parameters", model.parameters),
+                ("quantization", model.quantization),
+                ("license", model.license),
+                ("license_status", "verified"),
+                ("gguf_source", &format!("{SOURCE}/{}", model.repository)),
+                ("gguf_revision", &pinned.revision),
+                ("file", &pinned.file),
+                ("sha256", &pinned.sha256),
+            ] {
+                assert_eq!(entry[name], value, "{}", model.key);
+            }
+            assert_eq!(entry["file_bytes"], pinned.size);
+            assert_eq!(entry["decisions_correct_of_60"], model.correct);
+        }
+        for model in MODELS.iter().filter(|model| model.pin.is_none()) {
             let entry = registry["models"].as_array().unwrap().iter().find(|entry| entry["key"] == model.key).unwrap();
             assert_eq!(entry["name"], model.name);
             assert_eq!(entry["parameters"], model.parameters);

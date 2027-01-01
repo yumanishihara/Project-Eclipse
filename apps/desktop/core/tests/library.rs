@@ -113,6 +113,9 @@ fn respond(request: &str, rules: &Behavior, own: &str) -> (String, Vec<u8>, bool
         let body = body.to_string().into_bytes();
         return (head("200 OK", body.len(), ""), body, false);
     }
+    if path.contains("/unsloth/Qwen3.5-0.8B-GGUF/resolve/") {
+        return (head("200 OK", file.len(), ""), file, false);
+    }
     if path.contains("/resolve/") {
         assert!(path.ends_with(&format!("/{COMMIT}/Qwen3.5-4B-Q4_K_M.gguf")), "{path}");
         return (head("302 Found", 0, &format!("Location: {own}/storage\r\n")), Vec::new(), false);
@@ -233,6 +236,38 @@ async fn wrong_files_are_never_used() {
     library.start(KEY).unwrap();
     until("license", || failed(&library).is_some_and(|text| text.contains("license"))).await;
     assert_eq!(server.asked("GET /storage"), 1, "nothing was downloaded");
+    assert!(finished.lock().unwrap().is_empty());
+}
+
+/// The list names the exact file of these models, so the website is not asked which one it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pinned_model_is_only_accepted_as_it_was_checked() {
+    for key in ["qwen3.5-2b", "qwen3.5-0.8b"] {
+        assert!(by_key(key).unwrap().pin.is_some(), "{key}");
+    }
+    let (key, model) = ("qwen3.5-0.8b", by_key("qwen3.5-0.8b").unwrap());
+    let pin = model.pin.as_ref().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let server = Server::start().await;
+    let (library, finished) = server.library(folder.path());
+    library.start(key).unwrap();
+    until("too short", || failed(&library).is_some()).await;
+    assert_eq!(server.asked("/api/models"), 0);
+    let exact = format!("/unsloth/Qwen3.5-0.8B-GGUF/resolve/{}/{}", pin.revision, pin.file);
+    assert!(server.asked(&exact) > 0);
+    assert_eq!(server.asked("/resolve/"), server.asked(&exact));
+
+    // The digest of the list decides about the finished file.
+    let notes: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(folder.path().join(format!("{key}.json"))).unwrap()).unwrap();
+    assert_eq!((&notes["sha256"], &notes["size"]), (&pin.sha256.into(), &pin.size.into()));
+    // Notes about another version do not count, even if a file fits to them.
+    let other = serde_json::json!({
+        "repository": model.repository, "revision": COMMIT, "file": pin.file, "size": 5, "sha256": "0".repeat(64),
+    });
+    std::fs::write(folder.path().join(format!("{key}.json")), other.to_string()).unwrap();
+    std::fs::write(folder.path().join(pin.file), "other").unwrap();
+    assert_eq!(library.stored(model), Default::default());
     assert!(finished.lock().unwrap().is_empty());
 }
 

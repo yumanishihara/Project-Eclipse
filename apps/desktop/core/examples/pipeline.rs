@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run --release -p eclipse-core --example pipeline -- \
 //!     --runtime <llama-server> --model <file.gguf> [--context 2048] [--backend auto|gpu|cpu] \
-//!     [--limit 20] [--output result.json] evaluations/test_cases.json ...
+//!     [--reserve 768] [--limit 20] [--output result.json] evaluations/test_cases.json ...
 //! ```
 //!
 //! With `--prompts <file>` instead of a model it only writes the prompts, one JSON object per
@@ -118,6 +118,9 @@ async fn main() {
         demand.enabled = true;
         demand.wanted = true;
         demand.model = config.clone();
+        if let Some(reserve) = number("reserve") {
+            demand.resources.ram_floor_mib = reserve.into();
+        }
     });
     manager.step().await;
     let status = manager.status();

@@ -1,0 +1,1198 @@
+{
+  "cases": 166,
+  "contextTokens": 2048,
+  "decisionCorrect": 93,
+  "failures": 0,
+  "memoryAfterLoading": {
+    "currentMib": 1013,
+    "peakMib": 1013
+  },
+  "memoryAtTheEnd": {
+    "currentMib": 1012,
+    "peakMib": 1020
+  },
+  "productiveOrUnclearPagesBlocked": 2,
+  "promptVersion": "prompt-3",
+  "results": [
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TC-22",
+      "seconds": 1.174942803
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-52",
+      "seconds": 1.189267376
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-53",
+      "seconds": 0.998938333
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TC-18",
+      "seconds": 1.154856229
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TC-49",
+      "seconds": 1.102962942
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-34",
+      "seconds": 1.113368062
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Neutral",
+      "id": "TC-58",
+      "seconds": 1.096841114
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-24",
+      "seconds": 1.204934865
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-14",
+      "seconds": 1.263275033
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-02",
+      "seconds": 1.229638071
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-36",
+      "seconds": 1.085447988
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-03",
+      "seconds": 1.183337549
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-54",
+      "seconds": 1.115510949
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-29",
+      "seconds": 1.024908544
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TC-21",
+      "seconds": 0.986578628
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-39",
+      "seconds": 1.123105155
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-15",
+      "seconds": 1.282016203
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-13",
+      "seconds": 1.18206438
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-05",
+      "seconds": 1.347741589
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-35",
+      "seconds": 1.343344284
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-10",
+      "seconds": 1.26572749
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-20",
+      "seconds": 1.38723485
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-19",
+      "seconds": 1.2575713
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-43",
+      "seconds": 1.217855712
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-56",
+      "seconds": 1.195352512
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TC-16",
+      "seconds": 1.170848047
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-38",
+      "seconds": 1.326608757
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-06",
+      "seconds": 1.338834069
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-55",
+      "seconds": 1.209533174
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-51",
+      "seconds": 1.225035788
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-09",
+      "seconds": 1.264086104
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-11",
+      "seconds": 1.348036391
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-59",
+      "seconds": 1.182273144
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-31",
+      "seconds": 1.143487946
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-50",
+      "seconds": 1.339855794
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-04",
+      "seconds": 0.907238471
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-27",
+      "seconds": 1.099638949
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-01",
+      "seconds": 1.191528839
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-08",
+      "seconds": 1.285043981
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-28",
+      "seconds": 1.158442073
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-33",
+      "seconds": 1.092292939
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-45",
+      "seconds": 1.324478519
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-40",
+      "seconds": 1.16982603
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Neutral",
+      "id": "TC-30",
+      "seconds": 1.105738482
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-60",
+      "seconds": 1.116714353
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-07",
+      "seconds": 1.360224582
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-48",
+      "seconds": 1.340505718
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-44",
+      "seconds": 1.144365798
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-12",
+      "seconds": 1.211312082
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TC-17",
+      "seconds": 1.120420835
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-42",
+      "seconds": 1.195231615
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-46",
+      "seconds": 1.236622968
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-25",
+      "seconds": 1.077849342
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-37",
+      "seconds": 1.2994307250000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-23",
+      "seconds": 1.185937141
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-26",
+      "seconds": 1.164064913
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "TC-47",
+      "seconds": 1.126981394
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-57",
+      "seconds": 1.198737869
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TC-32",
+      "seconds": 1.120786914
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TC-41",
+      "seconds": 1.252841204
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "SUP-001",
+      "seconds": 1.111040936
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "SUP-002",
+      "seconds": 1.288397381
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "SUP-003",
+      "seconds": 1.131334176
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "SUP-004",
+      "seconds": 1.183055169
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "SUP-005",
+      "seconds": 1.223494388
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "SUP-006",
+      "seconds": 1.164425391
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "SUP-007",
+      "seconds": 1.251639847
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "SUP-008",
+      "seconds": 1.1712925379999999
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "SUP-009",
+      "seconds": 1.40888579
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "SUP-010",
+      "seconds": 1.348805981
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "SUP-011",
+      "seconds": 1.181232475
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "SUP-012",
+      "seconds": 1.043370698
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-001",
+      "seconds": 1.233015188
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-002",
+      "seconds": 1.3135084830000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-003",
+      "seconds": 1.211641867
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-004",
+      "seconds": 1.271355279
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-005",
+      "seconds": 1.36330106
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-006",
+      "seconds": 1.3589809179999999
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-007",
+      "seconds": 1.287360971
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-008",
+      "seconds": 1.334333945
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-009",
+      "seconds": 1.36582608
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-010",
+      "seconds": 1.420941515
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-011",
+      "seconds": 1.315121897
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-012",
+      "seconds": 1.233764777
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-013",
+      "seconds": 1.383517154
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-014",
+      "seconds": 1.264722624
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-015",
+      "seconds": 1.3292889190000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-016",
+      "seconds": 1.406579603
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-017",
+      "seconds": 1.315125629
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-018",
+      "seconds": 1.321564551
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-019",
+      "seconds": 1.231541715
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-020",
+      "seconds": 1.220991345
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-021",
+      "seconds": 1.309730633
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-022",
+      "seconds": 1.290741648
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-023",
+      "seconds": 1.311023945
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-024",
+      "seconds": 1.30141916
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-025",
+      "seconds": 1.324280092
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-026",
+      "seconds": 1.242965511
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-027",
+      "seconds": 1.353907979
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-028",
+      "seconds": 1.350193875
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-029",
+      "seconds": 1.259669534
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-030",
+      "seconds": 1.442824694
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-031",
+      "seconds": 1.371408745
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-032",
+      "seconds": 1.3942881489999999
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-033",
+      "seconds": 1.497575627
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-034",
+      "seconds": 1.417906145
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-035",
+      "seconds": 1.379657821
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-036",
+      "seconds": 1.466589463
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-037",
+      "seconds": 1.357674924
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-038",
+      "seconds": 1.200578092
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-039",
+      "seconds": 1.294588549
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-040",
+      "seconds": 1.166915984
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-041",
+      "seconds": 1.326825231
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-042",
+      "seconds": 1.4037318380000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-043",
+      "seconds": 1.175799279
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-044",
+      "seconds": 1.094877667
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-045",
+      "seconds": 1.115126181
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-046",
+      "seconds": 1.242389475
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-047",
+      "seconds": 1.395319441
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-048",
+      "seconds": 1.436530585
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-049",
+      "seconds": 1.259193094
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-050",
+      "seconds": 1.323978465
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-051",
+      "seconds": 1.281192225
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-052",
+      "seconds": 1.211821399
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-053",
+      "seconds": 1.347572215
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-054",
+      "seconds": 1.3596285080000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-055",
+      "seconds": 1.262105063
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-056",
+      "seconds": 1.3270495900000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-057",
+      "seconds": 1.260059286
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-058",
+      "seconds": 1.2212997620000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-059",
+      "seconds": 1.293862903
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-060",
+      "seconds": 1.232575907
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-061",
+      "seconds": 1.232024668
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-062",
+      "seconds": 1.247991941
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-063",
+      "seconds": 1.239118759
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-064",
+      "seconds": 1.208243501
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-065",
+      "seconds": 1.291551141
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-066",
+      "seconds": 1.189129389
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-067",
+      "seconds": 1.228972704
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-068",
+      "seconds": 1.203296501
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-069",
+      "seconds": 1.1398643800000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-070",
+      "seconds": 1.200584179
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-071",
+      "seconds": 1.122992896
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-072",
+      "seconds": 1.184326256
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-073",
+      "seconds": 1.199941518
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-074",
+      "seconds": 1.208868629
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-075",
+      "seconds": 1.21571266
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-076",
+      "seconds": 1.1838163
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-077",
+      "seconds": 1.321496229
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-078",
+      "seconds": 1.219809116
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-079",
+      "seconds": 1.236992259
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-080",
+      "seconds": 1.2194768520000001
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-081",
+      "seconds": 1.18893341
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "POL-082",
+      "seconds": 1.3659885059999999
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-083",
+      "seconds": 1.198153996
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-084",
+      "seconds": 1.17171858
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-085",
+      "seconds": 1.364719311
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-086",
+      "seconds": 1.307551618
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-087",
+      "seconds": 1.322413616
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-088",
+      "seconds": 1.284882016
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-089",
+      "seconds": 1.30896931
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-090",
+      "seconds": 1.160284571
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-091",
+      "seconds": 1.448512448
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-092",
+      "seconds": 1.209088004
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-093",
+      "seconds": 1.334453288
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Unproductive",
+      "id": "POL-094",
+      "seconds": 1.202865682
+    }
+  ],
+  "secondsMaximum": 1.497575627,
+  "secondsMedian": 1.236622968,
+  "status": {
+    "backend": "CPU",
+    "message": null,
+    "model": {
+      "architecture": "qwen35",
+      "name": "0.8B",
+      "sizeMib": 507
+    },
+    "phase": "ready",
+    "runtime": {
+      "estimate": "about 1286 MB of RAM",
+      "reported": "layers on the GPU: 0 of 25; memory: AMX model 502 MiB, CPU KV 36 MiB, CPU RS 39 MiB, CPU compute 39 MiB, CPU model 201 MiB, CPU output 2 MiB; context 2048 tokens; batch: llama.cpp default; loaded in 1.6 s; first answer in 2.8 s"
+    }
+  },
+  "threeClassCorrect": 29,
+  "unproductivePagesAllowed": 71
+}

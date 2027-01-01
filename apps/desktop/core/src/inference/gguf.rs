@@ -116,6 +116,7 @@ fn read_header(mut reader: impl Read + Seek, file_size: u64) -> Result<(HashMap<
     let number = |name: &str| numbers.get(name).copied().unwrap_or(0);
     layout.layers = number("block_count") as u32;
     layout.kv_bytes_per_token = kv_bytes_per_token(number);
+    layout.state_mib = state_mib(number);
     read_tensors(&mut reader, tensors, file_size, &mut layout).map_err(damaged)?;
     Ok((values, layout))
 }
@@ -136,6 +137,20 @@ fn kv_bytes_per_token(number: impl Fn(&str) -> u64) -> u64 {
     let total = [layers, heads_kv, size("attention.key_length") + size("attention.value_length"), 2];
     // Damaged numbers must not lead to an overflow.
     total.into_iter().try_fold(1u64, u64::checked_mul).filter(|bytes| *bytes < 1 << 30).unwrap_or(0)
+}
+
+/// The state of the layers between those with attention, 32 bits for each number, or 0 if the file
+/// does not tell. llama.cpp calls it "RS".
+fn state_mib(number: impl Fn(&str) -> u64) -> u64 {
+    let Some(attention) = number("block_count").checked_div(number("full_attention_interval")) else { return 0 };
+    let (inner, state) = (number("ssm.inner_size"), number("ssm.state_size"));
+    let size = inner.checked_mul(state);
+    // A short convolution over the values and both kinds of keys.
+    let width = inner.saturating_add(number("ssm.group_count").saturating_mul(state).saturating_mul(2));
+    let short = number("ssm.conv_kernel").saturating_sub(1).checked_mul(width);
+    let total = size.zip(short).and_then(|(size, short)| size.checked_add(short)).filter(|size| *size > 0);
+    let bytes = total.and_then(|size| size.checked_mul(4 * (number("block_count") - attention)));
+    bytes.filter(|bytes| *bytes < 1 << 32).unwrap_or(0) / (1024 * 1024)
 }
 
 /// The size of a tensor is the distance to the next one.
@@ -298,6 +313,27 @@ mod tests {
         assert_eq!(info.name, "Test-Q4_K_M");
         let layout = Layout { embedding_mib: 3, tied: true, layers: 32, ..Default::default() };
         assert_eq!(info.layout, layout);
+    }
+
+    /// llama.cpp reports 50 MiB for Qwen3.5-4B.
+    #[test]
+    fn the_state_follows_from_the_header() {
+        let model = |layers: u64, inner: u64| {
+            move |name: &str| match name {
+                "block_count" => layers,
+                "full_attention_interval" => 4,
+                "ssm.inner_size" => inner,
+                "ssm.state_size" => 128,
+                "ssm.group_count" => 16,
+                "ssm.conv_kernel" => 4,
+                _ => 0,
+            }
+        };
+        assert_eq!(state_mib(model(32, 4096)), 50);
+        assert_eq!(state_mib(model(24, 2048)), 19, "Qwen3.5-2B and 0.8B");
+        assert_eq!(state_mib(|_| 0), 0);
+        assert_eq!(state_mib(|_| u64::MAX), 0);
+        assert_eq!(state_mib(|name| if name == "block_count" { 32 } else { 0 }), 0);
     }
 
     #[test]

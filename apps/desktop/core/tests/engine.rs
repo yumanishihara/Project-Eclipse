@@ -1429,6 +1429,36 @@ async fn enforcement_on_the_desktop_does_not_loop() {
 }
 
 #[tokio::test]
+async fn an_application_that_ignores_eclipse_is_reported() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let apps = Apps::ready(false).await;
+    apps.fixture.act(UiAction::AddSite { list: SiteList::BlockedApps, pattern: "game".into() });
+    let message = || apps.fixture.engine.snapshot().restriction.unwrap().message;
+    apps.desktop.stubborn.store(true, Relaxed);
+    apps.use_app("game.exe", "", 2).await;
+    assert!(!message().contains("did not react"), "{}", message());
+    apps.use_app("game.exe", "", 60).await;
+    assert!(message().contains("It did not react"), "{}", message());
+    // One that obeys and is opened again and again is something else.
+    let apps = Apps::ready(false).await;
+    apps.fixture.act(UiAction::AddSite { list: SiteList::BlockedApps, pattern: "game".into() });
+    for _ in 0..30 {
+        apps.use_app("game.exe", "", 1).await;
+        apps.use_app("explorer.exe", "", 1).await;
+    }
+    assert!(!apps.fixture.engine.snapshot().restriction.unwrap().message.contains("did not react"));
+}
+
+#[tokio::test]
+async fn a_part_of_the_system_is_never_restricted() {
+    let apps = Apps::ready(true).await;
+    apps.fixture.act(UiAction::AddSite { list: SiteList::BlockedApps, pattern: "someagent".into() });
+    apps.desktop.system.store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(apps.use_app("SomeAgent.app", "bad", 10).await, 0);
+    assert_eq!(apps.fixture.factory.requests(), 0);
+}
+
+#[tokio::test]
 async fn application_limits_work_outside_sessions_and_know_only_names() {
     let fixture = Fixture::empty();
     fixture.engine.set_model_path(&gguf(&fixture.directory)).unwrap();

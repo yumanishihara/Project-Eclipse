@@ -157,7 +157,7 @@ For Edge, Brave, Opera, Vivaldi and Firefox, as far as you use them. Note the ve
 
 ## macOS
 
-Nobody has used the macOS application on a real computer, and **no compatibility is claimed**, neither for Apple Silicon in general nor for the MacBook Neo (A18 family, 8 GB of unified memory), the intended minimum. CI builds it, starts it and tests the core on a virtual Mac.
+On a real computer, only one start is known, on a MacBook Air M1 with 8 GB, where the model was refused for lack of memory. **No compatibility is claimed**, neither for Apple Silicon in general nor for the MacBook Neo (A18 family, 8 GB of unified memory), the intended minimum. CI builds it, starts it and tests the core on a virtual Mac.
 
 Build it as described in the [guide](../../docs/desktop-guide.md#build-it-yourself).
 
@@ -170,3 +170,22 @@ Build it as described in the [guide](../../docs/desktop-guide.md#build-it-yourse
 - [ ] Autostart, sleep during a session, and signing out.
 - [ ] The recommended model on the GPU (Metal). In Activity Monitor, note the memory, compressed memory, swap and memory pressure while loading, working and idle. Memory is shared, so there is one number, not two. Repeat with ten tabs open.
 - [ ] End Eclipse in Activity Monitor and check that `llama-server` ends too.
+
+### MacBook Air M1 with 8 GB
+
+Do this once with Qwen3.5-2B, then with 4B and 0.8B if there is time. Keep **Activity Monitor → Memory** open and note, at each step marked **M**, the used memory, cached files, compressed memory, swap used, color of the memory pressure, and the memory of `llama-server`. The time limit and the reserve stay at their defaults.
+
+1. Restart the Mac. Open Chrome with ten ordinary tabs and one productivity application, such as Pages or Word. Wait two minutes. **M**
+2. Start Eclipse. Under **Settings → AI**, download and choose the model. Eclipse must not call the 2B or 0.8B the best one for this computer.
+3. Note the available system RAM and the memory pressure shown there. The available RAM should be close to 8 GB less the used memory, in the same moment.
+4. Start a session with a task, for example "Write an essay about the French Revolution". **M** while the model loads, and again when the state is ready.
+   - Refused: copy the message. It must name the needed and the available RAM and must not call the limit of Metal free memory. Close tabs until the needed amount is there. Eclipse must load the model by itself within a few minutes.
+   - Loaded although the pressure turns red: stop, and report it.
+5. Under **Settings → AI**, copy "Runs on" and, under **Advanced**, "llama.cpp reports". On an M1, nearly the whole model should be under `MTL0 model`. If "Runs on" says "GPU and CPU", the GPU does not calculate with everything.
+6. Open five pages that fit the task and five that do not, one after the other. Note which were blocked and about how long each took. The 2B lets about half of the unrelated pages through, and the 0.8B nearly all. That is no error of the application. **M**
+7. Bring an unrelated application to the front, and answer a block with a reason once. A bad reason must be refused.
+8. Work for 20 minutes with the session running: type, scroll, and change tabs. Note pauses of the AI, stutter and heat. **M**
+9. End the session. After the time set for unloading, `llama-server` must be gone and the used memory lower. **M**
+10. Quit Eclipse. No `llama-server` may be left.
+
+Passed for a model means: loaded without red pressure, swap grew by less than about 500 MB, no check without an answer, and the Mac stayed usable. A refusal with a correct message is safe, but means that the model does not fit this use.

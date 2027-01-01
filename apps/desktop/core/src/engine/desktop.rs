@@ -5,7 +5,7 @@
 //! Without a session only the name is read, and only while an explicit rule needs it.
 
 use super::*;
-use crate::activity::{app_kind, app_name, normalize_app, stable_title, AppKind, Cooldown, Desktop, Foreground};
+use crate::activity::{app_kind, app_name, stable_title, AppKind, Cooldown, Desktop, Foreground};
 use crate::browsers;
 use crate::inference::Subject;
 use crate::ui::{ApplicationCheck, Restriction};
@@ -26,6 +26,9 @@ const NOTE_TIME: Duration = Duration::from_secs(6);
 const REPEAT_NOTE: Duration = Duration::from_secs(600);
 /// Without a new look the last one says nothing about now.
 const LOOK_LIFETIME: Duration = Duration::from_secs(4);
+/// So often in a row may an application stay in front although it was minimized before the user
+/// learns that this does not work.
+const PATIENCE: u32 = 2;
 const LOOK_INTERVAL: Duration = Duration::from_secs(1);
 const CONTEXT: &str = "desktop";
 /// Marks a [`PageRef`] that stands for an application.
@@ -80,6 +83,8 @@ struct InUse {
     /// Since when no title lasted.
     unsteady: Instant,
     seen: Instant,
+    /// How often it was minimized without leaving the foreground.
+    resisted: u32,
 }
 
 /// What the caller has to do after a look at the foreground window.
@@ -272,25 +277,28 @@ impl Engine {
             }
             return Look::default();
         }
-        let Some((front, app)) =
-            desktop.foreground().and_then(|front| normalize_app(&front.program).ok().map(|app| (front, app)))
-        else {
+        let Some((front, app)) = desktop.foreground().and_then(|front| front.app().map(|app| (front, app))) else {
             // The time until now still belongs to the application used before.
             self.track_now(inner, now);
             self.manager.cancel(CONTEXT);
             (inner.desktop.current, inner.desktop.asking, inner.desktop.note) = (None, None, None);
             return Look::default();
         };
-        let Foreground { program, name, window, process } = front;
+        let Foreground { program, name, window, process, system, .. } = front;
         let name = app_name(&app, name.as_deref());
-        let title = inner.reads_title(&app).then(|| desktop.title(window)).flatten().map(|title| stable_title(&title));
+        let title = (!system && inner.reads_title(&app))
+            .then(|| desktop.title(window))
+            .flatten()
+            .map(|title| stable_title(&title));
         self.track_now(inner, now);
         let known = inner.desktop.current.as_ref().filter(|known| known.app == app);
         let same = known.is_some_and(|known| known.title == title);
         let since = known.filter(|_| same).map_or(now, |known| known.since);
         // A new title begins an unsteady time, unless the one before it did not last either.
         let unsteady = known.filter(|known| same || !known.is_steady(now)).map_or(now, |known| known.unsteady);
-        let current = InUse { app: app.clone(), name: name.clone(), title, window, since, unsteady, seen: now };
+        let resisted = known.map_or(0, |known| known.resisted);
+        let current =
+            InUse { app: app.clone(), name: name.clone(), title, window, since, unsteady, seen: now, resisted };
         let (steady, restless) = (current.is_steady(now), now.saturating_duration_since(unsteady) >= RESTLESS);
         if !same && !restless {
             self.manager.cancel(CONTEXT);
@@ -303,7 +311,7 @@ impl Engine {
         if inner.focused() {
             inner.browsers.observe(&app, process, now);
         }
-        let rule = inner.app_rule(&app, &name, &context, now);
+        let rule = if system { AppRule::Allow } else { inner.app_rule(&app, &name, &context, now) };
         let look = match rule {
             AppRule::Allow => return Look::default(),
             AppRule::Block(source, message) => self.restrict(inner, &app, source, message, None, now),
@@ -319,6 +327,9 @@ impl Engine {
             }
             AppRule::Assess => self.judge(inner, &app, (program, name), title, context, now),
         };
+        if let (true, Some(current)) = (look.minimize, inner.desktop.current.as_mut()) {
+            current.resisted += 1;
+        }
         match (look.minimize, look.all) {
             (true, true) => desktop.minimize_all(window),
             (true, false) => desktop.minimize(window),
@@ -501,11 +512,18 @@ impl Engine {
         inner: &mut Inner,
         app: &str,
         source: Source,
-        message: String,
+        mut message: String,
         assessment_id: Option<String>,
         now: Instant,
     ) -> Look {
         let Some(reaction) = inner.desktop.cooldown.act(app, now) else { return Look::default() };
+        if inner.desktop.current.as_ref().is_some_and(|current| current.resisted >= PATIENCE) {
+            message +=
+                " It did not react when Eclipse minimized it, so it may stay in front. Please minimize it yourself.";
+            if !inner.desktop.title_access {
+                message += " Allowing Eclipse under Accessibility in System Settings can help.";
+            }
+        }
         let browser = (source == Source::Browser).then(|| browsers::by_program(app)).flatten();
         let name = browser.map_or_else(
             || inner.desktop.current.as_ref().map_or(app, |known| known.name.as_str()).into(),

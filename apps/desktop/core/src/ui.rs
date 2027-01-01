@@ -239,6 +239,9 @@ pub struct CatalogModel {
     /// Correct decisions in the evaluation, of `decisions`.
     pub correct: u32,
     pub decisions: u32,
+    /// Measured with the prompt of Eclipse, otherwise with another program.
+    pub tested_in_eclipse: bool,
+    pub caution: Option<&'static str>,
     pub recommended: bool,
     /// The recommended one does not run on this computer. This is the best one that does.
     pub alternative: bool,
@@ -253,6 +256,8 @@ pub struct CatalogModel {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub version: &'static str,
+    /// "windows", "macos" or "linux", for words that differ.
+    pub platform: &'static str,
     pub now: Millis,
     pub onboarded: bool,
     pub notice: Option<String>,
@@ -273,6 +278,8 @@ pub struct Snapshot {
     pub settings: Settings,
     pub ai: AiStatus,
     pub memory: MemorySample,
+    /// What the GPUs are and whose memory they use. Empty until the hardware was checked.
+    pub gpus: Vec<String>,
     /// Measured RAM of the AI runtime while it is loaded.
     pub runtime_memory: Option<ProcessMemory>,
     pub models: Vec<CatalogModel>,

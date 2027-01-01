@@ -175,7 +175,12 @@ impl RuntimeFactory for LlamaFactory {
             Ok(runtime) => runtime,
             Err(message) => return problem(&message),
         };
-        let run = command(&runtime).args(["--log-verbosity", "4", "--list-devices"]).output();
+        let run = async {
+            let child = command(&runtime).args(["--log-verbosity", "4", "--list-devices"]).spawn()?;
+            // The first look at a GPU can take long. After a crash, this process must end too.
+            let _guard = platform::bind_child_lifetime(&child);
+            child.wait_with_output().await
+        };
         // The first start after an installation reads several hundred megabytes of GPU libraries.
         let output = match tokio::time::timeout(Duration::from_secs(60), run).await {
             Ok(Ok(output)) => output,
@@ -249,10 +254,10 @@ impl RuntimeFactory for LlamaFactory {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let (layers, buffers, on_device) = {
+        let (layers, buffers, on_device, elsewhere) = {
             let log = log.lock().unwrap();
             let on_device = device.is_some_and(|device| log.uses(&device.id));
-            (log.layers, log.buffers(), on_device)
+            (log.layers, log.buffers(), on_device, device.and_then(|device| log.mostly_elsewhere(&device.id)))
         };
         if device.is_some() && matches!(layers, Some((0, _))) {
             process.end().await;
@@ -270,7 +275,13 @@ impl RuntimeFactory for LlamaFactory {
             client,
             base,
             key,
-            backend: describe(layers, device),
+            backend: match (device, elsewhere) {
+                (Some(device), Some((used, total))) => format!(
+                    "GPU and CPU: {used} of {total} MB of the model on {}, which cannot calculate with the rest",
+                    device.label()
+                ),
+                _ => describe(layers, device),
+            },
             details: String::new(),
             context_tokens: config.context_tokens,
             output_tokens: config.max_output_tokens,
@@ -362,7 +373,7 @@ fn arguments(
 }
 
 fn threads(config: &ModelConfig) -> u32 {
-    config.threads.unwrap_or_else(|| {
+    config.threads.or_else(platform::fast_cores).unwrap_or_else(|| {
         let logical = std::thread::available_parallelism().map_or(4, |count| count.get() as u32);
         (logical / 2).clamp(1, 8)
     })
@@ -469,6 +480,20 @@ impl StartLog {
     /// Whether a part of the model itself is in the memory of this device.
     fn uses(&self, device: &str) -> bool {
         self.buffers.iter().any(|(name, size)| *name == format!("{device} model") && *size >= 1.0)
+    }
+
+    /// The weights on this device and all weights in MiB, if most of them are not on it. llama.cpp
+    /// counts every layer as "offloaded" that it assigned to a GPU, but keeps weights in RAM that the
+    /// GPU cannot calculate with. The GPU of a virtual Mac has nearly all of them there.
+    fn mostly_elsewhere(&self, device: &str) -> Option<(u64, u64)> {
+        let own = format!("{device} model");
+        let weights = |own_only: bool| -> f64 {
+            let all = self.buffers.iter().filter(|(name, _)| name.ends_with(" model"));
+            all.filter(|(name, _)| !own_only || **name == own).map(|(_, size)| size).sum()
+        };
+        let (used, total) = (weights(true), weights(false));
+        (used < total / 2.0 && self.layers.is_some_and(|(used, total)| used >= total))
+            .then_some((used as u64, total as u64))
     }
 
     fn buffers(&self) -> String {
@@ -708,6 +733,39 @@ mod tests {
         assert!(!has_gpu_backend(&runtime));
         std::fs::write(directory.path().join("ggml-cuda.dll"), "").unwrap();
         assert!(has_gpu_backend(&runtime));
+    }
+
+    /// Reported by the pinned release for Qwen3.5-4B on the GPU of a virtual Mac.
+    #[test]
+    fn layers_on_a_gpu_do_not_prove_that_the_weights_are_there() {
+        let log = |lines: &[&str]| {
+            let mut log = StartLog::default();
+            lines.iter().for_each(|line| log.read(line));
+            log
+        };
+        let offloaded = "load_tensors: offloaded 33/33 layers to GPU";
+        let virtual_mac = log(&[
+            offloaded,
+            "load_tensors:   CPU model buffer size =     3.00 MiB",
+            "load_tensors:   CPU_REPACK model buffer size =  2103.00 MiB",
+            "load_tensors:   MTL0 model buffer size =   498.00 MiB",
+            "llama_context:   MTL0 compute buffer size =    60.00 MiB",
+        ]);
+        assert_eq!(virtual_mac.mostly_elsewhere("MTL0"), Some((498, 2604)));
+        let gpu = log(&[
+            offloaded,
+            "load_tensors:   CPU_Mapped model buffer size =   515.00 MiB",
+            "load_tensors:   CUDA0 model buffer size =  2380.10 MiB",
+        ]);
+        assert_eq!(gpu.mostly_elsewhere("CUDA0"), None, "the embeddings are in RAM on purpose");
+        // A part was planned, and the number of layers says so already. Or nothing is known.
+        let part = log(&[
+            "offloaded 8/33 layers to GPU",
+            "CPU model buffer size = 2000.00 MiB",
+            "CUDA0 model buffer size = 500.00 MiB",
+        ]);
+        assert_eq!(part.mostly_elsewhere("CUDA0"), None);
+        assert_eq!(log(&[offloaded]).mostly_elsewhere("CUDA0"), None);
     }
 
     #[test]
