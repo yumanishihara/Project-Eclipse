@@ -56,6 +56,8 @@ struct Inner {
 pub struct Stage(Mutex<Inner>);
 
 impl Stage {
+    /// Only for reading and writing the fields. Menus, the tray icon and windows wait for the main
+    /// thread, which takes this lock too, so nothing of them may be used while it is held.
     fn lock(&self) -> MutexGuard<'_, Inner> {
         self.0.lock().unwrap_or_else(|error| error.into_inner())
     }
@@ -341,7 +343,8 @@ fn arrange(app: &AppHandle, state: &Snapshot) -> tauri::Result<()> {
         }
         _ => {}
     }
-    if let Some(stop) = &stage.lock().stop {
+    let stop = stage.lock().stop.clone();
+    if let Some(stop) = stop {
         let scheduled = state.gate.as_ref().is_some_and(|gate| !gate.open);
         stop.set_enabled(state.session.is_some() || scheduled)?;
         stop.set_text(if scheduled { "Skip this session" } else { "End session" })?;
@@ -434,9 +437,8 @@ fn menu_bar_text(state: &Snapshot, notice: Option<&Indicator>, now: i64) -> Opti
 
 fn show_in_menu_bar(app: &AppHandle, indicator: Option<&Indicator>) -> tauri::Result<()> {
     let Some(tray) = app.tray_by_id("eclipse") else { return Ok(()) };
-    let stage = app.state::<Stage>();
-    let inner = stage.lock();
-    let Some(state) = &inner.state else { return Ok(()) };
+    let state = app.state::<Stage>().lock().state.clone();
+    let Some(state) = &state else { return Ok(()) };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     tray.set_title(menu_bar_text(state, indicator, now.as_millis() as i64))?;
     let task = state.session.as_ref().and_then(|_| state.tasks.iter().find(|task| task.active));

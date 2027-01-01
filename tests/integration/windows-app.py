@@ -43,7 +43,8 @@ def message(process):
     """The box in the middle of the screen and the number of green and red points in it."""
     for left, top, right, bottom in windows(process):
         if abs(left + right - WIDTH) < 120 and abs(top + bottom - HEIGHT) < 120:
-            points = list(ImageGrab.grab((left, top, right, bottom)).convert("RGB").getdata())
+            data = ImageGrab.grab((left, top, right, bottom)).convert("RGB").tobytes()
+            points = list(zip(data[::3], data[1::3], data[2::3]))
             green = sum(g > r + 50 and g > b + 50 for r, g, b in points)
             red = sum(r > g + 80 and r > b + 80 for r, g, b in points)
             return {"place": (left, top, right, bottom), "green": green, "red": red}
@@ -74,50 +75,86 @@ def follow(process, seconds, text):
     return message(process)
 
 
-def main():
-    folder = tempfile.mkdtemp(prefix="eclipse-")
+def start(folder, **settings):
+    """Starts Eclipse without the first start and with changed settings."""
     state = os.path.join(folder, "state.json")
-    start = lambda: subprocess.Popen([sys.argv[1], "--hidden"], env={**os.environ, "ECLIPSE_DATA_DIR": folder})
-    process = start()
+    run = lambda: subprocess.Popen([sys.argv[1], "--hidden"], env={**os.environ, "ECLIPSE_DATA_DIR": folder})
+    process = run()
     time.sleep(8)
     process.kill()
     process.wait()
     with open(state, encoding="utf-8") as file:
         saved = json.load(file)
     saved["onboarded"] = True
+    saved["settings"].update(settings)
     with open(state, "w", encoding="utf-8") as file:
         json.dump(saved, file)
-    process = start()
+    process = run()
     time.sleep(10)
-    problems = []
+    print(f"Screen {WIDTH} x {HEIGHT}, windows: {windows(process)}", flush=True)
+    return process
+
+
+def click(process):
+    """The chevron or the chatbar is the lowest window in the middle."""
+    places = [place for place in windows(process) if abs(place[0] + place[2] - WIDTH) < 60]
+    left, _, right, bottom = max(places, key=lambda place: place[3])
+    user.SetCursorPos((left + right) // 2, bottom - 14)
+    user.mouse_event(2, 0, 0, 0, 0)
+    user.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(0.3)
+
+
+def titles(folder):
+    with open(os.path.join(folder, "state.json"), encoding="utf-8") as file:
+        return [task["title"] for task in json.load(file)["tasks"]]
+
+
+def results_disappear():
+    process = start(tempfile.mkdtemp(prefix="eclipse-"))
     try:
-        # Twice, because the first message creates the window and the second one uses it again.
-        for number in (1, 2):
-            places = windows(process)
-            print(f"Screen {WIDTH} x {HEIGHT}, windows: {places}", flush=True)
-            # The chevron is the lowest window in the middle.
-            left, top, right, bottom = max((place for place in places if abs(place[0] + place[2] - WIDTH) < 60), key=lambda place: place[3])
-            user.SetCursorPos((left + right) // 2, (top + bottom) // 2)
-            user.mouse_event(2, 0, 0, 0, 0)
-            user.mouse_event(4, 0, 0, 0, 0)
-            time.sleep(2)
-            write(f"write report {number}")
-            press(TAB)
-            write("0")
-            press(ENTER)
-            if follow(process, 8, "rejected"):
-                problems.append(f"The rejection {number} is still there.")
-            write("30") if number == 1 else write("25")
-            press(ENTER)
-            if follow(process, 8, "accepted"):
-                problems.append(f"The acceptance {number} is still there.")
-            with open(state, encoding="utf-8") as file:
-                print("  tasks:", [(task["title"], task.get("check")) for task in json.load(file)["tasks"]], flush=True)
+        click(process)
+        time.sleep(2)
+        write("write a report")
+        press(TAB)
+        write("0")
+        press(ENTER)
+        rejected = follow(process, 6, "rejected")
+        write("30")
+        press(ENTER)
+        accepted = follow(process, 4, "accepted")
     finally:
         process.kill()
-    if problems:
-        sys.exit("FAILED: " + " ".join(problems))
-    print("TESTED: messages disappear.")
+    if rejected or accepted:
+        sys.exit("FAILED: a result is still there.")
+    print("TESTED: results disappear.", flush=True)
 
 
-main()
+def many_tasks():
+    """A result and the menu of the tray icon change at the same time. They once blocked each other."""
+    folder = tempfile.mkdtemp(prefix="eclipse-")
+    process = start(folder, alwaysShowChatbar=True)
+    rounds = 60
+    try:
+        for number in range(rounds):
+            click(process)
+            write(f"report {number}")
+            press(ENTER)
+            time.sleep(1.2)
+            end = time.monotonic() + 5
+            while message(process) and time.monotonic() < end:
+                time.sleep(0.1)
+            if message(process):
+                sys.exit(f"FAILED: the result of task {number} is still there.")
+        time.sleep(2)
+        known = titles(folder)
+    finally:
+        process.kill()
+    # A frozen application shows nothing either, but it does not know the last task.
+    if f"report {rounds - 1}" not in known:
+        sys.exit(f"FAILED: Eclipse stopped after {len(known)} tasks.")
+    print(f"TESTED: {rounds} tasks, one after the other.")
+
+
+results_disappear()
+many_tasks()
