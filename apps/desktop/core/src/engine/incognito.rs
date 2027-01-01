@@ -85,7 +85,10 @@ impl Engine {
             current.or_insert(Current { ticket: String::new(), blocked: None }).ticket = ticket.clone();
             (input, context, revision, timeout)
         };
+        // Not even the name of the website is shown outside its own window.
+        let shown = self.show_page_check(request_context, "a private page");
         let result = self.manager.classify(request_context, &input, timeout).await;
+        drop(shown);
         let mut inner = self.lock();
         let current = inner.incognito.get(request_context).is_some_and(|current| current.ticket == ticket);
         if !current || inner.revision != revision || result == Err(InferenceError::Cancelled) {

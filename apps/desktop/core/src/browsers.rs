@@ -141,17 +141,6 @@ pub const BROWSERS: &[Browser] = &[
         mac_folders: &[],
         linux_folders: &[],
     },
-    Browser {
-        id: "iexplore",
-        name: "Internet Explorer",
-        family: Family::None,
-        private_name: "InPrivate",
-        extensions_page: "",
-        programs: &["iexplore"],
-        registry: &[],
-        mac_folders: &[],
-        linux_folders: &[],
-    },
 ];
 
 impl Browser {

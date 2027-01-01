@@ -1,13 +1,25 @@
 //! Which models suit this computer, and what happens with a downloaded one.
 
 use super::*;
-use crate::inference::resources::{plan, MemorySample, Request};
+use crate::inference::resources::{needs, plan, MemorySample, Request};
 use crate::inference::{DeviceReport, Layout};
 use crate::library::{Library, Model, MODELS, PROPOSED_FROM, RECOMMENDED, TEST_DECISIONS};
 use crate::ui::{CatalogModel, Fit};
 
 /// RAM that the system and a browser need anyway.
 const SYSTEM_MIB: u64 = 3 * 1024;
+
+fn request<'a>(settings: &'a Settings, model: &Model) -> Request<'a> {
+    Request {
+        mode: settings.model.backend,
+        resources: &settings.resources,
+        model_mib: model.megabytes * 1_000_000 / (1024 * 1024),
+        layout: Layout::default(),
+        context_tokens: settings.model.context_tokens,
+        gpu_layers: None,
+        pinned_runtime: settings.model.runtime_path.is_none(),
+    }
+}
 
 /// How the model would run on this computer when nothing else needs much memory. Uses the same
 /// calculation as the start of a model, which looks at the free memory of that moment.
@@ -23,16 +35,7 @@ fn fit(settings: &Settings, model: &Model, memory: &MemorySample, report: &Devic
         pressure: None,
         ..*memory
     };
-    let request = Request {
-        mode: settings.model.backend,
-        resources: &settings.resources,
-        model_mib: model.megabytes * 1_000_000 / (1024 * 1024),
-        layout: Layout::default(),
-        context_tokens: settings.model.context_tokens,
-        gpu_layers: None,
-        pinned_runtime: settings.model.runtime_path.is_none(),
-    };
-    match plan(&request, &memory, &report).ok().and_then(|plan| plan.attempts.into_iter().next()) {
+    match plan(&request(settings, model), &memory, &report).ok().and_then(|plan| plan.attempts.into_iter().next()) {
         None => Fit::No,
         Some(attempt) => match attempt.device {
             None => Fit::Cpu,
@@ -50,6 +53,7 @@ impl Engine {
             .map(|model| {
                 let stored = self.library.stored(model);
                 let path = stored.finished.map(|path| path.to_string_lossy().into_owned());
+                let (ram_mib, vram_mib) = needs(&request(settings, model));
                 CatalogModel {
                     key: model.key,
                     name: model.name,
@@ -57,6 +61,8 @@ impl Engine {
                     quantization: model.quantization,
                     license: model.license,
                     megabytes: model.megabytes,
+                    ram_mib,
+                    vram_mib,
                     correct: model.correct,
                     decisions: TEST_DECISIONS,
                     tested_in_eclipse: model.tested_in_eclipse,
@@ -100,8 +106,13 @@ impl Engine {
                 let unchanged = inner.state.settings.model.model_path == inner.model_before_download;
                 drop(inner);
                 if unchanged {
-                    if let Err(message) = self.set_model_path(path) {
-                        self.set_notice(message);
+                    let running = self.lock().locked();
+                    match self.set_model_path(path) {
+                        Ok(()) => self.tell_news("The model was downloaded."),
+                        Err(_) if running => self.set_notice(
+                            "The model was downloaded. You can choose it in the settings after this session.".into(),
+                        ),
+                        Err(message) => self.set_notice(message),
                     }
                 }
             })

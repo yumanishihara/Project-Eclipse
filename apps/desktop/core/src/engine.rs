@@ -17,7 +17,7 @@ use crate::protocol::PageRef;
 use crate::rules::{self, PageAddress, RuleInput, RuleMatch};
 use crate::schedule;
 use crate::store::Store;
-use crate::ui::{BlockedPage, Restriction, SiteList, Snapshot, UiAction};
+use crate::ui::{BlockedPage, GateState, News, Restriction, SiteList, Snapshot, UiAction, Verdict};
 use crate::usage::Usage;
 use crate::util::{clean_text, keyed_digest, new_id, now_ms, Millis};
 use serde::Serialize;
@@ -60,7 +60,7 @@ pub enum Source {
     Strict,
     /// A daily limit is used up.
     Limit,
-    /// A scheduled session waits for a task.
+    /// A task has to be declared first.
     Gate,
     /// A browser without its extension.
     Browser,
@@ -148,7 +148,7 @@ pub struct Policy {
     pub strict: Vec<String>,
     /// Strict blocking also applies without a session.
     pub strict_always: bool,
-    /// A scheduled session waits for a task, so ordinary pages wait too.
+    /// A task has to be declared first, so ordinary pages wait too.
     pub gate: bool,
     /// Websites with a daily limit. The browser reports which of them is in use.
     pub limits: Vec<PolicyLimit>,
@@ -200,6 +200,20 @@ struct Inner {
     desktop: desktop::DesktopState,
     /// The last restriction of an application, for the window of Eclipse.
     restriction: Option<Restriction>,
+    /// The task of the chatbar that has no answer yet.
+    declared: Option<String>,
+    /// A task for the running session. The earlier one counts until this one is accepted.
+    candidate: Option<String>,
+    verdict: Option<Verdict>,
+    news: Option<News>,
+    /// For verdicts and news.
+    number: u64,
+    /// Increases when an answer about a task may belong to an earlier situation.
+    epoch: u64,
+    /// When the last task ended while Eclipse was running.
+    task_ended: Option<Millis>,
+    /// Pages that are being checked: the request context and what is shown.
+    page_checks: Vec<(String, String)>,
     /// To notice that the clock was set back.
     last_tick: Option<Millis>,
     /// Set while Eclipse exits: nothing is enforced any more.
@@ -276,6 +290,14 @@ impl Engine {
             incognito: HashMap::new(),
             desktop: Default::default(),
             restriction: None,
+            declared: None,
+            candidate: None,
+            verdict: None,
+            news: None,
+            number: 0,
+            epoch: 0,
+            task_ended: None,
+            page_checks: Vec::new(),
             last_tick: None,
             closing: false,
             unsaved: None,
@@ -375,6 +397,7 @@ impl Engine {
             let judges = settings.page_reading_consent || (settings.application_monitoring && inner.desktop.supported);
             demand.wanted = inner.task_to_check().is_some()
                 || (state.session.is_some() && judges && !state.valid_tasks().is_empty());
+            demand.resident = settings.keep_model_loaded || inner.open_mode();
             demand.model = settings.model.clone();
             demand.resources = settings.resources.clone();
             demand.retry = inner.retry;
@@ -394,6 +417,7 @@ impl Engine {
     fn announce(&self, inner: &mut Inner, reassess: bool) {
         if reassess {
             inner.revision += 1;
+            inner.epoch += 1;
             self.manager.cancel_prefix("");
             inner.incognito.clear();
             // It was about the earlier tasks or settings.
@@ -405,9 +429,16 @@ impl Engine {
             inner.blocked.clear();
             inner.incognito.clear();
         }
-        if !inner.focused() && inner.restriction.as_ref().is_some_and(|last| last.source != Source::Limit) {
+        let in_focus = inner.in_focus();
+        let depends = |source| match source {
+            Source::Gate | Source::Ai | Source::Cache => true,
+            Source::Strict => !in_focus,
+            _ => false,
+        };
+        if !(inner.focused() && in_focus) && inner.restriction.as_ref().is_some_and(|last| depends(last.source)) {
             inner.restriction = None;
         }
+        inner.conclude();
         self.publish(inner);
     }
 
@@ -506,15 +537,17 @@ impl Engine {
             Prepared::Done(decision) => return Ok(decision),
             Prepared::Ask { input, key, context, revision, timeout } => (*input, key, context, revision, timeout),
         };
+        let shown = self.show_page_check(request_context, &input.host);
         let result = self.manager.classify(request_context, &input, timeout).await;
+        drop(shown);
         let mut inner = self.lock();
-        if let Ok(label) = result {
-            // The key describes the old situation completely, so storing is always correct.
-            let lifetime = Millis::from(inner.state.settings.cache_hours) * 60 * MINUTE;
-            inner.cache.put(key, label, now_ms(), lifetime);
-        }
+        // A late answer must not return to a cache that was cleared with its session.
         if inner.revision != revision || result == Err(InferenceError::Cancelled) {
             return Err(EngineError::Superseded);
+        }
+        if let Ok(label) = result {
+            let lifetime = Millis::from(inner.state.settings.cache_hours) * 60 * MINUTE;
+            inner.cache.put(key, label, now_ms(), lifetime);
         }
         Ok(match result {
             Ok(label) => {
@@ -522,7 +555,10 @@ impl Engine {
                 self.changes.send_modify(|count| *count += 1);
                 decision
             }
-            Err(error) => self.fallback(&inner, Some(error)),
+            Err(error) => {
+                self.tell_about_page(&mut inner, &input.host, Some(error.clone()));
+                self.fallback(&inner, Some(error))
+            }
         })
     }
 
@@ -578,7 +614,7 @@ impl Engine {
     fn fallback(&self, inner: &Inner, error: Option<InferenceError>) -> Decision {
         let settings = &inner.state.settings;
         let reason = match error {
-            None if settings.ai_enabled && !settings.page_reading_consent => "Page reading is not allowed.",
+            None if settings.ai_enabled && !settings.page_reading_consent => "You have not agreed to page checks yet.",
             error => self.fallback_reason(inner, error),
         };
         let message = format!("{reason} Only your blocklist applies.");
@@ -595,7 +631,7 @@ impl Engine {
             Some(_) => "The assessment failed.",
             None if !settings.ai_enabled => "AI assessment is off.",
             None if inner.state.active_tasks().is_empty() => "No current task is set.",
-            None if inner.task_to_check().is_some() => "Your task is being checked.",
+            None if inner.task_to_check().is_some() && inner.candidate.is_none() => "Your task is being checked.",
             None if inner.state.valid_tasks().is_empty() => {
                 "Your task is not clear yet. Change or confirm it in Eclipse."
             }
@@ -725,17 +761,27 @@ impl Engine {
                     .and_then(|schedule| schedule::current_window(schedule, now, &zone));
                 session.ends_at = Some(window.map_or(now, |(_, end)| end));
             }
-            if session.ends_at.is_some_and(|end| end <= now) {
-                state.session = None;
-            }
         }
         state.dismissed.retain(|dismissed| dismissed.until > now);
-        // A schedule waits for a running session, and one whose window is over waits no more.
-        let due = state.schedules.iter().filter(|_| state.session.is_none() && !inner.closing).find_map(|schedule| {
+        let due = state.schedules.iter().filter(|_| !inner.closing).find_map(|schedule| {
             let (_, end) = schedule::current_window(schedule, now, &zone)?;
             let dismissed = state.dismissed.iter().any(|dismissed| dismissed.schedule_id == schedule.id);
             (!dismissed).then(|| (schedule.id.clone(), end))
         });
+        if let Some(session) = &mut state.session {
+            let over = session.ends_at.is_some_and(|end| end <= now);
+            match &due {
+                // Overlapping schedules are one session, so nobody has to declare the task twice.
+                Some((id, end)) if over && session.schedule_id.is_some() => {
+                    (session.schedule_id, session.ends_at) = (Some(id.clone()), Some(*end));
+                }
+                // A leisure period does not delay a schedule.
+                _ if over || (session.leisure && due.is_some()) => inner.end_session(now),
+                _ => {}
+            }
+        }
+        // A schedule waits for a running session, and one whose window is over waits no more.
+        let due = due.filter(|_| inner.state.session.is_none());
         let mut begins = false;
         match (due, &mut inner.pending) {
             (Some((id, end)), Some(start::Pending { start: Start::Scheduled { schedule_id, end: known }, .. })) => {
@@ -749,6 +795,7 @@ impl Engine {
             (None, _) => {}
         }
         inner.advance(now);
+        let covers = inner.cover(now);
         let session_id = inner.state.session.as_ref().map(|session| session.id.clone());
         inner
             .state
@@ -766,9 +813,12 @@ impl Engine {
                 inner.desktop.forget();
             }
             self.commit(inner, true);
-            if begins && inner.gate_covers() {
+            if begins && inner.gate_state() != GateState::Checking {
                 self.attention.send_modify(|count| *count += 1);
             }
+        } else if covers {
+            self.announce(inner, true);
+            self.attention.send_modify(|count| *count += 1);
         } else if inner.unsaved.is_some_and(|time| time <= now) {
             self.save(inner);
             self.announce(inner, limits_changed);
@@ -810,6 +860,11 @@ impl Engine {
             tasks: shown_tasks(&state.tasks),
             session: state.session.clone(),
             gate: inner.gate(),
+            checking_task: inner.declared.is_some(),
+            verdict: inner.verdict.clone(),
+            news: inner.news.clone(),
+            locked: inner.locked(),
+            problem: self.problem(&inner),
             limits: inner.limit_statuses(),
             desktop_supported: inner.desktop.supported,
             title_access: inner.desktop.title_access,
@@ -833,7 +888,7 @@ impl Engine {
             cached_decisions: inner.cache.len(),
             browser_connections: inner.browsers.count(),
             incognito_access: inner.browsers.private_access(),
-            browsers: inner.browsers.statuses(std::time::Instant::now()),
+            browsers: inner.browser_statuses(now, std::time::Instant::now()),
             extension_id: crate::registration::EXTENSION_ID,
             runtime_release: crate::inference::llama::PINNED_RELEASE,
         }
@@ -843,19 +898,34 @@ impl Engine {
     /// message says otherwise.
     pub fn apply(&self, action: UiAction) -> Result<(), String> {
         let mut inner = self.lock();
+        match action {
+            UiAction::Typing {} => {
+                inner.more_time(now_ms());
+                return Ok(());
+            }
+            UiAction::CancelTask {} => {
+                self.cancel_task(&mut inner);
+                return Ok(());
+            }
+            _ => {}
+        }
         let before = inner.state.clone();
         let waiting = inner.pending.clone();
-        let starts = matches!(action, UiAction::StartSession { .. });
+        let starts = matches!(action, UiAction::StartSession { .. } | UiAction::DeclareTask { .. });
         let result = match self.change(&mut inner, action) {
             Ok(change) => {
                 let result = self.settle(&mut inner, before, change);
                 if starts && result.is_err() {
                     inner.pending = waiting;
+                    (inner.declared, inner.candidate) = (None, None);
                 }
                 result
             }
             Err(message) => {
                 inner.state = before;
+                if starts {
+                    inner.pending = waiting;
+                }
                 Err(message)
             }
         };
@@ -873,10 +943,14 @@ impl Engine {
             Settings::default().strict_list.into_iter().filter(|site| !listed.contains(site)).collect()
         };
         for pattern in missing {
-            self.apply(UiAction::AddSite { list: SiteList::Strict, pattern }).map_err(EngineError::Invalid)?;
+            self.apply(UiAction::AddSite { list: SiteList::Strict, pattern, always: true })
+                .map_err(EngineError::Invalid)?;
         }
-        let patch = serde_json::json!({ "strictOutsideSessions": true });
-        self.apply(UiAction::UpdateSettings { patch }).map_err(EngineError::Invalid)
+        for pattern in Settings::default().strict_list {
+            self.apply(UiAction::SetAlways { list: SiteList::Strict, pattern, always: true })
+                .map_err(EngineError::Invalid)?;
+        }
+        Ok(())
     }
 
     fn change(&self, inner: &mut Inner, action: UiAction) -> Result<Change, String> {
@@ -890,10 +964,29 @@ impl Engine {
                 | UiAction::RemoveOverride { .. }
                 | UiAction::RemoveException { .. }
                 | UiAction::RemoveFinishedTasks {}
+                | UiAction::RemoveAllTasks {}
+                | UiAction::RemoveAllDecisions {}
                 | UiAction::RemoveLimit { .. }
         );
         let waiting = inner.pending.clone();
+        if inner.locked() {
+            inner.refuse_weakening(&action)?;
+        }
         let reassess = match action {
+            UiAction::Typing {} | UiAction::CancelTask {} => false, // Already done, they change nothing on disk.
+            UiAction::DeclareTask { title, minutes } => inner.declare(&title, minutes, now)?,
+            UiAction::FinishTask {} => {
+                if inner.state.session.is_none() {
+                    return Err("No focus session is running.".into());
+                }
+                inner.end_session(now);
+                true
+            }
+            UiAction::RemoveAllTasks {} => {
+                let busy = inner.state.session.is_some() || inner.pending.is_some();
+                inner.state.tasks.retain(|task| busy && task.is_current());
+                !busy && !tasks.is_empty()
+            }
             UiAction::AddTask { title } => {
                 let title = task_title(&title)?;
                 // A task from the history is used again instead of being listed twice.
@@ -911,19 +1004,7 @@ impl Engine {
                 } else if inner.state.tasks.len() >= MAX_TASKS {
                     return Err("Remove finished tasks before adding more.".into());
                 } else {
-                    let check = TaskCheck::Unchecked;
-                    inner.state.tasks.push(Task {
-                        id: new_id(),
-                        title,
-                        active: true,
-                        done: false,
-                        check,
-                        created_at: now,
-                        summary: String::new(),
-                        sessions: 0,
-                        last_used: None,
-                        exceptions: Vec::new(),
-                    });
+                    inner.state.tasks.push(Task::new(new_id(), title, now));
                 }
                 true
             }
@@ -954,6 +1035,13 @@ impl Engine {
             UiAction::ConfirmTask { id } => {
                 let task = inner.state.tasks.iter_mut().find(|task| task.id == id).ok_or("This task was removed.")?;
                 task.check = TaskCheck::Confirmed;
+                if !task.is_current() && (inner.state.session.is_some() || inner.pending.is_some()) {
+                    for other in &mut inner.state.tasks {
+                        other.active = other.id == id;
+                        other.done &= other.id != id;
+                    }
+                }
+                inner.declared = Some(id);
                 true
             }
             UiAction::RemoveFinishedTasks {} => {
@@ -990,8 +1078,13 @@ impl Engine {
             }
             UiAction::StopSession {} => {
                 let manual = matches!(&inner.pending, Some(start::Pending { start: Start::Manual { .. }, .. }));
-                if inner.state.session.take().is_none() && inner.pending.take().is_none() {
+                let waited = inner.pending.take().is_some();
+                if inner.state.session.is_none() && !waited {
                     return Err("No focus session is running.".into());
+                }
+                if inner.state.session.is_some() {
+                    inner.end_session(now);
+                    inner.task_ended = None;
                 }
                 if manual {
                     return Ok(Change { reassess: true, erase: false }); // It had not begun.
@@ -1042,15 +1135,21 @@ impl Engine {
                 inner.restriction = None;
                 false
             }
-            UiAction::AddSite { list, pattern } => {
+            UiAction::AddSite { list, pattern, always } => {
                 let pattern = match list {
-                    SiteList::BlockedApps | SiteList::AllowedApps => activity::normalize_app(&pattern)?,
+                    SiteList::BlockedApps => activity::normalize_app(&pattern)?,
                     _ => rules::normalize_pattern(&pattern)?,
                 };
                 if list == SiteList::BlockedApps && activity::app_kind(&pattern) == activity::AppKind::Essential {
                     return Err(format!("{pattern} belongs to the system or to Eclipse and stays usable."));
                 }
-                let entries = site_list(&mut inner.state.settings, list);
+                let settings = &mut inner.state.settings;
+                if let (true, Some(entries)) = (always, always_list(settings, list)) {
+                    entries.retain(|entry| *entry != pattern);
+                    entries.push(pattern.clone());
+                    entries.sort();
+                }
+                let entries = site_list(settings, list);
                 if entries.contains(&pattern) {
                     return Err(format!("{pattern} is already in this list."));
                 }
@@ -1062,13 +1161,44 @@ impl Engine {
                 true
             }
             UiAction::RemoveSite { list, pattern } => {
-                site_list(&mut inner.state.settings, list).retain(|entry| *entry != pattern);
+                let settings = &mut inner.state.settings;
+                site_list(settings, list).retain(|entry| *entry != pattern);
+                if let Some(entries) = always_list(settings, list) {
+                    entries.retain(|entry| *entry != pattern);
+                }
+                true
+            }
+            UiAction::SetAlways { list, pattern, always } => {
+                let settings = &mut inner.state.settings;
+                if !site_list(settings, list).contains(&pattern) {
+                    return Err("This entry was removed.".into());
+                }
+                let entries = always_list(settings, list).ok_or("This list has no such choice.")?;
+                entries.retain(|entry| *entry != pattern);
+                if always {
+                    entries.push(pattern);
+                    entries.sort();
+                }
                 true
             }
             UiAction::UpdateSettings { patch } => {
                 let settings = patched(&inner.state.settings, patch)?;
+                let same = same_decisions(&inner.state.settings, &settings);
+                if inner.locked() {
+                    refuse_locked_settings(&inner.state.settings, &settings)?;
+                }
                 inner.state.settings = settings;
+                !same
+            }
+            UiAction::ResetSettings {} => {
+                inner.state.settings.reset();
+                inner.retry += 1;
                 true
+            }
+            UiAction::ResetAdvanced {} => {
+                inner.state.settings.reset_advanced();
+                inner.retry += 1;
+                false
             }
             UiAction::AddExtensionId { id } => {
                 let id = id.trim().to_string();
@@ -1115,7 +1245,7 @@ impl Engine {
                 true
             }
             UiAction::SetUpBrowser { id } => {
-                self.set_up_browser(inner, &id)?;
+                self.set_up_browser(inner, &id, now)?;
                 false
             }
             UiAction::CheckHardware {} => {
@@ -1157,13 +1287,27 @@ impl Engine {
                     .map_err(|_| "Eclipse could not delete the saved decisions. Nothing was deleted.")?;
                 true
             }
+            UiAction::RemoveAllDecisions {} => {
+                inner
+                    .cache
+                    .clear()
+                    .map_err(|_| "Eclipse could not delete the saved decisions. Nothing was deleted.")?;
+                inner.state.overrides.clear();
+                for task in &mut inner.state.tasks {
+                    task.exceptions.clear();
+                }
+                true
+            }
             UiAction::DismissNotice {} => {
                 inner.notice = None;
                 false
             }
             UiAction::FinishOnboarding { consent } => {
-                inner.state.onboarded = true;
-                inner.state.settings.page_reading_consent = consent;
+                inner.state.onboarded = consent;
+                inner.state.settings.set_consent(consent);
+                if consent {
+                    inner.state.settings.ai_enabled = true;
+                }
                 true
             }
         };
@@ -1176,14 +1320,17 @@ impl Engine {
                 return Err(message);
             }
         }
-        inner.advance(now);
-        Ok(Change { reassess, erase })
+        let advanced = inner.advance(now);
+        Ok(Change { reassess: reassess || advanced, erase })
     }
 
     /// Paths come from a native file dialog, never from the web view.
     pub fn set_model_path(&self, path: &Path) -> Result<(), String> {
         crate::inference::gguf::inspect(path)?;
         let mut inner = self.lock();
+        if inner.locked() && inner.state.settings.model.model_path.is_some() {
+            return Err(LOCKED.into());
+        }
         let before = inner.state.clone();
         inner.state.settings.model.model_path = Some(path.to_string_lossy().into_owned());
         inner.retry += 1;
@@ -1193,10 +1340,33 @@ impl Engine {
     pub fn set_runtime_path(&self, path: &Path) -> Result<(), String> {
         crate::inference::llama::validate_runtime(path)?;
         let mut inner = self.lock();
+        if inner.locked() {
+            return Err(LOCKED.into());
+        }
         let before = inner.state.clone();
         inner.state.settings.model.runtime_path = Some(path.to_string_lossy().into_owned());
         inner.retry += 1;
         self.settle(&mut inner, before, Change::default())
+    }
+
+    /// For messages that are not essential. Shown only if the user wants them.
+    pub fn tell_news(&self, text: &str) {
+        self.lock().tell_news(text);
+        self.changes.send_modify(|count| *count += 1);
+    }
+
+    /// What keeps Eclipse from checking anything, in words for the status of the chatbar.
+    fn problem(&self, inner: &Inner) -> Option<String> {
+        let status = self.manager.status();
+        let text = match status.phase {
+            AiPhase::Failed => "The AI model could not be started.",
+            AiPhase::Suspended => "AI is paused to free memory.",
+            AiPhase::NoModel => "No usable AI model is selected.",
+            AiPhase::NoRuntime => "The llama.cpp runtime is missing.",
+            _ if !inner.state.settings.ai_enabled => "AI assessment is off.",
+            _ => return None,
+        };
+        Some(text.into())
     }
 
     pub fn set_notice(&self, notice: String) {
@@ -1224,7 +1394,7 @@ impl Engine {
 fn build_policy(inner: &Inner, manager: &InferenceManager) -> Policy {
     let settings = &inner.state.settings;
     let session = inner.state.session.as_ref().filter(|_| !inner.closing);
-    let strict_active = !inner.closing && (inner.focused() || settings.strict_outside_sessions);
+    let strict = inner.blocked_sites();
     let limits = inner.state.limits.iter().filter(|_| !inner.closing);
     let limits = limits.filter(|limit| limit.enabled && limit.kind == LimitKind::Website).map(|limit| PolicyLimit {
         id: limit.id.clone(),
@@ -1236,8 +1406,9 @@ fn build_policy(inner: &Inner, manager: &InferenceManager) -> Policy {
         revision: inner.revision,
         session_active: session.is_some(),
         session_ends_at: session.and_then(|session| session.ends_at),
-        strict: if strict_active { settings.strict_list.clone() } else { Vec::new() },
-        strict_always: strict_active && settings.strict_outside_sessions,
+        // Without a session, only the entries that always apply are left.
+        strict_always: !strict.is_empty() && !inner.in_focus(),
+        strict: strict.to_vec(),
         gate: inner.gate_covers(),
         limits: limits.collect(),
         has_tasks: !inner.state.active_tasks().is_empty(),
@@ -1301,9 +1472,8 @@ impl Inner {
 fn rule_for(inner: &Inner, context: &Context, page: &PageRef, address: &PageAddress, incognito: bool) -> RuleMatch {
     let settings = &inner.state.settings;
     let input = RuleInput {
-        session_active: inner.focused(),
-        strict_outside_sessions: settings.strict_outside_sessions && !inner.closing,
-        strict: &settings.strict_list,
+        active: inner.focused(),
+        strict: inner.blocked_sites(),
         limited: &inner.used_up(LimitKind::Website),
         whitelist: &settings.whitelist,
         privacy: &settings.privacy_list,
@@ -1328,11 +1498,7 @@ fn apply_rules(
         RuleMatch::Privacy => (Action::Allow, Source::Privacy, "This page is private and was not read."),
         RuleMatch::Whitelist => (Action::Allow, Source::Whitelist, "This website is on your whitelist."),
         RuleMatch::Override => (Action::Allow, Source::Override, "Your explanation for this page was accepted."),
-        RuleMatch::None if inner.gate_covers() => (
-            Action::Block,
-            Source::Gate,
-            "A scheduled focus session has begun. Tell Eclipse what you are working on, or skip the session.",
-        ),
+        RuleMatch::None if inner.gate_covers() => (Action::Block, Source::Gate, inner.gate_message()),
         RuleMatch::None => return None,
     };
     Some(plain(inner, action, source, message))
@@ -1363,8 +1529,8 @@ fn judged(
     let blocked = blocks(&inner.state.settings, label);
     let message = match label {
         Label::Productive => "This page fits your tasks.",
-        Label::Neutral if blocked => "Eclipse could not tell how this page helps with your tasks.",
-        Label::Neutral => "Eclipse could not tell what this page is about, so it is allowed.",
+        Label::Neutral if blocked => "Uncertain: Eclipse could not tell how this page helps with your task.",
+        Label::Neutral => "Uncertain: Eclipse could not tell what this page is about, so it is allowed.",
         Label::Unproductive => "This page does not seem to help with your current tasks.",
     };
     let action = if blocked { Action::Block } else { Action::Allow };
@@ -1378,6 +1544,7 @@ fn judged(
                 assessment_id: assessment_id.clone(),
                 title: input.page.title.clone(),
                 host: input.host.clone(),
+                address: desktop::app_of(page).map_or_else(|| page.url.clone(), |_| input.host.clone()),
                 application: desktop::app_of(page).is_some(),
                 label,
                 blocked_at: now_ms(),
@@ -1486,7 +1653,13 @@ fn clean_schedule(mut schedule: Schedule) -> Result<Schedule, String> {
     if schedule.days.is_empty() || schedule.days.iter().any(|day| *day > 6) {
         return Err("Choose at least one day.".into());
     }
-    if schedule.start_minute >= 1440 || schedule.end_minute >= 1440 || schedule.start_minute == schedule.end_minute {
+    if !(1..=1435).contains(&schedule.start_minute) {
+        return Err("A schedule can start between 0:01 and 23:55.".into());
+    }
+    if !(5..=1439).contains(&schedule.end_minute) {
+        return Err("A schedule can end between 0:05 and 23:59.".into());
+    }
+    if schedule.start_minute == schedule.end_minute {
         return Err("Choose different start and end times.".into());
     }
     Ok(schedule)
@@ -1498,7 +1671,101 @@ fn site_list(settings: &mut Settings, list: SiteList) -> &mut Vec<String> {
         SiteList::Whitelist => &mut settings.whitelist,
         SiteList::Privacy => &mut settings.privacy_list,
         SiteList::BlockedApps => &mut settings.strict_apps,
-        SiteList::AllowedApps => &mut settings.allowed_apps,
+    }
+}
+
+/// The entries that are blocked without a session too.
+fn always_list(settings: &mut Settings, list: SiteList) -> Option<&mut Vec<String>> {
+    match list {
+        SiteList::Strict => Some(&mut settings.always_sites),
+        SiteList::BlockedApps => Some(&mut settings.always_apps),
+        _ => None,
+    }
+}
+
+const LOCKED: &str = "This cannot be changed during a focus session.";
+
+/// Whether both lead to the same decisions, so that nothing has to be checked again.
+fn same_decisions(old: &Settings, new: &Settings) -> bool {
+    let plain = |settings: &Settings| {
+        let fresh = Settings::default();
+        Settings {
+            appearance: fresh.appearance,
+            always_show_chatbar: fresh.always_show_chatbar,
+            session_indicator: fresh.session_indicator,
+            notifications: fresh.notifications,
+            timer_with_task: fresh.timer_with_task,
+            check_updates: fresh.check_updates,
+            default_session_minutes: fresh.default_session_minutes,
+            keep_model_loaded: fresh.keep_model_loaded,
+            resources: fresh.resources,
+            ..settings.clone()
+        }
+    };
+    plain(old) == plain(new)
+}
+
+/// What would let a running session check less.
+fn refuse_locked_settings(old: &Settings, new: &Settings) -> Result<(), String> {
+    let locked = |settings: &Settings| {
+        let model = &settings.model;
+        (
+            settings.assessment_timeout_seconds,
+            (model.backend, model.gpu_layers, model.threads, model.context_tokens, model.load_timeout_seconds),
+            settings.resources.cooldown_seconds,
+        )
+    };
+    if locked(old) == locked(new) {
+        Ok(())
+    } else {
+        Err(LOCKED.into())
+    }
+}
+
+impl Inner {
+    /// The entries of the blocklist that apply now.
+    fn blocked_sites(&self) -> &[String] {
+        match (self.closing, self.in_focus()) {
+            (true, _) => &[],
+            (_, true) => &self.state.settings.strict_list,
+            _ => &self.state.settings.always_sites,
+        }
+    }
+
+    fn blocked_apps(&self) -> &[String] {
+        match (self.closing, self.in_focus()) {
+            (true, _) => &[],
+            (_, true) => &self.state.settings.strict_apps,
+            _ => &self.state.settings.always_apps,
+        }
+    }
+
+    fn refuse_weakening(&self, action: &UiAction) -> Result<(), String> {
+        let active = self.state.session.as_ref().and_then(|session| session.schedule_id.as_deref());
+        let refused = match action {
+            UiAction::ResetSettings {}
+            | UiAction::ResetAdvanced {}
+            | UiAction::ClearModel {}
+            | UiAction::ClearRuntime {}
+            | UiAction::RemoveSite { list: SiteList::Strict | SiteList::BlockedApps, .. }
+            | UiAction::SetAlways { always: false, .. } => true,
+            UiAction::UseModel { .. } => self.state.settings.model.model_path.is_some(),
+            UiAction::SaveSchedule { schedule } => active == Some(schedule.id.as_str()),
+            UiAction::RemoveSchedule { id } => active == Some(id.as_str()),
+            _ => false,
+        };
+        if refused {
+            Err(LOCKED.into())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn tell_news(&mut self, text: &str) {
+        if self.state.settings.notifications {
+            self.number += 1;
+            self.news = Some(News { number: self.number, text: text.into() });
+        }
     }
 }
 
@@ -1509,7 +1776,8 @@ fn patched(settings: &Settings, patch: Value) -> Result<Settings, String> {
         "whitelist",
         "privacyList",
         "strictApps",
-        "allowedApps",
+        "alwaysSites",
+        "alwaysApps",
         "extraExtensionIds",
         "modelPath",
         "runtimePath",

@@ -15,7 +15,6 @@ pub enum SiteList {
     Whitelist,
     Privacy,
     BlockedApps,
-    AllowedApps,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -24,6 +23,18 @@ pub enum UiAction {
     AddTask {
         title: String,
     },
+    /// The one thing the user does from now on, as entered in the chatbar. Starts a session, or
+    /// gives a running one another task as soon as that is accepted.
+    DeclareTask {
+        title: String,
+        minutes: Option<u32>,
+    },
+    /// Ends the check of a declared task. Its answer has no effect any more.
+    CancelTask {},
+    /// The user types a task, so they get more time before the screen is covered.
+    Typing {},
+    /// The task is finished before its time is over.
+    FinishTask {},
     UpdateTask {
         id: String,
         title: Option<String>,
@@ -39,6 +50,8 @@ pub enum UiAction {
         id: String,
     },
     RemoveFinishedTasks {},
+    /// Everything except what is in use now.
+    RemoveAllTasks {},
     /// The session begins when the current tasks are checked.
     StartSession {
         minutes: u32,
@@ -66,6 +79,14 @@ pub enum UiAction {
     AddSite {
         list: SiteList,
         pattern: String,
+        /// Blocked also without a session.
+        #[serde(default)]
+        always: bool,
+    },
+    SetAlways {
+        list: SiteList,
+        pattern: String,
+        always: bool,
     },
     RemoveSite {
         list: SiteList,
@@ -75,6 +96,8 @@ pub enum UiAction {
     UpdateSettings {
         patch: Value,
     },
+    ResetSettings {},
+    ResetAdvanced {},
     AddExtensionId {
         id: String,
     },
@@ -92,7 +115,7 @@ pub enum UiAction {
     RemoveException {
         id: String,
     },
-    /// Leaves a browser alone for a while, to install or repair its extension.
+    /// Opens a restricted browser for a while, to install or repair its extension.
     SetUpBrowser {
         id: String,
     },
@@ -114,6 +137,8 @@ pub enum UiAction {
     ClearRuntime {},
     RetryAi {},
     ClearCache {},
+    /// Saved decisions, temporary permissions and exceptions of tasks.
+    RemoveAllDecisions {},
     DismissNotice {},
     FinishOnboarding {
         consent: bool,
@@ -128,6 +153,30 @@ pub struct Gate {
     pub minutes: Option<u32>,
     pub schedule_id: Option<String>,
     pub ends_at: Option<Millis>,
+    /// No schedule: the user keeps AI active outside focus sessions.
+    pub open: bool,
+    /// The screen is covered until there is a task.
+    pub covered: bool,
+}
+
+/// The answer to a task from the chatbar.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Verdict {
+    /// Another number means another answer.
+    pub number: u64,
+    pub accepted: bool,
+    pub message: String,
+    /// The rejected task, which the user can still keep.
+    pub task: Option<String>,
+}
+
+/// A message that is not essential. Exists only if the user wants them.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct News {
+    pub number: u64,
+    pub text: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -178,10 +227,12 @@ pub struct Restriction {
 #[serde(rename_all = "camelCase")]
 pub enum BrowserState {
     Connected,
-    /// Connected, but the extension does not react.
-    Silent,
-    /// Also while the browser is closed.
+    /// The extension worked before. Also while the browser is closed.
     Disconnected,
+    /// The extension never answered from this browser.
+    NotInstalled,
+    /// Connected, but it may not work in private windows.
+    Incomplete,
     Unsupported,
 }
 
@@ -196,8 +247,13 @@ pub struct BrowserStatus {
     pub state: BrowserState,
     /// Whether the extension may work in private windows, if known.
     pub private_access: Option<bool>,
+    /// The browser is restricted when it is used.
+    pub restricted: bool,
     /// Left to set the extension up without being minimized.
     pub setup_seconds: Option<u64>,
+    /// How often the browser can still be opened for a setup, and when that begins again.
+    pub passes_left: u32,
+    pub passes_again: Option<Millis>,
 }
 
 /// A blocked page or application. It is kept in memory only.
@@ -208,6 +264,8 @@ pub struct BlockedPage {
     pub title: String,
     /// The website, or the name of the application.
     pub host: String,
+    /// The address without its query, or the name again.
+    pub address: String,
     pub application: bool,
     pub label: Label,
     pub blocked_at: Millis,
@@ -236,6 +294,9 @@ pub struct CatalogModel {
     pub quantization: &'static str,
     pub license: &'static str,
     pub megabytes: u64,
+    /// Estimated for the processor alone, and for a dedicated GPU that holds everything.
+    pub ram_mib: u64,
+    pub vram_mib: u64,
     /// Correct decisions in the evaluation, of `decisions`.
     pub correct: u32,
     pub decisions: u32,
@@ -264,6 +325,14 @@ pub struct Snapshot {
     pub tasks: Vec<Task>,
     pub session: Option<Session>,
     pub gate: Option<Gate>,
+    /// A task from the chatbar is being checked.
+    pub checking_task: bool,
+    pub verdict: Option<Verdict>,
+    pub news: Option<News>,
+    /// Settings that would weaken the running focus session cannot be changed.
+    pub locked: bool,
+    /// Why nothing is checked at the moment although it should be.
+    pub problem: Option<String>,
     pub limits: Vec<LimitStatus>,
     /// Applications can be observed on this system.
     pub desktop_supported: bool,

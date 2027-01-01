@@ -301,6 +301,12 @@ fn whole_vram(request: &Request) -> u64 {
     request.model_mib.saturating_sub(request.layout.ram_only_mib) + GPU_WORK_MIB + context_mib(request)
 }
 
+/// RAM for the processor alone, and memory of a dedicated GPU that holds the whole model. Estimated
+/// in the same way as before a start.
+pub fn needs(request: &Request) -> (u64, u64) {
+    (cpu_ram(request, request.pinned_runtime, false), whole_vram(request))
+}
+
 /// The ways to use one GPU, the one with the least RAM first. An error explains a lack of
 /// GPU memory.
 fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<Vec<Attempt>, String> {

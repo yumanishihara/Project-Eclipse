@@ -12,10 +12,11 @@ For the next session: read [AGENTS.md](../../AGENTS.md), the [instructions](<Pha
 ## Done
 
 - Reference material read, repository audited, plan and requirement IDs ECL-070 to ECL-091.
+- Engine of stages 2, 3 and 4: settings version 2 with migration, locks, tasks from the chatbar, the 30 second rule, leisure periods, browser states with temporary access, news and texts of the screening box.
 
 ## In progress
 
-- Settings model version 2 with migration.
+- Stage 1: name, icons and theme. Stage 2: settings window and first start.
 
 ## Remaining
 
@@ -27,6 +28,7 @@ For the next session: read [AGENTS.md](../../AGENTS.md), the [instructions](<Pha
 | --- | --- | --- |
 | Baseline `32f4c5d` | `npm test` | 190 passed |
 | Baseline | `cargo test -p eclipse-core --features mock-provider` | 231 passed |
+| Engine | the same, and `cargo clippy` with `-D warnings` | 252 passed (mock model), no warnings |
 
 ## Problems
 
@@ -34,7 +36,7 @@ None open.
 
 ## Exact next action
 
-Implement the settings model in `apps/desktop/core/src/model.rs` and `store.rs`.
+Rename the product in all visible places, make the icons from the supplied logos, then build the windows in `apps/desktop/ui` and `apps/desktop/src-tauri`.
 
 ## Resumption
 

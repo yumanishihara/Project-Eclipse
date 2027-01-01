@@ -2,8 +2,8 @@
 //!
 //! Priority, first match wins:
 //!
-//! 1. Blocking is not active: allow.
-//! 2. Strict blocklist: block. Neither AI, a whitelist entry nor a dispute overrides it.
+//! 1. Nothing of the following applies now: allow.
+//! 2. An entry of the blocklist that applies now: block. Neither AI, a whitelist entry nor a dispute overrides it.
 //! 3. Used-up daily limit: block, also outside sessions. The user set it, so nothing
 //!    overrides it either.
 //! 4. Privacy exclusion: allow, and never read the page.
@@ -39,8 +39,9 @@ pub enum RuleMatch {
 }
 
 pub struct RuleInput<'a> {
-    pub session_active: bool,
-    pub strict_outside_sessions: bool,
+    /// Pages are compared with a task, or wait for one.
+    pub active: bool,
+    /// The entries of the blocklist that apply now.
     pub strict: &'a [String],
     /// Websites whose daily limit is used up.
     pub limited: &'a [String],
@@ -51,11 +52,11 @@ pub struct RuleInput<'a> {
 }
 
 pub fn evaluate(input: &RuleInput, page: &PageAddress) -> RuleMatch {
-    if (input.session_active || input.strict_outside_sessions) && matches_any(input.strict, page) {
+    if matches_any(input.strict, page) {
         RuleMatch::Strict
     } else if matches_any(input.limited, page) {
         RuleMatch::Limit
-    } else if !input.session_active {
+    } else if !input.active {
         RuleMatch::Inactive
     } else if matches_any(input.privacy, page) || (input.builtin_privacy && is_sensitive(page)) {
         RuleMatch::Privacy
@@ -287,16 +288,7 @@ mod tests {
     }
 
     fn input<'a>(strict: &'a [String], whitelist: &'a [String], privacy: &'a [String]) -> RuleInput<'a> {
-        RuleInput {
-            session_active: true,
-            strict_outside_sessions: false,
-            strict,
-            limited: &[],
-            whitelist,
-            privacy,
-            builtin_privacy: true,
-            has_override: false,
-        }
+        RuleInput { active: true, strict, limited: &[], whitelist, privacy, builtin_privacy: true, has_override: false }
     }
 
     #[test]
@@ -371,13 +363,13 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_blocked_without_a_session_unless_requested() {
+    fn without_a_session_only_entries_that_always_apply_block() {
         let sites = list(&["example.com"]);
         let none = Vec::new();
-        let mut inactive = input(&sites, &none, &none);
-        inactive.session_active = false;
+        let mut inactive = input(&none, &none, &none);
+        inactive.active = false;
         assert_eq!(evaluate(&inactive, &page("https://example.com/")), RuleMatch::Inactive);
-        inactive.strict_outside_sessions = true;
+        inactive.strict = &sites;
         assert_eq!(evaluate(&inactive, &page("https://example.com/")), RuleMatch::Strict);
         assert_eq!(evaluate(&inactive, &page("https://other.test/")), RuleMatch::Inactive);
     }
@@ -391,10 +383,10 @@ mod tests {
             let mut limited = input(&none, &sites, &sites);
             limited.limited = &sites;
             limited.has_override = true;
-            limited.session_active = session_active;
+            limited.active = session_active;
             assert_eq!(evaluate(&limited, &target), RuleMatch::Limit);
             limited.strict = &sites;
-            assert_eq!(evaluate(&limited, &target) == RuleMatch::Strict, session_active);
+            assert_eq!(evaluate(&limited, &target), RuleMatch::Strict);
         }
     }
 

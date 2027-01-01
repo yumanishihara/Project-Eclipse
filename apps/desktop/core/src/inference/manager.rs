@@ -97,12 +97,20 @@ pub struct RuntimeDetails {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Demand {
     pub enabled: bool,
-    /// A session needs AI now.
+    /// A session needs AI now. Nothing is classified without this.
     pub wanted: bool,
+    /// The model stays loaded even if nothing needs it.
+    pub resident: bool,
     pub model: ModelConfig,
     pub resources: ResourceConfig,
     /// Increased by "Try again" to discard earlier failures.
     pub retry: u32,
+}
+
+impl Demand {
+    fn needed(&self) -> bool {
+        self.wanted || self.resident
+    }
 }
 
 #[derive(Default)]
@@ -151,6 +159,7 @@ impl InferenceManager {
         let demand = Demand {
             enabled: false,
             wanted: false,
+            resident: false,
             model: ModelConfig::default(),
             resources: ResourceConfig::default(),
             retry: 0,
@@ -373,7 +382,7 @@ impl InferenceManager {
     /// Ends when a transition to `demand` is not needed any more.
     async fn obsolete(&self, demand: &Demand, loading: bool) {
         let same = |now: &Demand| {
-            now.enabled && (now.wanted || !loading) && now.model == demand.model && now.retry == demand.retry
+            now.enabled && (now.needed() || !loading) && now.model == demand.model && now.retry == demand.retry
         };
         if self.demand.subscribe().wait_for(|now| !same(now)).await.is_err() {
             std::future::pending::<()>().await;
@@ -425,6 +434,7 @@ impl InferenceManager {
         self.set_demand(|demand| {
             demand.enabled = false;
             demand.wanted = false;
+            demand.resident = false;
         });
         let _lifecycle = self.lifecycle.lock().await;
         self.unload().await;
@@ -450,7 +460,8 @@ impl InferenceManager {
         let config_changed = life.applied.as_ref().is_none_or(|applied| {
             applied.model != demand.model || applied.retry != demand.retry || applied.enabled != demand.enabled
         });
-        let begins = demand.wanted && life.applied.as_ref().is_some_and(|applied| !applied.wanted);
+        let begins = (demand.wanted && life.applied.as_ref().is_some_and(|applied| !applied.wanted))
+            || (demand.needed() && life.applied.as_ref().is_some_and(|applied| !applied.needed()));
         life.applied = Some(demand.clone());
         if config_changed {
             self.unload().await;
@@ -475,10 +486,10 @@ impl InferenceManager {
 
         let must_wait =
             life.failures >= MAX_START_FAILURES || life.not_before.is_some_and(|time| Instant::now() < time);
-        if !self.check(&mut life, &demand, demand.wanted && !must_wait).await {
+        if !self.check(&mut life, &demand, demand.needed() && !must_wait).await {
             return;
         }
-        if !demand.wanted {
+        if !demand.needed() {
             // A failure stays visible until a session needs AI again.
             if self.status.borrow().phase != AiPhase::Failed {
                 self.report(AiPhase::Idle, None);
@@ -492,7 +503,7 @@ impl InferenceManager {
     }
 
     async fn supervise_loaded(&self, life: &mut Lifecycle, demand: &Demand, runtime: Arc<dyn Classifier>) {
-        if !demand.wanted {
+        if !demand.needed() {
             let since = *life.unwanted_since.get_or_insert_with(Instant::now);
             if since.elapsed() >= Duration::from_secs(demand.resources.release_delay_seconds.into()) {
                 self.unload().await;
@@ -827,6 +838,10 @@ mod tests {
             demand.enabled = true;
             demand.wanted = true;
             demand.model.model_path = Some("mock.gguf".into());
+            // These tests measure the mechanism, independent of the values that the user finds.
+            demand.model.load_timeout_seconds = 180;
+            demand.resources.cooldown_seconds = 120;
+            demand.resources.release_delay_seconds = 0;
         });
         manager
     }
@@ -951,6 +966,7 @@ mod tests {
                     demand.wanted = wanted;
                     demand.model.model_path = Some("folder/mock.gguf".into());
                     demand.model.backend = mode;
+                    demand.resources.release_delay_seconds = 0;
                 })
             };
             for round in 1..=3 {

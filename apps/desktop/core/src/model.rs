@@ -31,8 +31,12 @@ pub enum TaskCheck {
     Unchecked,
     /// AI found it clear and productive.
     Accepted,
-    /// AI did not, so the user has to change or confirm it.
+    /// AI did not understand it, so the user has to change or confirm it.
     Unclear,
+    /// AI found it clear but not productive. Also to be changed or confirmed.
+    Unproductive,
+    /// The same, declared for a leisure period. Valid only there.
+    Recreational,
     /// The user confirmed it.
     Confirmed,
     /// AI was not available. It is valid for this session and checked again for the next one.
@@ -79,11 +83,30 @@ pub struct Exception {
 }
 
 impl Task {
+    /// A new one that the user works on now.
+    pub fn new(id: String, title: String, now: Millis) -> Self {
+        Self {
+            id,
+            title,
+            active: true,
+            done: false,
+            check: TaskCheck::Unchecked,
+            created_at: now,
+            summary: String::new(),
+            sessions: 0,
+            last_used: None,
+            exceptions: Vec::new(),
+        }
+    }
     pub fn is_current(&self) -> bool {
         self.active && !self.done
     }
     pub fn is_valid(&self) -> bool {
         matches!(self.check, TaskCheck::Accepted | TaskCheck::Confirmed | TaskCheck::NotChecked)
+    }
+    /// AI did not accept it.
+    pub fn is_rejected(&self) -> bool {
+        matches!(self.check, TaskCheck::Unclear | TaskCheck::Unproductive)
     }
 }
 
@@ -116,6 +139,9 @@ pub struct Session {
     /// Set when a schedule started the session.
     #[serde(default)]
     pub schedule_id: Option<String>,
+    /// A period with a recreational task, for users who keep AI active outside focus sessions.
+    #[serde(default)]
+    pub leisure: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -161,11 +187,21 @@ pub struct Override {
 #[serde(rename_all = "lowercase")]
 pub enum AssessingDisplay {
     /// A small label in the corner; the page stays usable.
-    #[default]
     Indicator,
     /// The page is covered until the decision arrives.
     Overlay,
+    #[default]
     None,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    /// Follows the device.
+    #[default]
+    System,
+    Light,
+    Dark,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,7 +243,7 @@ impl Default for ModelConfig {
             threads: None,
             context_tokens: 2048,
             max_output_tokens: 24,
-            load_timeout_seconds: 180,
+            load_timeout_seconds: 60,
         }
     }
 }
@@ -247,8 +283,8 @@ impl Default for ResourceConfig {
             // were token embeddings, which Eclipse puts on the GPU (evaluations/results).
             gpu_host_ram_mib: 640,
             sustained_seconds: 6,
-            cooldown_seconds: 120,
-            release_delay_seconds: 0,
+            cooldown_seconds: 60,
+            release_delay_seconds: 30,
             idle_unload_seconds: None,
         }
     }
@@ -257,12 +293,25 @@ impl Default for ResourceConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub appearance: Appearance,
+    /// The chatbar stays open, so there is no chevron.
+    pub always_show_chatbar: bool,
+    pub session_indicator: bool,
+    /// Only for messages that are not essential. Errors and restrictions are always shown.
+    pub notifications: bool,
+    /// The menu bar of macOS shows the task next to the time.
+    pub timer_with_task: bool,
+    pub check_updates: bool,
+    /// Blocked websites, and the ones among them that are also blocked without a session.
     pub strict_list: Vec<String>,
+    pub always_sites: Vec<String>,
+    /// From earlier versions. Entries can only be removed.
     pub whitelist: Vec<String>,
     pub privacy_list: Vec<String>,
     /// Also protect well-known sensitive sites and private network addresses.
     pub builtin_privacy: bool,
-    pub strict_outside_sessions: bool,
+    /// A task is declared and used outside focus sessions too.
+    pub evaluate_outside_sessions: bool,
     /// The user agreed that page text may be read during focus sessions.
     pub page_reading_consent: bool,
     /// The user agreed that Eclipse may see which application is in the foreground, for
@@ -270,9 +319,9 @@ pub struct Settings {
     pub application_monitoring: bool,
     /// The user also agreed that window titles are read during sessions.
     pub window_titles: bool,
-    /// Applications that are always blocked during sessions, and ones that never are.
+    /// Blocked applications, and the ones among them that are also blocked without a session.
     pub strict_apps: Vec<String>,
-    pub allowed_apps: Vec<String>,
+    pub always_apps: Vec<String>,
     pub ai_enabled: bool,
     pub block_neutral: bool,
     pub assessing_display: AssessingDisplay,
@@ -281,6 +330,7 @@ pub struct Settings {
     pub cache_hours: u32,
     pub override_minutes: u32,
     pub default_session_minutes: u32,
+    pub keep_model_loaded: bool,
     pub model: ModelConfig,
     pub resources: ResourceConfig,
     /// Chrome extension IDs allowed besides the official one.
@@ -290,27 +340,35 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            appearance: Appearance::System,
+            always_show_chatbar: false,
+            session_indicator: true,
+            notifications: false,
+            timer_with_task: false,
+            check_updates: true,
             // The five sites the extension has always offered to block.
             strict_list: ["facebook.com", "instagram.com", "tiktok.com", "x.com", "youtube.com"]
                 .map(String::from)
                 .to_vec(),
+            always_sites: Vec::new(),
             whitelist: Vec::new(),
             privacy_list: Vec::new(),
             builtin_privacy: true,
-            strict_outside_sessions: false,
+            evaluate_outside_sessions: false,
             page_reading_consent: false,
             application_monitoring: false,
             window_titles: false,
             strict_apps: Vec::new(),
-            allowed_apps: Vec::new(),
+            always_apps: Vec::new(),
             ai_enabled: true,
             block_neutral: false,
-            assessing_display: AssessingDisplay::Indicator,
+            assessing_display: AssessingDisplay::None,
             excerpt_chars: 1000,
             assessment_timeout_seconds: 20,
             cache_hours: 12,
             override_minutes: 60,
-            default_session_minutes: 50,
+            default_session_minutes: 60,
+            keep_model_loaded: false,
             model: ModelConfig::default(),
             resources: ResourceConfig::default(),
             extra_extension_ids: Vec::new(),
@@ -319,17 +377,58 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The user agreed to everything that Eclipse needs to cover websites and applications.
+    pub fn consent(&self) -> bool {
+        self.page_reading_consent && self.application_monitoring && self.window_titles
+    }
+
+    pub fn set_consent(&mut self, agreed: bool) {
+        (self.page_reading_consent, self.application_monitoring, self.window_titles) = (agreed, agreed, agreed);
+    }
+
+    /// The settings of a new installation, except for the lists of the user, what they agreed to
+    /// and the model they chose.
+    pub fn reset(&mut self) {
+        let fresh = Self::default();
+        let old = std::mem::take(self);
+        *self = Self {
+            strict_list: old.strict_list,
+            always_sites: old.always_sites,
+            whitelist: old.whitelist,
+            privacy_list: old.privacy_list,
+            strict_apps: old.strict_apps,
+            always_apps: old.always_apps,
+            page_reading_consent: old.page_reading_consent,
+            application_monitoring: old.application_monitoring,
+            window_titles: old.window_titles,
+            extra_extension_ids: old.extra_extension_ids,
+            model: ModelConfig { model_path: old.model.model_path, ..fresh.model },
+            ..fresh
+        };
+    }
+
+    /// Everything on the page "Advanced".
+    pub fn reset_advanced(&mut self) {
+        let fresh = Self::default();
+        self.model =
+            ModelConfig { model_path: self.model.model_path.take(), backend: self.model.backend, ..fresh.model };
+        self.resources = fresh.resources;
+    }
+
     /// Forces every number into a range the application can work with.
     pub fn clamp(&mut self) {
+        self.builtin_privacy = true;
+        self.always_sites.retain(|entry| self.strict_list.contains(entry));
+        self.always_apps.retain(|entry| self.strict_apps.contains(entry));
         self.excerpt_chars = self.excerpt_chars.clamp(0, 4000);
-        self.assessment_timeout_seconds = self.assessment_timeout_seconds.clamp(3, 120);
+        self.assessment_timeout_seconds = self.assessment_timeout_seconds.clamp(MIN_CHECK_SECONDS, 120);
         self.cache_hours = self.cache_hours.clamp(0, 168);
         self.override_minutes = self.override_minutes.clamp(5, 480);
-        self.default_session_minutes = self.default_session_minutes.clamp(1, 720);
+        self.default_session_minutes = self.default_session_minutes.clamp(1, 1440);
         let model = &mut self.model;
-        model.context_tokens = model.context_tokens.clamp(1024, 32768);
+        model.context_tokens = model.context_tokens.clamp(MIN_CONTEXT_TOKENS, 32768);
         model.max_output_tokens = model.max_output_tokens.clamp(8, 256);
-        model.load_timeout_seconds = model.load_timeout_seconds.clamp(10, 900);
+        model.load_timeout_seconds = model.load_timeout_seconds.clamp(30, 900);
         model.threads = model.threads.map(|threads| threads.clamp(1, 128));
         model.gpu_layers = model.gpu_layers.map(|layers| layers.min(999));
         let resources = &mut self.resources;
@@ -338,12 +437,12 @@ impl Settings {
         resources.vram_margin_mib = resources.vram_margin_mib.clamp(128, 65536);
         resources.gpu_host_ram_mib = resources.gpu_host_ram_mib.clamp(256, 65536);
         resources.sustained_seconds = resources.sustained_seconds.clamp(1, 120);
-        resources.cooldown_seconds = resources.cooldown_seconds.clamp(10, 3600);
+        resources.cooldown_seconds = resources.cooldown_seconds.clamp(30, 120);
         // A value the user chose stays. The earlier default is replaced by the new one.
         if let Some(seconds) = resources.idle_unload_seconds.take().filter(|seconds| *seconds != 60) {
             resources.release_delay_seconds = seconds;
         }
-        resources.release_delay_seconds = resources.release_delay_seconds.min(3600);
+        resources.release_delay_seconds = resources.release_delay_seconds.clamp(10, 3600);
     }
 }
 
@@ -361,9 +460,28 @@ pub struct Persisted {
     pub limits: Vec<UsageLimit>,
     pub dismissed: Vec<Dismissed>,
     pub overrides: Vec<Override>,
+    pub browsers: Vec<BrowserRecord>,
 }
 
-pub const SCHEMA_VERSION: u32 = 1;
+/// What has to be remembered about the extension in one browser. Contains no activity.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BrowserRecord {
+    pub id: String,
+    /// The extension has worked there before.
+    pub installed: bool,
+    /// How often the browser was opened for a while without it.
+    pub passes: u32,
+    pub pass_until: Option<Millis>,
+    /// When the count begins again.
+    pub reset_at: Option<Millis>,
+}
+
+pub const SCHEMA_VERSION: u32 = 2;
+/// A shorter limit would end checks that only have to wait for a slow processor.
+pub const MIN_CHECK_SECONDS: u32 = 10;
+/// The smallest context that holds every page of ordinary length with one task.
+pub const MIN_CONTEXT_TOKENS: u32 = 1024;
 
 impl Default for Persisted {
     fn default() -> Self {
@@ -378,6 +496,7 @@ impl Default for Persisted {
             limits: Vec::new(),
             dismissed: Vec::new(),
             overrides: Vec::new(),
+            browsers: Vec::new(),
         }
     }
 }
@@ -387,9 +506,15 @@ impl Persisted {
         self.tasks.iter().filter(|task| task.is_current()).map(|task| task.title.clone()).collect()
     }
 
+    /// A current task that decisions may be based on.
+    pub fn is_usable(&self, task: &Task) -> bool {
+        let leisure = self.session.as_ref().is_some_and(|session| session.leisure);
+        task.is_current() && (task.is_valid() || (leisure && task.check == TaskCheck::Recreational))
+    }
+
     /// The tasks decisions are based on.
     pub fn valid_tasks(&self) -> Vec<String> {
-        self.tasks.iter().filter(|task| task.is_current() && task.is_valid()).map(|task| task.title.clone()).collect()
+        self.tasks.iter().filter(|task| self.is_usable(task)).map(|task| task.title.clone()).collect()
     }
 }
 

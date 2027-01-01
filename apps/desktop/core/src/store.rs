@@ -119,12 +119,50 @@ fn migrate(mut value: Value) -> Result<Value, String> {
         return Err("The settings file was written by a newer version of Eclipse.".into());
     }
     while version < u64::from(SCHEMA_VERSION) {
-        // Version 0 has no version number and otherwise the same layout. Add a
-        // match on `version` here when the layout changes.
+        // Version 0 has no version number and otherwise the same layout as 1.
+        if version == 1 {
+            to_version_2(object);
+        }
         version += 1;
         object.insert("schemaVersion".into(), version.into());
     }
     Ok(value)
+}
+
+/// Values that the user chose stay. A value that equals an earlier default was most likely never
+/// chosen, so it follows the new default.
+fn to_version_2(state: &mut serde_json::Map<String, Value>) {
+    let Some(settings) = state.get_mut("settings").and_then(Value::as_object_mut) else { return };
+    fn follow(object: &mut serde_json::Map<String, Value>, name: &str, old: Value) {
+        if object.get(name) == Some(&old) {
+            object.remove(name);
+        }
+    }
+    follow(settings, "defaultSessionMinutes", 50.into());
+    follow(settings, "assessingDisplay", "indicator".into());
+    if let Some(model) = settings.get_mut("model").and_then(Value::as_object_mut) {
+        follow(model, "loadTimeoutSeconds", 180.into());
+    }
+    if let Some(resources) = settings.get_mut("resources").and_then(Value::as_object_mut) {
+        follow(resources, "cooldownSeconds", 120.into());
+        follow(resources, "releaseDelaySeconds", 0.into());
+    }
+    // One switch for everything became a choice for each entry.
+    if settings.remove("strictOutsideSessions") == Some(true.into()) {
+        for (list, always) in [("strictList", "alwaysSites"), ("strictApps", "alwaysApps")] {
+            if let Some(entries) = settings.get(list).cloned() {
+                settings.insert(always.into(), entries);
+            }
+        }
+    }
+    settings.remove("allowedApps");
+    // What was optional is now necessary. Whoever had not allowed all of it is asked once more.
+    let allowed = |name: &str| settings.get(name) == Some(&true.into());
+    let all = ["pageReadingConsent", "applicationMonitoring", "windowTitles"].iter().all(|name| allowed(name))
+        && settings.get("aiEnabled") != Some(&false.into());
+    if !all {
+        state.insert("onboarded".into(), false.into());
+    }
 }
 
 /// A file edited by hand must not bring the application into an invalid state.
@@ -132,8 +170,10 @@ fn sanitize(state: &mut Persisted) {
     if state.install_key.len() < 32 {
         state.install_key = crate::util::random_hex(32);
     }
-    state.settings.clamp();
-    for list in [&mut state.settings.strict_list, &mut state.settings.whitelist, &mut state.settings.privacy_list] {
+    let settings = &mut state.settings;
+    for list in
+        [&mut settings.strict_list, &mut settings.always_sites, &mut settings.whitelist, &mut settings.privacy_list]
+    {
         let mut clean: Vec<String> =
             list.iter().filter_map(|entry| crate::rules::normalize_pattern(entry).ok()).collect();
         clean.sort();
@@ -141,6 +181,7 @@ fn sanitize(state: &mut Persisted) {
         clean.truncate(crate::model::MAX_LIST_ENTRIES);
         *list = clean;
     }
+    state.settings.clamp();
     state.settings.extra_extension_ids.retain(|id| crate::registration::valid_extension_id(id));
     state.schedules.retain(|schedule| {
         schedule.start_minute < 1440 && schedule.end_minute < 1440 && schedule.days.iter().all(|day| *day < 7)
@@ -264,5 +305,62 @@ mod tests {
         fs::write(directory.path().join("state.json"), r#"{"schemaVersion":99}"#).unwrap();
         assert!(store.load().notice.unwrap().contains("newer version"));
         assert!(!directory.path().join("state.json").exists());
+    }
+
+    #[test]
+    fn settings_of_an_earlier_version_keep_what_the_user_chose() {
+        let (directory, store) = store();
+        let load = |settings: Value| {
+            let state = serde_json::json!({
+                "schemaVersion": 1, "installKey": "k".repeat(64), "onboarded": true, "settings": settings,
+                "tasks": [{ "id": "1", "title": "Biology", "sessions": 4 }],
+                "schedules": [{ "id": "s", "name": "Night", "days": [0], "startMinute": 1320, "endMinute": 60, "enabled": true }]
+            });
+            fs::write(directory.path().join("state.json"), state.to_string()).unwrap();
+            let loaded = store.load();
+            assert!(loaded.notice.is_none());
+            loaded.state
+        };
+        let consent = [("pageReadingConsent", true), ("applicationMonitoring", true), ("windowTitles", true)];
+        let with = |mut settings: Value| {
+            for (name, value) in consent {
+                settings[name] = value.into();
+            }
+            settings
+        };
+        // Earlier defaults follow the new ones.
+        let old = load(with(serde_json::json!({
+            "defaultSessionMinutes": 50, "assessingDisplay": "indicator", "allowedApps": ["music"],
+            "model": { "loadTimeoutSeconds": 180, "modelPath": "a.gguf" },
+            "resources": { "cooldownSeconds": 120, "releaseDelaySeconds": 0 }
+        })));
+        let fresh = Persisted::default().settings;
+        assert_eq!(old.schema_version, SCHEMA_VERSION);
+        assert_eq!(old.settings.default_session_minutes, 60);
+        assert_eq!(old.settings.assessing_display, fresh.assessing_display);
+        assert_eq!(old.settings.resources, fresh.resources);
+        assert_eq!(
+            (old.settings.model.load_timeout_seconds, old.settings.model.model_path.as_deref()),
+            (60, Some("a.gguf"))
+        );
+        assert!(old.onboarded);
+        assert_eq!((old.tasks[0].sessions, old.schedules[0].start_minute, old.schedules[0].end_minute), (4, 1320, 60));
+        // Chosen values stay, inside of the new limits.
+        let own = load(with(serde_json::json!({
+            "defaultSessionMinutes": 45, "assessingDisplay": "overlay", "strictOutsideSessions": true,
+            "strictList": ["a.example", "b.example"], "strictApps": ["game"], "privacyList": ["mine.example"],
+            "model": { "loadTimeoutSeconds": 240 }, "resources": { "cooldownSeconds": 600, "releaseDelaySeconds": 90 }
+        })));
+        assert_eq!(own.settings.default_session_minutes, 45);
+        assert_eq!(own.settings.always_sites, ["a.example", "b.example"]);
+        assert_eq!(
+            (own.settings.always_apps, own.settings.privacy_list),
+            (vec!["game".to_string()], vec!["mine.example".to_string()])
+        );
+        assert_eq!((own.settings.model.load_timeout_seconds, own.settings.resources.cooldown_seconds), (240, 120));
+        assert_eq!(own.settings.resources.release_delay_seconds, 90);
+        // Whoever had not allowed everything is asked before more is observed.
+        let partly = load(serde_json::json!({ "pageReadingConsent": true }));
+        assert!(!partly.onboarded && !partly.settings.application_monitoring && partly.settings.page_reading_consent);
     }
 }

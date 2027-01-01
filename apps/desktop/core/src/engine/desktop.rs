@@ -2,7 +2,8 @@
 //!
 //! The same tasks, rules, cache, model and disputes apply as for websites. What differs is
 //! what is known: the name of the program and, if the user allowed it, the window title.
-//! Without a session only the name is read, and only while an explicit rule needs it.
+//! Without a session only the name is read, for browsers without their extension, for the entries
+//! that are always blocked and for limits.
 
 use super::*;
 use crate::activity::{app_kind, app_name, stable_title, AppKind, Cooldown, Desktop, Foreground};
@@ -71,6 +72,20 @@ pub struct Indicator {
     /// The window of the application, to choose the screen. Only the platform understands it.
     #[serde(skip)]
     pub window: isize,
+}
+
+/// Ends the message about the check of a page, also if the request was dropped.
+pub(super) struct PageCheck<'a> {
+    engine: &'a Engine,
+    key: String,
+}
+
+impl Drop for PageCheck<'_> {
+    fn drop(&mut self) {
+        let mut inner = self.engine.lock();
+        inner.page_checks.retain(|(key, _)| *key != self.key);
+        self.engine.show_indicator(&inner, Instant::now());
+    }
 }
 
 struct InUse {
@@ -147,7 +162,8 @@ impl Inner {
         settings.application_monitoring
             && !self.closing
             && (self.focused()
-                || (settings.strict_outside_sessions && !settings.strict_apps.is_empty())
+                || self.state.onboarded
+                || !settings.always_apps.is_empty()
                 || self.state.limits.iter().any(|limit| limit.enabled && limit.kind == LimitKind::Application))
     }
 
@@ -158,7 +174,6 @@ impl Inner {
             && self.state.session.is_some()
             && !self.state.valid_tasks().is_empty()
             && app_kind(app) == AppKind::Ordinary
-            && !settings.allowed_apps.iter().any(|allowed| allowed == app)
     }
 
     /// The order is the same as for websites.
@@ -169,33 +184,23 @@ impl Inner {
         if !settings.application_monitoring || self.closing || kind == AppKind::Essential {
             return AppRule::Allow;
         }
-        if (self.focused() || settings.strict_outside_sessions) && listed(&settings.strict_apps) {
+        if listed(self.blocked_apps()) {
             return AppRule::Block(Source::Strict, format!("{name} is on your list of blocked applications."));
         }
         if listed(&self.used_up(LimitKind::Application)) {
             return AppRule::Block(Source::Limit, format!("Your time for {name} is used up for today."));
         }
-        if !self.focused() || kind == AppKind::Private || listed(&settings.allowed_apps) {
-            return AppRule::Allow;
-        }
         if kind == AppKind::Browser {
-            return match self.browsers.lacks_extension(app, now) {
-                Some(browser) => AppRule::Block(
-                    Source::Browser,
-                    format!(
-                        "{0} is not connected to Eclipse, so websites in it cannot be covered during a session. \
-                         Set up the extension of {0}, use another browser, or end the session.",
-                        browser.name
-                    ),
-                ),
+            return match self.uncovered_browser(app, now) {
+                Some(message) => AppRule::Block(Source::Browser, message),
                 None => AppRule::Allow,
             };
         }
+        if !self.focused() || kind == AppKind::Private {
+            return AppRule::Allow;
+        }
         if self.gate_covers() {
-            return AppRule::Block(
-                Source::Gate,
-                format!("A scheduled session has begun. Declare your task or skip the session to use {name}."),
-            );
+            return AppRule::Block(Source::Gate, format!("{} {name} opens afterwards.", self.gate_message()));
         }
         if self.has_override(&app_ref(app), context) || context.session_id.is_none() {
             return AppRule::Allow;
@@ -252,15 +257,15 @@ impl Engine {
 
     pub(super) fn show_indicator(&self, inner: &Inner, now: Instant) {
         let state = &inner.desktop;
-        let display = inner.state.settings.assessing_display;
-        let shown = state.current.as_ref().filter(|_| inner.looks()).and_then(|current| {
-            let (text, checking) = match (&state.asking, &state.note) {
-                (Some(asking), _) if display != AssessingDisplay::None => (format!("Checking {}…", asking.name), true),
-                (None, Some((text, until))) if now < *until => (text.clone(), false),
-                _ => return None,
-            };
-            Some(Indicator { text, checking, window: current.window })
-        });
+        let window = state.current.as_ref().map_or(0, |current| current.window);
+        let asking = state.asking.as_ref().filter(|_| state.current.is_some()).map(|asking| &asking.name);
+        let page = inner.page_checks.last().map(|(_, page)| page);
+        let (text, checking) = match (asking.or(page), &state.note) {
+            (Some(name), _) => (Some(format!("Evaluating {name}…")), true),
+            (None, Some((text, until))) if now < *until => (Some(text.clone()), false),
+            _ => (None, false),
+        };
+        let shown = text.map(|text| Indicator { text, checking, window });
         self.indicator.send_if_modified(|current| {
             let changed = *current != shown;
             *current = shown;
@@ -308,9 +313,7 @@ impl Engine {
         let title = current.title.clone().filter(|_| steady);
         inner.desktop.current = Some(current);
         let context = context(inner);
-        if inner.focused() {
-            inner.browsers.observe(&app, process, now);
-        }
+        inner.observe_browser(&app, process, now);
         let rule = if system { AppRule::Allow } else { inner.app_rule(&app, &name, &context, now) };
         let look = match rule {
             AppRule::Allow => return Look::default(),
@@ -391,7 +394,7 @@ impl Engine {
             let id = known.map(|entry| entry.page.assessment_id.clone());
             let id = id.or_else(|| decide(inner, &page, input, &context, label, Source::Cache).assessment_id);
             let message = match label {
-                Label::Neutral => format!("Eclipse could not tell how {name} helps with your tasks."),
+                Label::Neutral => format!("Uncertain: Eclipse could not tell how {name} helps with your task."),
                 _ => format!("{name} does not seem to help with your current tasks."),
             };
             return self.restrict(inner, app, Source::Ai, message, id, now);
@@ -433,11 +436,8 @@ impl Engine {
         if label != Label::Neutral {
             return self.set_outcome(inner, name, format!("{name} fits your tasks."));
         }
-        let mut text = format!("Eclipse could not tell how {name} helps with your tasks, so it stays open.");
+        let text = format!("Uncertain: Eclipse could not tell how {name} helps with your task, so it stays open.");
         self.tell(inner, app, "unclear", text.clone(), now);
-        if !inner.state.settings.window_titles {
-            text += " Window titles would show more. You can allow them in the settings under Applications.";
-        }
         self.set_outcome(inner, name, text);
     }
 
@@ -458,6 +458,25 @@ impl Engine {
             inner.desktop.explained = Some((app.into(), reason.into(), now));
             inner.desktop.note = Some((text, now + NOTE_TIME));
         }
+    }
+
+    /// Shows that a page is checked, until the result is dropped.
+    pub(super) fn show_page_check(&self, context: &str, page: &str) -> PageCheck<'_> {
+        let number = new_id();
+        let mut inner = self.lock();
+        inner.page_checks.retain(|(other, _)| other.split(' ').next() != Some(context));
+        let key = format!("{context} {number}");
+        inner.page_checks.push((key.clone(), page.into()));
+        self.show_indicator(&inner, Instant::now());
+        PageCheck { engine: self, key }
+    }
+
+    /// Says why a page stays open without a check, as for applications.
+    pub(super) fn tell_about_page(&self, inner: &mut Inner, page: &str, error: Option<InferenceError>) {
+        let now = Instant::now();
+        let reason = self.fallback_reason(inner, error);
+        self.tell(inner, page, reason, format!("{page} was not checked. {reason}"), now);
+        self.show_indicator(inner, now);
     }
 
     /// The answer is used by the next look, if the window is still the same.
