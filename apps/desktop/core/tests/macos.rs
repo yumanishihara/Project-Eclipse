@@ -6,7 +6,6 @@ fn main() {}
 
 #[cfg(target_os = "macos")]
 fn main() {
-    use eclipse_core::activity::normalize_app;
     use objc2_core_foundation::{kCFRunLoopDefaultMode, CFRunLoop};
     use std::process::Command;
     use std::time::{Duration, Instant};
@@ -20,7 +19,7 @@ fn main() {
         }
     };
     let desktop = eclipse_core::platform::desktop().expect("supported");
-    let front = || desktop.foreground().and_then(|found| Some((normalize_app(&found.program).ok()?, found)));
+    let front = || desktop.foreground().and_then(|found| Some((found.app()?, found)));
     println!("at first: {:?}", desktop.foreground());
 
     let opened = Command::new("open").args(["-F", "-a", "Calculator"]).status().expect("open exists");

@@ -10,7 +10,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::process::{Child, Command};
 
 use crate::browsers::{Browser, Family, BROWSERS};
-use crate::inference::resources::ProcessMemory;
+use crate::inference::resources::{Pressure, ProcessMemory};
 
 pub fn default_data_dir() -> Option<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME")?);
@@ -88,6 +88,8 @@ pub fn bind_child_lifetime(child: &Child) -> io::Result<ChildGuard> {
         return Ok(ChildGuard { _watcher: None });
     }
     let id = child.id().ok_or(io::ErrorKind::NotFound)?;
+    // SAFETY: plain numbers. If it fails, the process only keeps its ordinary priority.
+    unsafe { libc::setpriority(libc::PRIO_PROCESS, id, 5) };
     Ok(ChildGuard { _watcher: Some(Watcher::start(id, "llama-server")?) })
 }
 
@@ -147,14 +149,93 @@ pub fn process_memory(id: u32) -> super::Measured {
     })
 }
 
+/// RAM that programs can get without compressing or saving the memory of others: free memory, and
+/// copies of files and data that macOS may drop. Activity Monitor calculates "Memory Used" the
+/// same way. The general calculation would count idle memory of programs and, on a Mac that
+/// compresses memory, subtract that again and more.
+#[cfg(target_os = "macos")]
+pub fn available_memory() -> Option<u64> {
+    static HOST: std::sync::OnceLock<libc::mach_port_t> = std::sync::OnceLock::new();
+    // SAFETY: no arguments. Each call would add a reference, so there is only one.
+    #[allow(deprecated)] // Only in favor of another crate.
+    let host = *HOST.get_or_init(|| unsafe { libc::mach_host_self() });
+    let mut memory = std::mem::MaybeUninit::<libc::vm_statistics64>::zeroed();
+    let mut size = libc::HOST_VM_INFO64_COUNT;
+    // SAFETY: the buffer and its size belong to this flavor.
+    let result = unsafe { libc::host_statistics64(host, libc::HOST_VM_INFO64, memory.as_mut_ptr().cast(), &mut size) };
+    if result != libc::KERN_SUCCESS {
+        return None;
+    }
+    // SAFETY: the call succeeded, and all fields are plain numbers.
+    let memory = unsafe { memory.assume_init() };
+    // "Free" contains pages that were read ahead from files.
+    let free = memory.free_count.saturating_sub(memory.speculative_count);
+    let pages = u64::from(free) + u64::from(memory.external_page_count) + u64::from(memory.purgeable_count);
+    // SAFETY: no pointers.
+    let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+    Some(pages * page)
+}
+
+#[cfg(target_os = "macos")]
+fn system_number(name: &std::ffi::CStr) -> Option<i32> {
+    let (mut value, mut size) = (0i32, std::mem::size_of::<i32>());
+    // SAFETY: the system writes at most `size` bytes into `value`.
+    let result = unsafe {
+        libc::sysctlbyname(name.as_ptr(), (&mut value as *mut i32).cast(), &mut size, std::ptr::null_mut(), 0)
+    };
+    (result == 0 && size == std::mem::size_of::<i32>()).then_some(value)
+}
+
+/// What Activity Monitor shows in green, yellow and red.
+#[cfg(target_os = "macos")]
+pub fn memory_pressure() -> Option<Pressure> {
+    match system_number(c"kern.memorystatus_vm_pressure_level")? {
+        1 => Some(Pressure::Normal),
+        2 => Some(Pressure::Warning),
+        4 => Some(Pressure::Critical),
+        _ => None,
+    }
+}
+
+/// The performance cores of a Mac. Calculating on the others too makes all of them wait.
+#[cfg(target_os = "macos")]
+pub fn fast_cores() -> Option<u32> {
+    u32::try_from(system_number(c"hw.perflevel0.physicalcpu")?).ok().filter(|count| *count > 0)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn available_memory() -> Option<u64> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn memory_pressure() -> Option<Pressure> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn fast_cores() -> Option<u32> {
+    None
+}
+
+/// The bundle that a program of macOS is in.
+fn bundle_of(program: &Path) -> Option<&Path> {
+    let bundle = program.parent()?.parent()?.parent()?;
+    (program.parent()?.ends_with("Contents/MacOS") && bundle.extension()? == "app").then_some(bundle)
+}
+
 pub fn spawn_detached(program: &Path) -> io::Result<()> {
-    std::process::Command::new(program)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map(|_| ())
+    // Started directly, Eclipse would belong to the browser: macOS would ask about permissions in
+    // its name and could end both together.
+    let mut command = match bundle_of(program).filter(|_| cfg!(target_os = "macos")) {
+        Some(bundle) => {
+            let mut command = std::process::Command::new("/usr/bin/open");
+            command.arg(bundle);
+            command
+        }
+        None => std::process::Command::new(program),
+    };
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().map(|_| ())
 }
 
 fn manifest_folders(browser: &Browser) -> Vec<PathBuf> {
@@ -170,6 +251,11 @@ fn manifest_folders(browser: &Browser) -> Vec<PathBuf> {
 fn hosts_folder(browser: &Browser, folder: &Path) -> PathBuf {
     let linux_firefox = browser.family == Family::Firefox && cfg!(target_os = "linux");
     folder.join(if linux_firefox { "native-messaging-hosts" } else { "NativeMessagingHosts" })
+}
+
+/// Where browsers look for the host. A browser creates its folder when it starts for the first time.
+pub fn host_folders() -> Vec<PathBuf> {
+    BROWSERS.iter().flat_map(manifest_folders).filter(|folder| folder.is_dir()).collect()
 }
 
 /// Tells one browser about the host. Does nothing for a browser that was never used.
@@ -225,6 +311,15 @@ impl GpuMemory {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_program_in_a_bundle_is_recognized() {
+        let inside = Path::new("/Applications/Project Eclipse.app/Contents/MacOS/eclipse-desktop");
+        assert_eq!(bundle_of(inside), Some(Path::new("/Applications/Project Eclipse.app")));
+        for other in ["/usr/bin/eclipse-desktop", "/x/Contents/MacOS/eclipse-desktop", "/a.app/eclipse-desktop", "/"] {
+            assert_eq!(bundle_of(Path::new(other)), None, "{other}");
+        }
+    }
 
     /// The way macOS cleans up, tested on every Unix system.
     #[test]

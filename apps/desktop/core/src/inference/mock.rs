@@ -322,6 +322,7 @@ impl ResourceMonitor for MockMonitor {
         let free = gpu.and_then(|gpu| gpus.iter().find(|(id, _)| *id == gpu.id)).map(|(_, free)| *free);
         MemorySample {
             ram_total_mib: 16000,
+            pressure: None,
             ram_available_mib: self.available.load(Ordering::SeqCst),
             vram_free_mib: free,
             ..Default::default()

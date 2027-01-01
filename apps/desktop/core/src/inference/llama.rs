@@ -362,7 +362,7 @@ fn arguments(
 }
 
 fn threads(config: &ModelConfig) -> u32 {
-    config.threads.unwrap_or_else(|| {
+    config.threads.or_else(platform::fast_cores).unwrap_or_else(|| {
         let logical = std::thread::available_parallelism().map_or(4, |count| count.get() as u32);
         (logical / 2).clamp(1, 8)
     })
