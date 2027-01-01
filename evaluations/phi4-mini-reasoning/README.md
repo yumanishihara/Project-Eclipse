@@ -94,6 +94,8 @@ The rest of the prompt, the six examples, the dataset and the scoring are identi
 
 ## Compare with Phi-4 Mini
 
+This is a historical Ollama comparison, not a production Eclipse performance claim. Preserve existing results, prompts and provenance; model/runtime/hardware fields absent from older Mini records remain unknown. Use synthetic cases only for separately authorized experiments.
+
 A comparison is printed after every complete run. To repeat it without running the model:
 
 ```powershell
@@ -122,7 +124,7 @@ Files are saved in the `results` folder next to the script, and existing files a
 | The model phi4-mini-reasoning is not downloaded | Run `ollama pull phi4-mini-reasoning`. |
 | Ollama did not respond, or could not connect | Start the Ollama app from the Start menu, wait a few seconds and try again. |
 | No answer within ... seconds (timeout) | Close other large programs, or raise the limit with `--timeout 600`. |
-| Many invalid or gibberish answers in a row | The computer probably slept. Run `ollama stop phi4-mini-reasoning` to unload the model, delete that result file so it is not used in the comparison, and run the benchmark again. |
+| Many invalid or gibberish answers in a row | The computer may have slept. Run `ollama stop phi4-mini-reasoning` to unload it. Preserve the suspect result and record why it is unsuitable for comparison; the existing automatic comparison may still include a matching complete file. Do not treat its aggregate as valid without reviewing the inputs. A new run needs a new result file. |
 | Reasoning never finished, or no valid final classification | Usually very long reasoning that outgrew the context space (4,096 tokens in our run, shared by prompt and reasoning). The model can then forget the question. An occasional case is normal and counts as invalid. |
 | The original evaluation script was not found | Restore the `evaluations/phi4-mini` folder. |
 | No comparison | Follow the instruction shown: run the missing benchmark, or restore the matching dataset. |

@@ -71,11 +71,11 @@ Edit `test_cases.json`. Each test case looks like this:
 
 - Give every test case a unique `id`, and separate test cases with commas.
 - `expected` must be `related`, `unrelated` or `uncertain`. It is never sent to the model.
-- `metadata` uses the same fields as the extension's page snapshot. `capturedAt` is kept to match that format but is not sent to the model.
+- `metadata` uses the historical extension snapshot format, not the complete current production assessment contract. `capturedAt` is retained for that historical format but is not sent to the model.
 - For missing information, use `""` for `title`, `[]` for `headings`, and `null` for the other fields. A field left out entirely is treated as empty, with a warning.
 - The extension removes everything after `?` or `#` in a URL. Write `https://www.youtube.com/watch`, not `https://www.youtube.com/watch?v=...`.
 - `searchQuery` and `searchProvider` are only set for Google, Bing, DuckDuckGo, Yahoo and YouTube searches.
-- Use invented or public page details, never your real browsing history.
+- Use invented, synthetic page details only, never real browsing content or history, even from public pages.
 - Do not reuse the examples in `FEW_SHOT_EXAMPLES` inside the script. The model sees those answers before every test.
 
 - The labels are deliberately mixed so that they are not grouped together. Insert new cases anywhere; IDs do not need to be in order. Every case runs separately, so order does not influence the answers.
@@ -104,6 +104,8 @@ A prompt adjusted until it passes these test cases may only have learned these t
 Also check the `uncertain` row. An ambiguous page answered as `unrelated` could be wrongly blocked too.
 
 Detailed results are saved in the `results` folder next to the script, as `results_<date>_<time>.json`. Every run creates a new file. Only compare runs that used the same prompt and test cases; files without a `prompt` entry come from the first version, which had 36 cases. Each file contains the prompt that was used, the summary and, for every test case, the expected label, the model's answer, the raw response, the response time and any error.
+
+These are historical Ollama evaluations, not current Eclipse/llama.cpp acceptance. Older files have less provenance than later evaluation formats; missing model/runtime/hardware fields must remain unknown, not inferred. Preserve existing result files and use new outputs for separately authorized experiments.
 
 ## Limitations
 

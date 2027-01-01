@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Project Eclipse consists of a desktop application for Windows 11 and macOS and a Manifest V3 extension for Chromium browsers and Firefox. The application manages focus sessions and daily limits, checks task relevance with local inference, and can observe which program is in front; the extension carries out browser decisions. Native Windows acceptance is incomplete. The macOS application can be built but was never used on a real Mac; the MacBook Neo minimum target is unverified. Anti-circumvention is not a goal.
+Project Eclipse consists of a desktop application for Windows 11 and macOS and a Manifest V3 extension for Chromium browsers and Firefox. The application manages focus sessions and daily limits, checks task relevance with local inference, and can observe which program is in front; the extension carries out browser decisions. This document describes the merged stabilization baseline `cad9266`, not the concurrent macOS port. The owner manually confirms reliable restriction of unrelated desktop applications during focus sessions; full Windows acceptance is still incomplete. The baseline macOS application can be built but has no recorded real-Mac acceptance; the MacBook Neo minimum target is unverified. Anti-circumvention is not a goal.
 
 ## Document Responsibilities
 
@@ -70,7 +70,7 @@ Structural success is not authorization. [AGENTS.md](../../AGENTS.md) still requ
 
 Declared scripts cover all accessible HTTP(S) websites, including ordinary sensitive sites, not an allowlist. Chrome site-access settings and browser restrictions still govern injection. Broad access can expose sensitive titles, descriptions, headings and submitted searches even without body excerpts. Filters and URL redaction are not exhaustive secret detection.
 
-`pageReadingConsent` authorizes necessary local page content only during a focus session with an active task. Observing applications and reading window titles are two further permissions. None of the three includes another. [Data governance](../requirements.md#data-governance) distinguishes transient content, policy copies and authorized desktop persistence. Only local application assessment may use consented live content in its prompt; coding-agent prompts, diagnostics and tests use synthetic data. Blocking remains voluntary and bypassable.
+`pageReadingConsent` authorizes necessary local page content only during a focus session with an active task. Observing applications and reading window titles are two further permissions. None of the three includes another. [Data governance](../requirements.md#data-governance) distinguishes transient content, policy copies and authorized desktop persistence. Only local application assessment may use consented live content in its prompt; coding-agent prompts, diagnostics and tests use synthetic data. The [open audit findings](../requirements.md#open-audit-findings) qualify implementation claims about heading visibility and private runtime-state clearing; the intended privacy contracts remain unchanged. Desktop classification has less context than website classification and lower owner-reported accuracy, independently of enforcement reliability. Blocking remains voluntary and bypassable.
 
 ## Historical Provenance
 

@@ -4,26 +4,29 @@
 
 The application/package/manifest development baseline remains **0.4.1**, with Chrome minimum **116**. No version change, release tag or publication is assigned by this roadmap. The desktop browser integration is present; its existence is not acceptance on Windows, Chrome, WebView2 or real GPUs.
 
-[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 was documentation-only. **The project owner authorized Stages 1-5 of Phase II on the `phase-ii` branch**, created from `main` at `70c653a362eba31289b84cc8303d4418b3fab248`; the owner later added incognito windows, more browsers, macOS applications, the check of the connection, model downloads and the task history. UI redesign, automatic updates and distribution stay excluded. Progress and evidence are recorded in [Phase II validation](../tests/manual/phase-ii-validation.md). Beyond that authorization, listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
+[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap records development stages and verification gates, not duplicate specifications. The initial Phase II implementation and stabilization work was merged into `main` at `cad9266`, with `c0b69ff` as the merged `phase-ii` tip. The branch began at `70c653a362eba31289b84cc8303d4418b3fab248`. Its approved scope included private browsing, more browsers, macOS application mechanisms, connection checks, model downloads and task history, but excluded UI redesign, automatic updates and distribution. Merge completion is not completion of every acceptance gate.
+
+The [Phase II validation record](../tests/manual/phase-ii-validation.md) and [report](../tests/manual/phase-ii-report.md) are preserved historical evidence. Their earlier merge verdicts, branch state, environment descriptions and test totals describe their respective checkpoints, not the current repository or a new audit run. Listing work below does not authorize changes to code, permissions, dependencies, models or architecture. No release or completion date is assigned.
 
 ## Current Capability Map
 
-| Capability | State on `phase-ii` |
+| Capability | Stabilized `main` baseline (`cad9266`) |
 | --- | --- |
 | Canonical applications | One extension in `apps/chrome-extension/`; Rust/Tauri desktop in `apps/desktop/` |
 | Extension alone | Holds the last rules for a limited time; the older blocking switch continues until it is moved to the application |
 | Browser integration | Sessions, rules, local inference, disputes, tray and installer; the defects of Stage 1 are corrected with regression tests |
 | Sessions | Declared and checked task, chosen duration, schedules that wait for a task |
 | Browsers | Chromium browsers and Firefox; a browser without the extension can be kept minimized during sessions. Safari open |
-| Models | Five evaluated models can be downloaded; Eclipse says which fit the computer |
+| Models | Five models with historical evaluation can be downloaded; fit is estimated, not guaranteed native compatibility |
 | Task history | Search, summary and exceptions per task |
-| Applications and limits | Implemented on Windows and macOS, tested with a simulated desktop; acceptance on a real desktop open |
+| Applications and limits | Implemented mechanisms on Windows and macOS; owner manually confirms reliable enforcement against unrelated desktop applications during focus sessions. Application classification is less accurate than website classification; broader native acceptance and limit checks remain open |
 | Background operation | Rust logic runs without a window or web view; no separate system service |
 | Platforms | Windows 11 x64 with incomplete native acceptance; an unsigned application for Apple Silicon without any |
+| Open findings | Privacy cleanup, task-result guarding, persistence/cache races, monitoring-purpose and crash-binding gaps, plus licensing verification concerns, remain in [requirements](requirements.md#open-audit-findings); stabilization does not mean defect-free |
 
-## Sequential Stages
+## Phase II Stages
 
-Stages 1 to 5 were implemented on the `phase-ii` branch. The gates below stay as the reference for review. What could not be verified without hardware is listed in [Phase II validation](../tests/manual/phase-ii-validation.md#not-verified). UI redesign was excluded from Stage 4 by the owner.
+Implementation and stabilization were merged; Stage 5 hardware acceptance remains incomplete. The historical scopes and gates below remain references for review, not instructions to restart implementation. Remaining evidence gaps are in [requirements](requirements.md#verification-gaps) and [Phase II validation](../tests/manual/phase-ii-validation.md#not-verified). UI redesign was excluded from Stage 4 by the owner.
 
 ### Stage 1 - Governance And Requirements Reconciliation
 
@@ -33,7 +36,7 @@ Exit gate: maintained documents distinguish implemented/partial/planned/unverifi
 
 ### Stage 2 - Core Stabilization
 
-Suggested implementation order, subject to separate approval:
+Implemented stabilization areas, in the original review order:
 
 1. Assessment hidden-text/password/traversal exclusions and asynchronous authorization/visibility (S2-01/S2-02).
 2. End-to-end dispute/current-policy binding and obsolete-request cancellation (S2-03/S2-08).
@@ -51,9 +54,9 @@ Retain llama.cpp and current user-selected model/recommendation absent a separat
 
 Exit gate: measured RAM/dedicated-VRAM/unified-memory behavior and CPU/GPU/split selection, repeated lifecycle/pressure/cleanup evidence on available hardware, honest failures and scoped classification results. No invented numerical budget, fixed residency policy, accuracy claim or hardware guarantee. Unavailable hardware remains unverified.
 
-### Stage 4 - New Functionality And UI Redesign
+### Stage 4 - Sessions, Applications And Limits
 
-Implement remaining approved requirements, including task/duration start gates (ECL-052/ECL-053), safe desktop monitoring/enforcement, optional independent recreational limits and the UI redesign. Resolve D-01/D-02/D-03/D-05 through scoped review before selecting mechanisms. Do not add a recreational AI classifier or collect new monitoring data under browser consent.
+Implemented task/duration start gates (ECL-052/ECL-053), desktop monitoring/enforcement and optional independent recreational limits under D-01/D-02/D-03. UI redesign and distribution/signing decisions (D-05) were excluded. No recreational AI classifier or additional collection under browser consent was authorized.
 
 Exit gate: agreed behavior/UX and minimal data/OS permissions are explicit, essential functionality/accessibility/recovery are preserved, backend decision authority remains intact, and feature regressions/updated architecture match the approved scope. No framework/service replacement is automatic.
 
@@ -78,6 +81,21 @@ The application, monitoring of applications and the Metal runtime were added to 
 ### Browsers
 
 Open: a run in Google Chrome, Brave, Opera and Vivaldi on real computers, and entries in the extension stores. Firefox keeps the extension permanently only with a signature by Mozilla.
+
+## Post-Stabilization Priorities
+
+These are candidate workstreams, not new binding requirements or implementation approval. Scope and acceptance criteria require a separate decision; preserve the current stack and privacy boundaries.
+
+| Workstream | Proposed next step and boundary |
+| --- | --- |
+| UI/UX redesign and settings overhaul | Review information architecture, consent clarity, status and recovery flows before implementation; excluded from Phase II |
+| Desktop classification | Improve task-relative judgments with the existing permitted program/name/title context; reduced accuracy is a classifier limitation, not failure of minimization. No additional sensors or data collection are authorized |
+| macOS compatibility | Review the separately developed `feat/macos-port` implementation when available, then update documentation and perform native acceptance. This audit neither inspects that worktree nor claims its unfinished work is in `main` |
+| Pilot testing | Define a consented test protocol and supported configurations after acceptance prerequisites; do not introduce telemetry or export browsing content |
+| Specialized model distillation | Research feasibility, licensing, synthetic data and evaluation methodology before approving a training pipeline or changing the recommended model |
+| Hardware acceleration | Measure existing CPU, CUDA, Vulkan and Metal paths first. NPU and Apple Neural Engine support are exploratory, not implemented backends or compatibility promises |
+
+The immediate documentation baseline is the merged stabilization source, not the concurrent macOS port. Native browser/platform acceptance, resource-pressure measurements and accessibility checks remain necessary alongside any future workstream.
 
 ## Cross-Stage Rules
 
