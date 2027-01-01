@@ -86,12 +86,6 @@ jobs:
           cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
       - name: Start, close, reopen and quit the application
         run: ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf" ../../tests/integration/macos-app.sh
-      - if: always() # TEMPORARY
-        run: |
-          for file in build/screenshots/*.png; do
-            sips -Z 1000 -s format jpeg -s formatOptions 45 "$file" --out /tmp/p.jpg >/dev/null
-            echo "PICTURE $(basename "$file") $(base64 -i /tmp/p.jpg | tr -d '\n')"
-          done
       # Not signed by Apple: macOS asks whoever downloads it before it opens.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -224,7 +218,7 @@ jobs:
         run: |
           export ECLIPSE_TEST_LLAMA_SERVER="$PWD/build/release/bundle/macos/Project Eclipse.app/Contents/Resources/runtime/llama-server"
           export ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf"
-          cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
+          cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture --test-threads=1 # The virtual cores are slow.
       - run: ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf" ../../tests/integration/macos-app.sh
 
   # Pushes to a feature branch only run the tests. Start the workflow by hand for an installer.

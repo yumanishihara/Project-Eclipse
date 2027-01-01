@@ -107,10 +107,11 @@ fn set(element: &CFType, name: &'static str, value: bool) -> bool {
     }
 }
 
-/// Whether the application shows another window than this one. Only their state is read.
+/// Whether the application shows another window than this one. Only their state is read. Without
+/// an answer, it is not hidden for now: a window of it may be one that the user needs.
 fn shows_others(application: &CFType, window: &CFType) -> bool {
-    let Some(windows) = attribute(application, "AXWindows") else { return false };
-    let Some(windows) = windows.downcast_ref::<CFArray>() else { return false };
+    let Some(windows) = attribute(application, "AXWindows") else { return true };
+    let Some(windows) = windows.downcast_ref::<CFArray>() else { return true };
     // SAFETY: the documented content of this attribute is a list of elements.
     let windows = unsafe { windows.cast_unchecked::<CFType>() };
     windows.iter().take(MAX_WINDOWS).any(|other| *other != *window && !is_set(&other, "AXMinimized"))
@@ -225,7 +226,9 @@ impl Desktop for MacDesktop {
             }
             // Without another window the application would stay in front with nothing to show,
             // and its time would still count. So it is hidden too.
-            set(&found, "AXMinimized", true) && shows_others(&application, &found)
+            // Asked before, because an application may not answer while its window moves.
+            let others = shows_others(&application, &found);
+            set(&found, "AXMinimized", true) && others
         });
         // Also without the permission, or for a window that cannot be minimized.
         if !done {

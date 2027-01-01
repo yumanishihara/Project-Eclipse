@@ -148,17 +148,25 @@ pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> 
         whole: false,
         host_weights: true,
         compact,
+        mapped: false,
         separate,
         ram_mib: cpu_ram(request, compact, separate),
         vram_mib: 0,
     };
     // Other versions of llama.cpp may not know the options for the others.
-    let cpus: Vec<Attempt> = if request.pinned_runtime {
+    let mut cpus: Vec<Attempt> = if request.pinned_runtime {
         vec![cpu(false, true), cpu(true, true), cpu(true, false)]
     } else {
         vec![cpu(false, false)]
     };
     let least_cpu = cpus.last().expect("not empty").ram_mib;
+    // macOS can take the weights from RAM and read them again from the file. That is slow if it
+    // happens often, but it needs no swap space, and other programs keep their memory.
+    if request.pinned_runtime && memory.pressure.is_some() {
+        let ram_mib = least_cpu - request.model_mib / 2;
+        cpus.push(Attempt { mapped: true, ram_mib, ..cpu(true, false) });
+    }
+    let least = cpus.last().expect("not empty").ram_mib;
     let mut attempts = Vec::new();
     let mut note = None;
     let mut refusal = None;
@@ -245,8 +253,8 @@ pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> 
         let reason = format!(
             "Not enough system RAM for the CPU: about {} MB must be free ({} MB for the model and {floor} MB reserve), \
              {} MB are.",
-            least_cpu + floor,
-            least_cpu,
+            least + floor,
+            least,
             memory.ram_available_mib
         );
         return Err(Refusal::Memory(note.map_or(reason.clone(), |note| format!("{note} {reason}"))));
@@ -288,6 +296,7 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
             whole: true,
             host_weights: integrated || layout.ram_only_mib > 0,
             compact: false,
+            mapped: false,
             separate: false,
             // Weights that stay in RAM are not part of the measured need.
             ram_mib: ram(match layout.ram_only_mib {
@@ -314,6 +323,7 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
             whole: false,
             host_weights: true,
             compact: false,
+            mapped: false,
             separate: false,
             // With unified memory, the copy of the embeddings is in the same RAM.
             ram_mib: ram(resources.gpu_host_ram_mib + layout.embedding_mib + layout.ram_only_mib + shareable - on_gpu)
@@ -774,10 +784,18 @@ mod tests {
         assert_eq!(shared.ram_mib, whole.ram_mib + 515, "llama.cpp copies the embeddings when it shares");
         assert!(cpu.device.is_none());
         assert!(whole.estimate().contains("shares with the CPU"), "{}", whole.estimate());
+        // With little room, the weights stay in their file.
+        let last = |ram| with(ram, Pressure::Normal).map(|plan| plan.attempts.last().unwrap().clone());
+        let compact = last(3061 + 1).unwrap();
+        assert!(compact.compact && !compact.mapped && compact.ram_mib == 3062);
+        let mapped = last(3061).unwrap();
+        assert!(mapped.mapped && mapped.device.is_none() && mapped.ram_mib == 3062 - 1307);
+        assert!(last(3062 - 1307).is_ok() && last(3062 - 1308).is_err());
         // The reserve is asked for only if macOS says that memory is short.
         let need = whole.ram_mib;
-        assert!(with(need, Pressure::Normal).is_ok() && with(need - 1, Pressure::Normal).is_err());
-        assert!(with(need + 768, Pressure::Warning).is_ok() && with(need + 767, Pressure::Warning).is_err());
+        let on_gpu = |ram, pressure| with(ram, pressure).unwrap().attempts[0].device.is_some();
+        assert!(on_gpu(need, Pressure::Normal) && !on_gpu(need - 1, Pressure::Normal));
+        assert!(on_gpu(need + 768, Pressure::Warning) && !on_gpu(need + 767, Pressure::Warning));
         // Other integrated GPUs are used as before.
         let other = device("Vulkan0", "AMD Radeon(TM) 860M Graphics", 7000);
         assert!(!gpu_attempts(&request, &other, 3062).unwrap()[0].whole);
