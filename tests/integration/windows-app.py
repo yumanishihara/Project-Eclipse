@@ -145,7 +145,7 @@ def many_tasks():
             while message(process) and time.monotonic() < end:
                 time.sleep(0.1)
             if message(process):
-                sys.exit(f"FAILED: the result of task {number} is still there.")
+                sys.exit(f"FAILED: the result of task {number} is still there: {windows(process)}")
         time.sleep(2)
         known = titles(folder)
     finally:

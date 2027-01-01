@@ -25,6 +25,8 @@ const MARGIN: f64 = 16.0;
 /// Room for the notice of a running check below the time of the session.
 const NOTICE_HEIGHT: f64 = 84.0;
 const MESSAGE: (f64, f64) = (260.0, 300.0);
+/// How long its window stays ready for the next one.
+const MESSAGE_KEPT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
@@ -141,9 +143,10 @@ pub fn open(app: &AppHandle) {
 
 // ----- Result of a check -----
 
+/// Runs on the main thread, so that messages keep their order.
 #[tauri::command]
-pub async fn show_message(app: AppHandle, message: Option<Message>) -> Result<(), String> {
-    present(&app, message)
+pub fn show_message(app: AppHandle, message: Option<Message>) {
+    present(&app, message);
 }
 
 /// Says for a few seconds why something did not happen. A check that is running is shown again.
@@ -156,40 +159,52 @@ pub fn explain(app: &AppHandle, kind: &str, text: &str) {
         if before == notice {
             return;
         }
-        let _ = present(&app, notice.clone());
+        present(&app, notice.clone());
         tokio::time::sleep(Duration::from_secs(4)).await;
         if current() == notice {
-            let _ = present(&app, before.filter(|message| message.kind == "loading"));
+            present(&app, before.filter(|message| message.kind == "loading"));
         }
     });
 }
 
-fn present(app: &AppHandle, message: Option<Message>) -> Result<(), String> {
-    let stage = app.state::<Stage>();
-    let shown = message.is_some();
+fn present(app: &AppHandle, message: Option<Message>) {
     {
+        let stage = app.state::<Stage>();
         let mut inner = stage.lock();
-        inner.message_ended = (!shown).then(Instant::now);
+        inner.message_ended = message.is_none().then(Instant::now);
         inner.message = message;
     }
-    let show = || {
-        let window = match app.get_webview_window("message") {
-            Some(window) => window,
-            None if shown => surface(app, "message", "message.html").focusable(false).build()?,
-            None => return Ok(()),
-        };
-        // It may be over already, because creating the window takes a moment.
-        let shown = stage.lock().message.is_some();
-        let Some(screen) = screen(app).filter(|_| shown) else { return window.set_position(AWAY) };
-        let (area, size) = (screen.work_area(), pixels(MESSAGE, screen.scale_factor()));
-        window.set_size(size)?;
-        window.set_position(PhysicalPosition::new(
-            area.position.x + (area.size.width as i32 - size.width as i32) / 2,
-            area.position.y + (area.size.height as i32 - size.height as i32) / 2,
-        ))
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = place_message(&app);
+        let _ = app.emit("message-changed", ());
+    });
+}
+
+/// Brings the window in line with the message of this moment, whatever was asked for before.
+fn place_message(app: &AppHandle) -> tauri::Result<()> {
+    // Creating a window takes a while. Without this, a second message would create a second window
+    // meanwhile, and nothing would ever close the first. The main thread never waits for it.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|error| error.into_inner());
+    let stage = app.state::<Stage>();
+    let shown = || stage.lock().message.is_some();
+    let window = match app.get_webview_window("message") {
+        Some(window) => window,
+        None if shown() => surface(app, "message", "message.html").focusable(false).build()?,
+        None => return Ok(()),
     };
-    show().map_err(|error: tauri::Error| error.to_string())?;
-    app.emit("message-changed", ()).map_err(|error| error.to_string())
+    if !shown() {
+        let expired = stage.lock().message_ended.is_none_or(|ended| ended.elapsed() > MESSAGE_KEPT);
+        return if expired { window.destroy() } else { window.set_position(AWAY) };
+    }
+    let Some(screen) = screen(app) else { return window.set_position(AWAY) };
+    let (area, size) = (screen.work_area(), pixels(MESSAGE, screen.scale_factor()));
+    window.set_size(size)?;
+    window.set_position(PhysicalPosition::new(
+        area.position.x + (area.size.width as i32 - size.width as i32) / 2,
+        area.position.y + (area.size.height as i32 - size.height as i32) / 2,
+    ))
 }
 
 #[tauri::command]
@@ -408,14 +423,11 @@ fn tick(app: &AppHandle, indicator: Option<&Indicator>) -> tauri::Result<()> {
         let covered = inner.state.as_ref().is_some_and(is_covered);
         let fullscreen = platform::fullscreen() && !covered;
         let moved = std::mem::replace(&mut inner.fullscreen, fullscreen) != fullscreen;
-        let expired = inner.message_ended.is_some_and(|ended| ended.elapsed() > Duration::from_secs(30));
-        if expired {
-            inner.message_ended = None;
-        }
+        let expired = inner.message_ended.is_some_and(|ended| ended.elapsed() > MESSAGE_KEPT);
         (expired, moved.then_some(fullscreen))
     };
-    if let Some(window) = app.get_webview_window("message").filter(|_| expired) {
-        window.destroy()?;
+    if expired {
+        place_message(app)?;
     }
     if let Some(fullscreen) = moved {
         if let Some(window) = app.get_webview_window("session").filter(|_| fullscreen) {

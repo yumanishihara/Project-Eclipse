@@ -155,10 +155,17 @@ sleep 8
 echo "While a schedule waits: $(kind), windows: $(windows)"
 picture covered
 # The chatbar has the focus. The box in the middle of the screen shows the check and its result.
-box() { osascript -e "tell application \"System Events\" to get {position, size} of every window of (first process whose bundle identifier is \"com.project-eclipse.desktop\") whose size is {260, 300}" 2>/dev/null | tr -d ' '; }
+places() {
+  osascript -e 'set text item delimiters to " "' -e 'set found to {}' \
+    -e 'tell application "System Events" to repeat with one in (windows of (first process whose bundle identifier is "com.project-eclipse.desktop"))' \
+    -e 'set {{x, y}, {w, h}} to {position, size} of one' -e 'set end of found to ((w as text) & "x" & h & "@" & x & "," & y)' \
+    -e 'end repeat' -e 'found as text' 2>&1
+}
+box() { places | tr ' ' '\n' | grep '^260x300@' || true; }
 shown() { local now; now=$(box); [ -n "$now" ] && [[ "$now" != *-20000* ]]; }
 if osascript -e 'tell application "System Events" to keystroke "Write a report about volcanoes"' -e 'tell application "System Events" to key code 36' >/dev/null 2>&1; then
-  until_true shown 40
+  for _ in $(seq 1 40); do if shown; then break; fi; sleep 0.5; done
+  shown || { echo "Windows: $(places)"; fail "No message appeared."; }
   echo "With a message: $(box)"
   picture message
   # Checking takes up to 30 seconds, and the result stays for 3 seconds.
