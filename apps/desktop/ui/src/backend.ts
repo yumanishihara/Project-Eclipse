@@ -42,7 +42,7 @@ export interface Browser {
 /** A model that Eclipse can download. `fit` is unknown until the hardware was checked. */
 export interface CatalogModel {
   key: string; name: string; parameters: string; quantization: string; license: string; megabytes: number;
-  correct: number; decisions: number; testedInEclipse: boolean; recommended: boolean; alternative: boolean;
+  correct: number; decisions: number; testedInEclipse: boolean; caution: string | null; recommended: boolean; alternative: boolean;
   fit: "gpu" | "shared" | "cpu" | "no" | null; installed: boolean; selected: boolean; partialBytes: number;
 }
 export interface Download { key: string; phase: "preparing" | "downloading" | "waiting" | "verifying" | "failed"; received: number; total: number; message: string | null }

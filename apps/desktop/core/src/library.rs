@@ -38,6 +38,8 @@ pub struct Model {
     pub correct: u32,
     /// They were measured with this file and the prompt of Eclipse, otherwise with Ollama.
     pub tested_in_eclipse: bool,
+    /// What the user has to know before choosing it.
+    pub caution: Option<&'static str>,
     /// The exact file, if it was checked before. Then nothing is looked up, and a later version of
     /// the publisher is not used.
     pub pin: Option<Pin>,
@@ -64,6 +66,7 @@ pub const MODELS: &[Model] = &[
         megabytes: 2741,
         correct: 60,
         tested_in_eclipse: false,
+        caution: None,
         pin: None,
     },
     Model {
@@ -76,6 +79,7 @@ pub const MODELS: &[Model] = &[
         megabytes: 5681,
         correct: 60,
         tested_in_eclipse: false,
+        caution: None,
         pin: None,
     },
     Model {
@@ -88,6 +92,7 @@ pub const MODELS: &[Model] = &[
         megabytes: 2497,
         correct: 58,
         tested_in_eclipse: false,
+        caution: None,
         pin: None,
     },
     Model {
@@ -100,6 +105,7 @@ pub const MODELS: &[Model] = &[
         megabytes: 5348,
         correct: 57,
         tested_in_eclipse: false,
+        caution: None,
         pin: None,
     },
     Model {
@@ -112,6 +118,7 @@ pub const MODELS: &[Model] = &[
         megabytes: 2100,
         correct: 55,
         tested_in_eclipse: false,
+        caution: None,
         pin: None,
     },
     Model {
@@ -122,8 +129,9 @@ pub const MODELS: &[Model] = &[
         license: "Apache-2.0",
         repository: "unsloth/Qwen3.5-2B-GGUF",
         megabytes: 1281,
-        correct: 0,
+        correct: 45,
         tested_in_eclipse: true,
+        caution: Some("It blocks much less: in all 166 tests, it let 40 of 77 unrelated pages through."),
         pin: Some(Pin {
             revision: "f6d5376be1edb4d416d56da11e5397a961aca8ae",
             file: "Qwen3.5-2B-Q4_K_M.gguf",
@@ -139,8 +147,12 @@ pub const MODELS: &[Model] = &[
         license: "Apache-2.0",
         repository: "unsloth/Qwen3.5-0.8B-GGUF",
         megabytes: 533,
-        correct: 0,
+        correct: 44,
         tested_in_eclipse: true,
+        caution: Some(
+            "It hardly blocks anything: in all 166 tests, it let 71 of 77 unrelated pages through. Only for computers \
+             where no other model runs.",
+        ),
         pin: Some(Pin {
             revision: "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
             file: "Qwen3.5-0.8B-Q4_K_M.gguf",
@@ -152,6 +164,9 @@ pub const MODELS: &[Model] = &[
 
 /// The approved recommendation. Another model is only proposed, never chosen for the user.
 pub const RECOMMENDED: &str = "qwen3.5-4b";
+
+/// Models with fewer correct decisions are offered, but never proposed as the best one.
+pub const PROPOSED_FROM: u32 = 55;
 
 pub fn by_key(key: &str) -> Option<&'static Model> {
     MODELS.iter().find(|model| model.key == key)
@@ -640,7 +655,7 @@ mod tests {
             let files = registry["eclipse_files"].as_array().unwrap();
             let entry = files.iter().find(|entry| entry["key"] == model.key).unwrap();
             let pinned = Origin::pinned(model).unwrap();
-            assert!(pinned.is_valid() && model.tested_in_eclipse);
+            assert!(pinned.is_valid() && model.tested_in_eclipse && model.caution.is_some());
             assert_eq!(model.megabytes, (pinned.size + 500_000) / 1_000_000);
             for (name, value) in [
                 ("name", model.name),

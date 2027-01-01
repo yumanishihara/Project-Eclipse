@@ -3,7 +3,7 @@
 use super::*;
 use crate::inference::resources::{plan, MemorySample, Request};
 use crate::inference::{DeviceReport, Layout};
-use crate::library::{Library, Model, MODELS, RECOMMENDED, TEST_DECISIONS};
+use crate::library::{Library, Model, MODELS, PROPOSED_FROM, RECOMMENDED, TEST_DECISIONS};
 use crate::ui::{CatalogModel, Fit};
 
 /// RAM that the system and a browser need anyway.
@@ -60,6 +60,7 @@ impl Engine {
                     correct: model.correct,
                     decisions: TEST_DECISIONS,
                     tested_in_eclipse: model.tested_in_eclipse,
+                    caution: model.caution,
                     recommended: model.key == RECOMMENDED,
                     alternative: false,
                     fit: report.map(|report| fit(settings, model, &memory, report)),
@@ -71,7 +72,8 @@ impl Engine {
             .collect();
         // The recommendation does not change. If it cannot run here, the best that can is named.
         if models[0].fit == Some(Fit::No) {
-            if let Some(model) = models.iter_mut().find(|model| model.fit.is_some_and(|fit| fit != Fit::No)) {
+            let runs = |model: &&mut CatalogModel| model.fit.is_some_and(|fit| fit != Fit::No);
+            if let Some(model) = models.iter_mut().filter(|model| model.correct >= PROPOSED_FROM).find(runs) {
                 model.alternative = true;
             }
         }
@@ -176,5 +178,12 @@ mod tests {
         // Unified memory is counted once.
         assert_eq!(of("qwen3.5-4b", 16, &gpu("Apple M2", 11000)), Fit::Gpu);
         assert_eq!(of("qwen3.5-9b", 8, &gpu("Apple M2", 5461)), Fit::No);
+        // The small ones fit where the recommended one does not.
+        for key in ["qwen3.5-2b", "qwen3.5-0.8b"] {
+            assert_eq!(of(key, 8, &gpu("Apple M1", 5461)), Fit::Gpu);
+            assert_eq!(of(key, 8, &gpu(rtx, 4096)), Fit::Gpu);
+            assert!(crate::library::by_key(key).unwrap().correct < PROPOSED_FROM, "offered, but not proposed");
+        }
+        assert_eq!(of("qwen3.5-0.8b", 6, &none), Fit::Cpu);
     }
 }

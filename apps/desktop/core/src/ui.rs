@@ -241,6 +241,7 @@ pub struct CatalogModel {
     pub decisions: u32,
     /// Measured with the prompt of Eclipse, otherwise with another program.
     pub tested_in_eclipse: bool,
+    pub caution: Option<&'static str>,
     pub recommended: bool,
     /// The recommended one does not run on this computer. This is the best one that does.
     pub alternative: bool,

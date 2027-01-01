@@ -358,7 +358,7 @@
       "tensors": 320,
       "vision": "not in this file",
       "llama_cpp": "tested with b13735",
-      "decisions_correct_of_60": 0
+      "decisions_correct_of_60": 45
     },
     {
       "key": "qwen3.5-0.8b",
@@ -380,7 +380,7 @@
       "tensors": 320,
       "vision": "not in this file",
       "llama_cpp": "tested with b13735",
-      "decisions_correct_of_60": 0
+      "decisions_correct_of_60": 44
     }
   ]
 }
