@@ -1,14 +1,16 @@
 # Project Eclipse  
-Project Eclipse aims to build a productivity App that allows users to productively use social media and browse the internet. It does so by using a local AI model that assesses whether the app or website open right now is related to the task on hand. The application is completely local, with no data shared outside of users' computers.
+Project Eclipse is a local-first productivity application that assesses whether the current website or desktop application relates to the user's task. AI assessment runs locally; browsing content is not sent to remote AI services. User-requested model downloads contact Hugging Face, and installer prerequisites may require downloads. See the [privacy and data boundaries](docs/requirements.md#data-governance).
 
 ## Current Progress
-Right now, the application is on version **`0.4.1`**. The [browser extension](apps/chrome-extension/) and the [desktop application](apps/desktop/) are implemented. The application still needs to be tested on real Windows and Mac computers.
+The development version remains **`0.4.1`**. Initial Phase II implementation and stabilization were merged into `main` at `cad9266`. The [browser extension](apps/chrome-extension/) and [desktop application](apps/desktop/) are implemented, with automated regression coverage and limited manual evidence, not completed native acceptance or a production-readiness claim.
+
+The project owner manually confirms reliable enforcement against unrelated desktop applications during focus sessions. Desktop classification is less accurate than website classification because only program identity and optionally a window title are available, rather than page context. This is a classification limitation, not failure of the minimize/hide mechanism. Broader Windows/browser/hardware checks and real-Mac acceptance remain open; see [status and evidence](docs/requirements.md#post-stabilization-baseline).
 
 The desktop application (Windows 11, early version for macOS) currently does:
 - Manage tasks, focus sessions and schedules.
 - Check pages against the current tasks with a local AI model through llama.cpp.
 - Let users explain why a blocked page is relevant.
-- Download a tested AI model that fits the computer.
+- Offer evaluated models for download and estimate which fit the computer.
 - Watch that the extension works in each browser.
 - Minimize applications that do not fit the current tasks, if the user allows it.
 - Apply optional daily time limits to websites and applications, without AI.
@@ -16,7 +18,7 @@ The desktop application (Windows 11, early version for macOS) currently does:
 The extension for Chrome, Edge, Brave, Opera, Vivaldi and Firefox currently does:
 - Block the websites on the user's blocklist using DNR.
 - Cover pages that do not fit the current tasks.
-- Read pages only for a check during a focus session, and store nothing about them.
+- Read page content only for an authorized check during a focus session; store no page content in extension storage. The desktop has [separate, limited persistence](docs/requirements.md#data-governance).
 
 ## Repository Content
 - [`apps/chrome-extension/`](apps/chrome-extension/) — Browser extension
@@ -61,6 +63,13 @@ To load the Chrome extension from this repository:
 
 To apply subsequent source code changes, reload the extension from
 `chrome://extensions/` and refresh the affected webpages.
+
+## Acknowledgements
+- Thanks to the developers and maintainers of Rust, Tauri, Tokio, TypeScript, Vite, and the browser and OS integration libraries used by Eclipse. See the [third-party component summary](apps/desktop/THIRD-PARTY.md).
+- Local inference builds on [llama.cpp and ggml](https://github.com/ggml-org/llama.cpp). Eclipse's model catalogue uses Qwen and IBM Granite models, with GGUF releases from Unsloth and IBM Granite. [Evaluation tooling](evaluations/README.md) also uses Ollama and records the other evaluated models and their provenance.
+- Development has been assisted by Claude Code, Kilo Code, and ChatGPT. These tools are not project owners or maintainers.
+
+Acknowledgement does not imply endorsement. Third-party licenses, copyright notices and redistribution obligations remain separate from this section.
 
 ## License
 The existing [MIT license](LICENSE) is unchanged.

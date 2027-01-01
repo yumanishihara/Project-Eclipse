@@ -1,6 +1,6 @@
 # Desktop Acceptance
 
-Checks that need a real computer. **None of them has been executed.** Automated coverage is in the [validation record](phase-ii-validation.md).
+Checks that need a real computer. **The complete checklist has not been recorded as an accepted native run.** The [validation record](phase-ii-validation.md) includes historical owner observations as well as automated coverage. The owner additionally confirms reliable restriction of unrelated desktop applications during focus sessions, with lower classification accuracy than websites; see [current evidence](../../docs/requirements.md#post-stabilization-baseline). These scoped observations do not retrospectively mark the individual checks below as passed. This checklist concerns the stabilized baseline, not the separately developed macOS port.
 
 Unless something else is said, "browser" means Chrome; [the other browsers](#9-other-browsers) have a section of their own. Use a separate browser profile and invented tasks, pages and explanations only. For each check, note the date, commit, Windows and Chrome version, settings, what you expected, what happened, and pass, fail, blocked or not run. Requirement and defect IDs refer to the [register](../../docs/requirements.md). A corrected defect that appears again is a failure.
 
@@ -109,34 +109,34 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] **Download a model**: note which models Eclipse says fit, and compare with the computer. Download Qwen3.5-4B, stop, quit Eclipse, start it and continue. The model is used afterwards, also without the internet.
 - [ ] Turn off the network during a download: Eclipse waits, tries again and says so. **Delete** frees the space.
 
-For the accuracy of the whole pipeline, run this in `apps/desktop`. It uses the prompt, options and decisions of the application with the cases in `evaluations/`. Use `--backend cpu` for the second run, and `--limit 20` to try it first:
+For a separately authorized accuracy run, use this in `apps/desktop`. It uses the prompt, options and decisions of the application with the cases in `evaluations/`. Use `--backend cpu` for a separate CPU run; `--limit 20` limits the number of cases, not the timeout. Choose a new output filename for every run, outside preserved historical results: the tool can overwrite the named file.
 
 ```powershell
-cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<folder>\llama-server.exe" --model "<file>.gguf" --backend gpu --output result.json ../../evaluations/test_cases.json ../../evaluations/production_test_cases.json
+cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<folder>\llama-server.exe" --model "<file>.gguf" --backend gpu --output "<new-output-file>.json" ../../evaluations/test_cases.json ../../evaluations/production_test_cases.json
 ```
 
 #### Memory with a dedicated GPU
 
-For Windows with a dedicated GPU that holds the whole model. It needs Python 3.9 or newer and, for this file, no other package.
+For Windows with a dedicated GPU that holds the whole model. It needs Python 3.9 or newer and, for this file, no other package. Record the model, quantization, backend, drivers, settings and open programs. The historical 250/850/350 MB observations below came from one owner laptop with Qwen3.5-4B Q4_K_M, not a universal memory budget for every model or driver. Keep observations distinct from runtime admission thresholds.
 
 1. Restart the computer or note which programs are open, and use the same ones for every run.
-2. Start Eclipse, choose **GPU only** and close its window. Then start `python evaluations/measure_app_memory.py --output memory.json`. Wait 30 seconds: state "before the model".
+2. Start Eclipse, choose **GPU only** and close its window. From the repository root, start `python evaluations/measure_app_memory.py --output "<new-memory-output>.json"` with a new output path outside historical results. Wait 30 seconds: state "before the model".
 3. Open the window, start a session with a task, and wait until AI is ready. States "loading" and "loaded, no check yet". Wait another 30 seconds.
 4. Open 20 different pages, one after another, for 5 seconds each. States "checking" and "between checks".
 5. End the session and wait 30 seconds. State "after unloading". Press Ctrl+C and keep the output.
 
 - [ ] Every state appears. In `ai.log`, the start is "whole model" with "about 600 MB of RAM", and a line after the start of Eclipse says how much RAM was free.
-- [ ] The peak of all of Eclipse is at most 850 MB. "Before the model" is about 250 MB, "checking" about 350 MB. Report all three.
+- [ ] Report the peak of all Eclipse processes, "before the model" and "checking". Compare with the historical observations (at most 850 MB, about 250 MB and about 350 MB respectively) only after identifying configuration differences; investigate divergence rather than asserting a universal pass threshold.
 - [ ] The working set of llama.cpp does not grow from the fifth to the twentieth page.
 - [ ] After unloading, all of Eclipse is back at the value before the model, plus or minus 30 MB.
-- [ ] Little RAM: end the session, then start `python evaluations/measure_app_memory.py --leave-free 700` and a session. The model starts on the GPU. Use Eclipse for a minute: AI keeps working although less than 600 MB are free, and does not pause. The program fills RAM by itself, stops filling at 600 MB and releases everything at the end. The computer can become slow, so save your work first.
+- [ ] Little RAM: end the session, then start `python evaluations/measure_app_memory.py --leave-free 700` and a session. The allocator targets about 700 MB free, subject to its safety floor and available commit; it does not deliberately fill down to 600 MB. Record actual free RAM while loading and checking. With the whole model on a dedicated GPU, the configured RAM reserve must not trigger a pause; if free RAM later falls below 600 MB, record whether checks continue. The allocator releases its allocation at the end. The computer can become slow, so save your work first.
 - [ ] Too little RAM: keep other programs open until Task Manager shows less than 600 MB available, then start a session. AI does not start, the message says "600 MB must be free" and how much is, and the blocklist still works. Close programs: AI starts within about two minutes. If you do not get below 600 MB, note "not run".
 - [ ] Set **Pause AI below this much free RAM** to 60000: AI still starts on the GPU, because the setting does not apply there. With **CPU only** it does not start. Set it back to 768.
 - [ ] Too little GPU memory: start a program that uses most of it, such as a game, then a session with **GPU only**. The model is shared with the CPU, or the message says how much GPU memory is missing.
 - [ ] With an NVIDIA GPU and **CPU only**: `llama-server.exe` uses no dedicated GPU memory.
 - [ ] Block a website and minimize a program during these steps. Both still work.
 
-For accuracy, run the command below with `test_cases.json`, `supplemental_test_cases.json` and `political_test_cases.json`. On the CPU, these 166 cases gave 164 right decisions and 159 exact labels.
+For the historical 166-case comparison, use the pipeline command above with `test_cases.json`, `supplemental_test_cases.json` and `political_test_cases.json` as its dataset arguments, and a new output path. The recorded CPU run gave 164 right decisions and 159 exact labels with `prompt-2`; the baseline now uses `prompt-3`, so report the actual prompt/runtime/model/backend rather than treating the old score as a current guarantee. See [production-pipeline evidence](phase-ii-validation.md#production-pipeline).
 
 ### 8. Removal
 

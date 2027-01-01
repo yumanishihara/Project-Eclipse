@@ -18,7 +18,7 @@ Nothing is ever downloaded.
 
 - Python 3.10 or newer and [Ollama](https://ollama.com/download) with the four models installed.
 - Windows 11: no packages and no administrator rights are needed.
-- macOS and Linux: `pip install -r requirements.txt`. These systems are supported in the code but **were not tested**.
+- macOS and Linux: from the repository root, `python -m pip install -r evaluations/cpu-only/requirements.txt` installs the additional dependency. Install dependencies only when authorized. These systems have platform-specific code but no recorded native benchmark acceptance.
 - Free RAM: the file size plus about 1.5 GiB, so 3.5 GiB (Granite) to 4.6 GiB (Qwen3.5). A model that does not fit is
   skipped with an explanation.
 
@@ -74,10 +74,12 @@ This was checked on Windows with a tiny artificial model. The same check rejecte
   and unloads the model if that lasts. It unloads immediately below 384 MiB RAM or 768 MiB RAM plus page file.
 - The engine's store for old prompts, which can grow to 8 GB, is switched off in the private server. In the GPU evaluation
   these four models stored at most one prompt there, so the comparison is hardly affected.
-- The private server ends together with the benchmark, even after a crash.
+- Normal shutdown stops the private server. Crash cleanup uses a Windows job object when setup succeeds; if it fails, the script warns that manual cleanup may be needed. Equivalent crash cleanup is not established on macOS/Linux.
 - While the benchmark runs, Windows is asked not to go to sleep by itself. No power setting is changed.
 
 ## Results
+
+The committed [2026-12-26 report](results/2026-12-26_11-57-51-630655/report.md) has zero completed runs for all four models because of resource limits. It is resource-skip evidence, not CPU accuracy, a completed CPU/GPU comparison, or proof of operation on an 8 GB computer. It remains unchanged as historical evidence.
 
 Each benchmark creates `results/<time>/` (`smoke_<time>` for smoke tests):
 

@@ -1,6 +1,6 @@
 # Desktop Architecture
 
-The desktop application in `apps/desktop/` decides what a focus session allows, in browsers and on the desktop, and keeps the daily limits. The browser extension reports pages and carries out decisions locally. Windows 11 x64 is the main target, macOS on Apple Silicon the second one; native acceptance remains incomplete on both. This document describes source behavior, not proof that intended requirements are satisfied. [Requirements](../requirements.md) owns requirement status, defects and unresolved designs; the [roadmap](../roadmap.md) assigns later stages.
+The desktop application in `apps/desktop/` decides what a focus session allows, in browsers and on the desktop, and keeps the daily limits. The browser extension reports pages and carries out decisions locally. Windows 11 x64 is the main target, macOS on Apple Silicon the second one; native acceptance remains incomplete on both. This document describes merged baseline `cad9266`, not unfinished work on `feat/macos-port`. Source behavior is not proof that intended requirements are satisfied. [Requirements](../requirements.md) owns requirement status, evidence, defects and unresolved designs; the [roadmap](../roadmap.md) records stages and proposed priorities.
 
 ## Components
 
@@ -56,7 +56,7 @@ stateDiagram-v2
   Unclear --> [*]: "Skip" or "Cancel"
 ```
 
-- AI checks a task only after the user started a session or a scheduled one began. The result is saved with the task until its title changes. AI that is off, missing, failing or slower than 60 seconds does not prevent a session: the task counts as "not checked" and is checked at the next start.
+- AI checks a task only after the user started a session or a scheduled one began. The result is saved with the task until its title changes. Model-readiness waiting has a 60-second budget; inference itself uses the configured assessment timeout. AI that is off, unavailable, failing or too slow does not prevent a session: the task is "not checked" and is checked at the next start. Final task-result guards compare ID/title/check state, not the monotonic policy revision (AUD-05).
 - The user has the last word: a task can always be kept as it is, and a session can always be skipped, canceled or ended.
 - While a **scheduled** session waits for a task or a clearer one, ordinary websites and applications wait too. Private websites, the whitelist, allowed applications and everything in the list of protected programs stay usable. A start by hand restricts nothing until the session begins.
 - A task that is added or changed during a session counts after its check. If no valid task is left, only rules of the user apply until there is one.
@@ -70,11 +70,11 @@ All of this runs in Rust and does not need a window. Closing a window destroys i
 | Window closed | Eclipse continues |
 | **Quit Eclipse** | Releases every restriction, ends the AI runtime and the process |
 | Sign-out or shutdown | Windows ends the process. The session continues after the next start if its end has not passed |
-| Crash | The AI runtime ends with the process. The extension releases its rules after the lease. Minimized windows can be restored as usual |
+| Crash | Runtime termination depends on successful OS lifetime binding; startup currently permits binding failure (AUD-10). The extension releases rules after its lease. Minimized windows can be restored as usual |
 
 ## Decisions
 
-The first matching row wins:
+For websites, the first matching row wins. Essential desktop programs have an earlier exemption, before application blocklists and limits; the shared table does not override that safeguard.
 
 | Order | Rule | Result |
 | --- | --- | --- |
@@ -101,9 +101,9 @@ If the source of the activity is missing, the limit shows why it is not tracked.
 
 ### Applications
 
-Off by default. With permission, Eclipse sees the file name of the program in front and the name it gives itself, and only during sessions, while a scheduled session waits, or while an application limit exists. The window title has a further permission and is read only during a session, never for protected or private programs and browsers. It is not saved.
+Off by default. With permission, Eclipse sees the foreground program file/name during sessions, waiting schedules, application limits, and also outside sessions when `strictOutsideSessions` and an application blocklist are enabled. That last path exceeds D-03's documented outside-session observation purpose (limits only) and remains an unresolved conflict, AUD-09; source behavior is not approval. Titles have a separate permission and are read only during a session with tasks, never for protected/private programs or browsers. They are not durably saved.
 
-Windows reports a change of the foreground window as an event (`SetWinEventHook`); a look every second covers the rest. A window is judged after it stayed in front for two seconds. Counters in titles are ignored. The answer is kept for the session like that of a page, and dropped if the situation changed meanwhile.
+Windows reports a foreground change through `SetWinEventHook`; a one-second check covers the rest. A window is judged after two seconds in front. Title normalization removes all ASCII digits and several punctuation/symbol ranges, not just counters. This loses context and can make distinct titles share a cache identity. Answers are session/task-bound and rejected when their checked situation changes.
 
 The model gets every current task, the name, the file name and, with permission, the title:
 
@@ -120,11 +120,13 @@ END WINDOW
 
 On Windows, the name is the description in the version information of the program file, as in Task Manager; on macOS, the name of the application. Without one, the file name is used. The instructions ask for relevance to the tasks, not for productivity: what the title shows counts first, then the main purpose of the program. `NEUTRAL` is for programs that serve any topic, such as a chat, when no topic is shown.
 
-A saved decision belongs to the session, the tasks, the program, its name and title, the model and the version of the prompt. Another task is therefore always another question. If a title changes so often that none lasts two seconds, the program is judged by its name after ten seconds.
+A saved application decision belongs to the session, tasks, program, name, normalized title, model and prompt version. Another task changes the key; titles differing only in removed characters may not. If no title lasts two seconds, the program is judged by name after ten seconds.
 
 On macOS, the workspace of the system tells which application is in front. The title and minimizing one window need the Accessibility permission. Eclipse asks for it only when the user turns on window titles, and uses it for nothing else. Without it, the application is hidden.
 
 The only action is to minimize the window, or to hide the application. Eclipse never closes a program, so no unsaved work is lost. If a window returns, Eclipse waits 3 seconds, and 30 seconds after three times within two minutes. It explains itself at most once a minute.
+
+The owner manually confirms reliable blocking of unrelated desktop applications during focus sessions, through the implemented minimizing mechanism. This confirms enforcement behavior, not perfect identification: classification accuracy is noticeably lower than for websites because only program identity and an optional title are available, not application content. This is a context limitation, not failure of minimizing/hiding, and is not a measured accuracy rate or full native acceptance.
 
 While the model works on an application, a small label such as "Checking Steam…" appears in the corner of its screen. It follows the check itself: it ends with the decision or a cancellation, and says for 6 seconds if there was no decision or the answer was unclear, for the same reason and application at most once in ten minutes. Known applications show nothing. The window of Eclipse also says why the last application stays open: it fits, that is unclear, or it was not checked and why. On Windows, `platform/windows_indicator.rs` draws it without a web view, in a window that cannot get the focus, lets clicks through and is no entry in Alt+Tab, so it never is the program in front. On macOS the text is next to the icon in the menu bar. **While something is checked** in the settings turns it off together with the notice on pages. A failed check is repeated after 30 seconds, then after longer pauses up to 10 minutes.
 
@@ -149,10 +151,12 @@ The order of the rules is the same, without rows 7 and 8: an Incognito page gets
 | List of blocked pages in the window | Host and time during the session | Not listed. The dispute is on the page itself |
 | Extension session storage | Policy only | Policy only |
 | `ai.log` | No content | No content and no sign that it was an Incognito page |
-| Prompt state in `llama-server` | The common beginning is reused by the next request | `cache_prompt: false`, and the slot is overwritten before the next request, also after a cancellation |
+| Prompt state in `llama-server` | The common beginning is reused by the next request | `cache_prompt: false`; a serialized clearing request is attempted after completion/cancellation. Its success is not enforced on failure (AUD-02) |
 | `usage.json` | Seconds for each limit | The same counter |
 
-The state of the page in use is `Current`: one entry for one document in one tab. It has a ticket, and an answer counts only if its ticket is still there. The worker reports with `cancel` when the page is left or its tab or window is not in use any more. A cover that is visible at that moment stays, but becomes neutral; the next visit starts with a new check. A message without the designation counts as Incognito.
+The engine's `Current` entry belongs to one document/tab, with a ticket that must still match before an answer counts. The worker cancels it on departure or loss of active tab/window. A visible AI cover becomes neutral and a return starts a new check. A missing privacy designation counts as Incognito. Separately, `assessment/content.js` does not fully reset allowed/accepted-dispute status on departure (AUD-06); the intended current-page lifecycle is therefore not fully implemented even though engine persistence paths are separate.
+
+The intended prohibition includes inference state, not just saved labels. The current `clear()` implementation ignores transport/HTTP failure, and the manager releases the request permit even after its clearing timeout. Thus successful clearing before later work is not an unconditional implemented guarantee. [AUD-02](../requirements.md#open-audit-findings) records the unresolved failure path; it was not fixed or dynamically reproduced by the documentation audit.
 
 Chrome lets only the user allow an extension in Incognito windows. Eclipse explains it during setup, in the settings, in the status and in the popup. Chrome restarts the extension when this changes, so pages that are already open have to be reloaded. Chrome does not show pages of a spanning extension in an Incognito tab, therefore a website on the blocklist shows Chrome's own message. The website is not contacted.
 
@@ -191,7 +195,7 @@ Without its extension, a browser would be a way around all rules for websites. `
 
 ## Outdated Results
 
-The engine captures the policy `revision` and the situation (session, tasks, consent, blocked entry) before each request to the model, for pages, disputes, applications and tasks. A result is dropped if anything changed meanwhile, even if it changed back. Leaving a page, a tab or the session also cancels the request in `llama-server`.
+Pages, disputes and applications capture a policy revision and situation before inference and reject stale results. Task checks cancel on reassessment and compare task identity/title/check state, but have no final monotonic revision check (AUD-05). Ordinary page assessment writes a successful label to its old key before checking revision; a completion waiting for the engine lock can therefore repopulate an old-session entry after session-end clearing (AUD-08). This does not establish that a stale result is applied, and it is not the private assessment path. Leaving a page/tab/session also requests runtime cancellation.
 
 The service worker compares document, address, connection and revision again before a page receives an answer. Runs in the content script reject answers to earlier runs.
 
@@ -209,6 +213,7 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 | `dispute {context, assessmentId, explanation}` | Explain a blocked page |
 | `activity {limits}` | Which daily limits the tab in use belongs to |
 | `open_app` | Show or start the application |
+| `take_over_blocking {}` | Move the older popup blocklist to desktop ownership before retiring legacy rules |
 
 `page` has the sanitized address and a SHA-256 page key derived from a normalized address (not a reversible copy of the full raw address). `content` has title, description, headings, recognized search and text sample. Requests are `{v, id, type, payload}`, answers `{v, replyTo, ok, payload | error}`. The events `policy` and `host` are pushed. Malformed, oversized and unknown fields are refused, also by the host while the application is not running. The largest configuration that can be saved fits into one message. The fields `gate` and `limits` of the policy are optional for the extension, so that it still works with version 0.4 of the application.
 
@@ -220,7 +225,7 @@ Version 1. JSON messages of at most 512 KiB, each with a 4-byte length, both bet
 
 Before loading, the manager asks llama.cpp for its devices and estimates RAM and dedicated GPU memory for whole-GPU, split and CPU-only placement. Dedicated GPUs precede integrated GPUs and CUDA precedes Vulkan. Integrated GPUs and unified memory count as ordinary system RAM, not as an additional budget. The estimate uses the layout in the model header, the context length and measured working memory of the pinned release; it is not a guaranteed limit. On the CPU, Eclipse uses the faster arrangement of the weights if there is room for it and the compact one (`--no-repack`) otherwise.
 
-Free RAM is checked once, before the model is loaded. Eclipse itself is already running then, so its own memory is not counted again. All values are in units of 1024 × 1024 bytes, like in Task Manager:
+Free RAM is sampled for planning and again before placement attempts, not literally once. Eclipse is already running then, so its own memory is not counted again. Admission checks are distinct from pressure supervision after startup. Values below use 1024 × 1024 bytes, like Task Manager:
 
 | Placement | Free RAM needed to load | While it runs |
 | --- | --- | --- |
@@ -229,11 +234,11 @@ Free RAM is checked once, before the model is loaded. Eclipse itself is already 
 | All layers on a GPU, but the file has weights that always stay in RAM | 640 MB, these weights and the reserve | the same |
 | CPU, integrated GPU, unified memory | The whole model, context, working memory and the reserve | the same |
 
-The reserve is the setting **Pause AI below this much free RAM**, 768 MB at first. The 600 MB are what loading added at most on the computer of the project owner, see the [validation record](../../tests/manual/phase-ii-validation.md#memory-with-a-dedicated-gpu). Before Eclipse is started, 850 MB should be free: about 250 MB for Eclipse and the 600 MB. Eclipse writes the free RAM at its start to `ai.log` but always starts, because everything besides AI works with less.
+The RAM reserve defaults to 768 MiB. The 600 MiB dedicated-GPU admission threshold is based on one owner's observed loading increment, not a universal memory cap; see the [validation record](../../tests/manual/phase-ii-validation.md#memory-with-a-dedicated-gpu). Combining that threshold with the same machine's roughly 250 MiB application use gives about 850 MiB before startup, not a general minimum specification. Eclipse logs startup free RAM but does not refuse to start solely on that reading; non-AI functions remain available.
 
-GPU memory is a separate condition in each case. It is still watched while the model runs: if less than 256 MB stay free, another program needs it and AI pauses.
+GPU memory is a separate condition and is watched while the model runs. Pressure settings are configurable: defaults are a 256 MiB free-VRAM floor, six seconds of sustained pressure and a 120-second cooldown before retry. A low reading is a resource signal, not proof of which other program caused it.
 
-With too little memory, AI pauses, says whether RAM or GPU memory is missing, and checks again after two minutes. If llama.cpp is refused memory while loading, the start fails with the same distinction. After four failed starts, with growing pauses, Eclipse waits for **Try again** or the next session. While weights are loaded into RAM, the start is stopped if less than half of the reserve is left for three seconds. A start on a dedicated GPU is not, because it may use the RAM it asked for.
+With too little memory, AI pauses, identifies RAM or GPU pressure, and retries after the configured cooldown (two minutes by default). If llama.cpp is refused memory while loading, the start fails with the same distinction. After four failed starts, with growing pauses, Eclipse waits for **Try again** or the next session. While weights load into RAM, the start stops if less than half the reserve remains for three seconds. Whole-model dedicated-GPU loading does not use that RAM-reserve stop.
 
 Without a reserve, Windows may move memory of other programs to the page file while the model loads, which can slow the computer for a moment.
 
@@ -243,7 +248,7 @@ On the CPU, pages have a prompt slot of their own and all other questions use a 
 
 The estimate was compared with what `llama-server` used on the CPU for the five models on the list, with their real headers and empty weights: at most 84 MiB too low and 225 MiB too high, for 2.5 to 5.9 GB. [Validation](../../tests/manual/phase-ii-validation.md#models) has the numbers. On a real GPU, only the totals reported by a user are known.
 
-llama.cpp identifies devices by its own index and a name, without a hardware address. Eclipse therefore finds the performance counters of a GPU by name. If two GPUs have the same name, the one with less free memory counts. If no counter fits, the free memory is unknown and is not guessed. Only the GPU in use is watched for memory pressure.
+llama.cpp identifies devices by its own index and name, without a hardware address. Eclipse matches GPU performance counters by name; equal names use the lower free-memory value and unmatched counters remain unknown. Integrated-device classification also uses name heuristics, not authoritative hardware-type identification. Shared/unified memory must not be double-counted as dedicated VRAM; real hardware mapping remains an acceptance limitation. Only the selected GPU is supervised.
 
 **Automatic** falls back to the CPU and says why. **GPU only** never runs on the CPU alone: llama.cpp must report layers or model memory on the GPU, otherwise the start fails. Zero GPU layers with this setting is refused as a contradiction. Repeated GPU failures lead to the CPU in Automatic and to an error with GPU only.
 
@@ -256,7 +261,7 @@ Memory options of the included llama.cpp:
 | `--load-mode none` on a GPU, `dio` on the CPU | No memory-mapped second copy. Measured on the CPU: 3068 instead of 5136 MiB |
 | `--no-repack` | Only if RAM is short. Saves about 340 MiB on processors with AMX and nothing on others |
 | `--ctx-checkpoints 2` | Limits retained state checkpoints while enabling prompt reuse. None would save 78 MiB and slow down each request by half |
-| `--cache-ram 0` | No prompt cache in RAM |
+| `--cache-ram 0` | Disables the additional prompt cache, not active slot state or retained checkpoints; private clearing is a separate operation |
 | `CUDA_VISIBLE_DEVICES=-1`, `VK_LOADER_DRIVERS_DISABLE=*` in the environment of the process | Set for the interface the start does not use. llama.cpp otherwise loads the drivers of every GPU and, with CUDA, creates a context in RAM and GPU memory even for the CPU. The search for GPUs still sees all of them |
 | `--parallel 2`, `--kv-unified`, 1024 more tokens | On the CPU with enough RAM: a second slot for questions about applications and tasks. Otherwise `--parallel 1` |
 
@@ -264,18 +269,18 @@ Smaller batches and a quantized context were measured and not adopted: they save
 
 The window shows the expected memory (estimate), what llama.cpp reports, and the memory of the process as measured by the system, each named as such. `ai.log` in the data folder also records the GPUs found, free memory, failures and measurements. It is limited to about 128 KB and contains nothing about pages, tasks or folders.
 
-The model is loaded when a session needs it and released when the session ends, unless the user sets a delay. During the session it stays loaded. While loading weights into RAM, starvation stops the attempt; a loaded runtime is supervised for sustained memory pressure as described above and can pause and retry with backoff. Without a session the engine makes no AI decision, whether or not the model is still in memory: requests are refused, running ones are canceled, and saved labels are deleted.
+The model loads for a session and is released at its end unless the user configures a delay. During a session it normally remains loaded, subject to startup/pressure supervision and retries. Eligibility is distinct from residency: outside a session, new classification is gated and running work is canceled. Intended label deletion is qualified by failed auxiliary-file cleanup and late ordinary-result insertion (AUD-07/AUD-08), not an unconditional instantaneous disk guarantee.
 
-The model file is read again only if its path, size or time changed. Looking for devices, loading and requests have time limits and stop when they are no longer needed. A new runtime starts only after the previous process has ended. If Eclipse crashes, the runtime ends too: by a job object on Windows, a parent-death signal on Linux and a watching process on macOS.
+The model file is reinspected when its path/size/time changes. Device discovery, loading and requests have cancellation/time limits; a new runtime waits for the previous process to end. Crash-linked cleanup uses a Windows job object, Linux parent-death signal or baseline macOS watcher when binding succeeds. Binding failure is logged but does not prevent startup, so runtime termination after every crash is not guaranteed (AUD-10).
 
 ### Model Library
 
 `library.rs` lists the five models that were evaluated for Eclipse and whose license was checked. Each has its number of correct decisions among 60, measured with Ollama and not in Eclipse. A file the user chooses is called what it is: not evaluated.
 
-- **Fit.** Eclipse asks llama.cpp for GPUs without loading a model and calculates for each model whether it runs on the GPU, shared between GPU and CPU, on the CPU, or not at all. It assumes that the system and a browser need 3 GB of RAM, and that a tenth of the GPU memory is in use. If the recommendation does not fit, the best model that does is named. The user decides.
-- **Download.** From `huggingface.co`, the repository of the publisher or of Unsloth. Before the first byte, Eclipse checks the license and the free disk space, and notes commit, size and SHA-256. An interrupted download continues where it stopped, also after a restart, and is repeated after 2, 5, 15, 30 and 60 seconds.
+- **Fit.** The catalogue uses device discovery, approximate model size and default layout with RAM minus 3 GiB and 90% of total GPU memory. Actual placement uses inspected GGUF layout and current resources. The shared placement function does not make catalogue fit a precise prediction. If the recommendation is estimated not to fit, another is proposed; the user decides.
+- **Download.** A user-requested Hugging Face API lookup obtains public origin metadata before model bytes. The client identifies itself as `Eclipse`, suppresses Referer and follows bounded redirects without an HTTPS downgrade; redirected file delivery is not restricted to one hostname. Eclipse rejects contradictory license tags, checks disk space when available, and records repository/revision/filename/size/SHA-256. Missing license tags are accepted, not a full license-text/NOTICE check (AUD-03). Retries use 2, 5, 15, 30 and 60 seconds. Partial files survive restart and can be continued when requested; restart does not automatically resume them.
 - **Check.** Size, SHA-256 and GGUF header have to be right. Otherwise the file is deleted and not used.
-- **Afterwards.** The model is selected if the user has not chosen another one meanwhile. It is recognized later without the internet. Eclipse deletes only files it downloaded. There is no search for new versions.
+- **Afterwards.** The model is selected unless the user chose another meanwhile. Later offline recognition uses origin metadata and matching size, not a fresh checksum at every discovery. Eclipse deletes only files it downloaded. There is no search for new versions.
 
 GGUF use depends on application header validation and the selected llama.cpp runtime. No universal model compatibility, accuracy, latency or hardware claim is made. See ECL-057 to ECL-060 for intended runtime obligations.
 
@@ -289,11 +294,12 @@ GGUF use depends on application header validation and the selected llama.cpp run
 
 ## Privacy and Security
 
-- There is no telemetry and no remote service. The application connects only to its own `llama-server`, and to Hugging Face while the user downloads a model. That request contains nothing about the user, tasks or pages. The WebView2 installer may download the Microsoft runtime if it is missing.
-- Reading a page requires a session, a valid task and the permission for it. This includes [Incognito windows](#incognito-windows) if the user allows the extension there; no decision about their pages is ever saved or used again. Permissions for page reading, page extraction, applications and window titles are independent of each other. Separately opted-in metadata extraction has a different lane and can operate outside sessions, including ordinary sensitive sites.
-- Not read: form values, editable and hidden text, frames, and pages with a password field. Only the page in the tab in use is read.
+- There is no telemetry or remote assessment service. Local inference uses loopback HTTP to `llama-server`. User-requested model downloads contact Hugging Face for public metadata and model bytes; no task, page, local user identifier or hardware data is sent, but the service sees network metadata such as the IP address. Build/install prerequisites are separate: for example, the WebView2 installer may download Microsoft's runtime when missing.
+- Reading page content requires a session, a valid task and `pageReadingConsent`. The former independent metadata/side-panel lane was removed; there is no supported out-of-session content extraction mode. Application monitoring and window titles have two separate permissions, neither implied by page reading.
+- [Incognito windows](#incognito-windows) require the browser's permission. Separate current-page paths avoid decision/exception persistence, but successful runtime-state clearing on failure is not yet guaranteed (AUD-02).
+- The excerpt sampler excludes form values, editable/hidden text and frames. A visible password/OTP field, or unavailable visibility API, skips collection; a hidden password field alone does not trigger that guard. Only the tab in use is assessed. The separate heading helper has AUD-01; broader collection is not authorized.
 - Addresses lose credentials, query and fragment before they leave the extension.
-- Raw page text and explanations are transient, not written to disk/logs. Saved decisions contain keyed labels/timestamps; state/backup files hold tasks, lists, schedules, session recovery, settings and bounded temporary overrides. Connection credentials and content-free diagnostics have separate purposes. The authoritative [data inventory](../requirements.md#data-governance) specifies retention/boundaries. A deletion is confirmed only after it reached the disk.
+- Raw page text/explanations are not written to disk/logs. Saved decisions contain keyed labels/timestamps; state/backups hold authorized tasks/rules/recovery/settings/temporary overrides. Ordinary UI changes have durable-save checks, but dispute acceptance does not report every save failure to the browser, and usage/cache deletion failures can leave auxiliary data awaiting retry without a caller-visible failure (AUD-07). Late regular-assessment cache insertion also qualifies session-end cleanup (AUD-08). The [data inventory](../requirements.md#data-governance) owns intended retention boundaries.
 - The named pipe accepts only the same Windows user and no remote clients. Both sides prove that they know a key from the private data folder. Other programs of the same user are not a boundary: they could also read that key.
 - The browser starts the host only for the extension IDs in its registration, and the application checks the ID again.
 - The web view has a strict content security policy and can call only the commands in `src-tauri/src/main.rs`. File paths come from native dialogs.
@@ -302,6 +308,9 @@ GGUF use depends on application header validation and the selected llama.cpp run
 ## Known Limits
 
 - Safari, Arc and other browsers without the extension are recognized but not covered. Applications are covered by program and title, not by content.
+- Desktop application classification is less accurate than website classification according to the owner, because the available context is narrower. Reliable enforcement of a decision is separate from whether that decision is correct.
+- Heading visibility and private inference-state clearing have open source-inspected findings (AUD-01/AUD-02), not a complete privacy acceptance result.
+- Private content-script cleanup, task-result guarding, persistence acknowledgements, late cache insertion, outside-session monitoring and failed crash binding also remain [open findings](../requirements.md#open-audit-findings), distinct from classifier accuracy limitations.
 - A second profile of a browser without the extension is not noticed while another profile of the same browser is connected.
 - The list of private websites cannot be complete.
 - A page can remove or cover the overlay with enough effort. The overlay is an aid for the user, not a security boundary.
