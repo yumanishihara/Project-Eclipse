@@ -95,7 +95,8 @@ file, model = sys.argv[1:]
 state, now = json.load(open(file)), int(time.time() * 1000)
 state["settings"]["model"]["modelPath"] = model or None
 state["onboarded"] = True
-# Confirmed, because the random model could reject it, and then no model is needed.
+# Without the consent there would be nothing to check after the task, and so no model.
+state["settings"]["pageReadingConsent"] = True
 state["tasks"] = [{"id": "ci", "title": "Write a report about volcanoes", "active": True, "check": "confirmed"}]
 state["session"] = {"id": "ci", "startedAt": now, "endsAt": now + 3600000}
 json.dump(state, open(file, "w"))

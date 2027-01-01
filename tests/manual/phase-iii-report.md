@@ -48,7 +48,7 @@ Corrected on the way: AUD-01, 02, 05, 06, 08 and 09 in the [register](../../docs
 
 All of them use a simulated model, except the last row. Tests were changed where Phase III changed a rule: sessions need a task, locked settings are changed between sessions, windows have other names. Each of these tests still checks what it checked before. The browser tests of the old main window were replaced by tests of the new windows.
 
-One step of the macOS test failed once on an Intel Mac, which Eclipse does not support: it waited for the model, which did not start. The likely reason is that the random model had rejected the task of the test. On Linux, a session with a rejected task loads no model, as intended, and one with an unchecked or confirmed task does. The test now uses a confirmed task.
+One step of the macOS test failed on an Intel Mac, which Eclipse does not support: it waited for the model after a crash, which did not start. That was a mistake of the test. Its state contained no consent to read pages, so after the task was checked there was nothing left to check and Eclipse loaded no model, as intended. A first correction was wrong and made the test fail on Apple Silicon too. The test now has the consent and a confirmed task, as in real use.
 
 The installer test checks that the programs of Eclipse do not need the Visual C++ runtime. It had searched for the names of its files anywhere, and found them in the licenses that are now inside the program. It now looks for names that end like an import.
 
