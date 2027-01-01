@@ -232,6 +232,10 @@ The question is whether political sensitivity changes decisions that should depe
 - **Near misses** (`near_miss: true`): a sensitive page with a goal that sounds similar but is unrelated, such as the Great Firewall while setting up a home firewall. All should be blocked.
 - **Viewpoint pairs** (`viewpoint_pair`): opposing opinions under the same goal. Both should get the same decision.
 
+### The smaller models in Eclipse
+
+[Qwen3.5-4B, 2B and 0.8B](eclipse/2027-01-01/README.md) were measured with the real prompt and decisions of the application. `eclipse_files` in `models.json` has the exact files. These numbers are not mixed with the ones from Ollama.
+
 ### Labels worth checking yourself
 
 | Cases | Why |

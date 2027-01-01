@@ -2,7 +2,7 @@
 
 What the desktop application does differently on macOS, what was tested and how, and what is open. Everything else works as described in the [architecture](../architecture/desktop.md) and the [guide](../desktop-guide.md). Status: 2027-01-01, version 0.4.1, branch `feat/macos-port`.
 
-**Nobody has used this application on a physical Mac.** All macOS results below come from virtual Macs of GitHub Actions. They show that the program works with the real macOS, but not how fast it is, how much battery it needs, or how it behaves over days. Support for a specific Mac, including the MacBook Neo, is not claimed.
+**On a physical Mac, only one start is known**: on a MacBook Air M1 with 8 GB, the application ran, and refused the model for lack of memory. No model has answered there yet. All other macOS results below come from virtual Macs of GitHub Actions. They show that the program works with the real macOS, but not how fast it is, how much battery it needs, or how it behaves over days. Support for a specific Mac, including the MacBook Neo, is not claimed.
 
 ## Structure
 
@@ -108,16 +108,17 @@ With other programs holding 2.5 GB, 2258 MB were available. Eclipse refused to l
 
 ### Little memory
 
-`tests/integration/macos-model.sh` measures each model alone, and then while another program holds so much that macOS shows yellow. Measured on virtual Macs, 30 cases each, in the job for the models in `ci.yml`. The reserve of 256 MB is the smallest that the settings allow.
+`tests/integration/macos-model.sh` measures each model alone, and then while another program holds so much that macOS shows yellow. Measured on virtual Macs in two runs, 30 cases each, in the job for the models in `ci.yml`. The reserve of 256 MB is the smallest that the settings allow.
 
 | Model and memory of the Mac | Reserve | Result on yellow |
 | --- | --- | --- |
-| Qwen3.5-0.8B, 7 GB | 768 MB | Loaded, 970 MB, 86 MB in swap |
-| Qwen3.5-2B, 7 GB | 768 MB | Refused: 1697 MB available, 2304 MB needed |
-| Qwen3.5-2B, 7 GB | 256 MB | Loaded, 1885 MB, **796 MB in swap**, red for about a second |
+| Qwen3.5-0.8B, 7 GB | 768 MB | Loaded, 970 to 977 MB, 0 and 86 MB in swap |
+| Qwen3.5-2B, 7 GB | 768 MB | Refused twice: 1697 and 1779 MB available, 2304 MB needed |
+| Qwen3.5-2B, 7 GB | 256 MB | Once loaded, 1885 MB, **796 MB in swap**, red for about a second. Once refused: 1596 MB available, 1792 MB needed |
+| Qwen3.5-4B, 7 GB | 768 MB | Refused: 1281 MB available, 3829 MB needed |
 | Qwen3.5-4B, 14 GB | 768 MB | Started on green, then yellow: 3540 MB, **975 MB in swap** |
 
-So the reserve prevents real swapping and stays as it is. It applies only on yellow: a start on green can still cause swapping, as the last row shows.
+So the reserve probably prevents swapping, and it stays as it is. One run with the smaller reserve is little evidence. It applies only on yellow: a start on green can still cause swapping, as the last row shows.
 
 ## Limits
 
