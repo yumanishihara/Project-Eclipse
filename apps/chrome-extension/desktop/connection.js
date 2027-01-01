@@ -17,7 +17,8 @@ export function createConnection({ onPolicy, onStatus }) {
   let nextId = 1;
   let attempt = 0;
   let timer = null;
-  // "connecting", "connected", "desktop_offline" or "host_missing"
+  // "connecting", "connected", "desktop_offline", "host_missing", "incompatible" (another
+  // protocol version) or "policy_invalid" (the previous rules stay for a limited time)
   let status = "connecting";
   const pending = new Map();
 
@@ -42,7 +43,12 @@ export function createConnection({ onPolicy, onStatus }) {
   }
 
   function receive(message) {
-    if (!message || typeof message !== "object" || message.v !== VERSION) return;
+    if (!message || typeof message !== "object") return;
+    if (message.v !== VERSION || message.error?.code === "unsupported_version") {
+      setStatus("incompatible");
+      rejectAll("incompatible");
+      return;
+    }
     if (message.event === "host") {
       // The host is running. "connected" follows with the first policy.
       if (message.payload?.desktop !== true) {
@@ -51,8 +57,7 @@ export function createConnection({ onPolicy, onStatus }) {
       }
     } else if (message.event === "policy") {
       attempt = 0;
-      onPolicy(message.payload);
-      setStatus("connected");
+      setStatus(onPolicy(message.payload) === false ? "policy_invalid" : "connected");
     } else if (typeof message.replyTo === "string") {
       settle(message.replyTo, ({ resolve, reject }) => {
         if (message.ok === true) resolve(message.payload);

@@ -2,23 +2,28 @@
 
 ## Baseline And Authority
 
-The application/package/manifest development baseline remains **0.4.1**, with Chrome minimum **116**. No version change, release tag or publication is assigned by this roadmap. The native side-panel compatibility patch and desktop browser integration are present; their existence is not acceptance on Windows, Chrome, WebView2 or real GPUs.
+The application/package/manifest development baseline remains **0.4.1**, with Chrome minimum **116**. No version change, release tag or publication is assigned by this roadmap. The desktop browser integration is present; its existence is not acceptance on Windows, Chrome, WebView2 or real GPUs.
 
-[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 is documentation-only. **Stages 2-5 remain pending and require separate implementation instruction.** Listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
+[Requirements](requirements.md) is the single behavior/status/data/defect/decision register. Architecture describes source boundaries; this roadmap assigns sequence and verification gates, not duplicate specifications. Stage 1 was documentation-only. **The project owner authorized Stages 1-5 of Phase II on the `phase-ii` branch**, created from `main` at `70c653a362eba31289b84cc8303d4418b3fab248`; the owner later added incognito windows, more browsers, macOS applications, the check of the connection, model downloads and the task history. UI redesign, automatic updates and distribution stay excluded. Progress and evidence are recorded in [Phase II validation](../tests/manual/phase-ii-validation.md). Beyond that authorization, listing a feature or defect is not authorization to change code, permissions, dependencies, models or architecture. No arbitrary completion dates are imposed.
 
 ## Current Capability Map
 
-| Capability | Inspected baseline |
+| Capability | State on `phase-ii` |
 | --- | --- |
-| Canonical applications | One extension in `apps/chrome-extension/`; Rust/Tauri desktop in `apps/desktop/`; no reorganization required |
-| Standalone extension | Manual DNR blocking, independent seven-field metadata capture and read-only own-window panel; native acceptance open |
-| Desktop browser integration | Tasks, manual/scheduled sessions, rules, local inference, disputes, tray and installer mechanisms exist; known defects mean several requirements are partial |
-| Session start contract | Task-declaration gates and required manual-duration flow are not enforced |
-| Background operation | Rust logic continues with the main window hidden; no separate UI-free service is shipped |
-| New functionality | Desktop monitoring, recreational time limits and redesigned UI are not implemented by Stage 1 |
-| Platforms | Windows 11 x64 target with incomplete native acceptance; Unix test groundwork is not supported macOS/Linux distribution |
+| Canonical applications | One extension in `apps/chrome-extension/`; Rust/Tauri desktop in `apps/desktop/` |
+| Extension alone | Holds the last rules for a limited time; the older blocking switch continues until it is moved to the application |
+| Browser integration | Sessions, rules, local inference, disputes, tray and installer; the defects of Stage 1 are corrected with regression tests |
+| Sessions | Declared and checked task, chosen duration, schedules that wait for a task |
+| Browsers | Chromium browsers and Firefox; a browser without the extension can be kept minimized during sessions. Safari open |
+| Models | Five evaluated models can be downloaded; Eclipse says which fit the computer |
+| Task history | Search, summary and exceptions per task |
+| Applications and limits | Implemented on Windows and macOS, tested with a simulated desktop; acceptance on a real desktop open |
+| Background operation | Rust logic runs without a window or web view; no separate system service |
+| Platforms | Windows 11 x64 with incomplete native acceptance; an unsigned application for Apple Silicon without any |
 
 ## Sequential Stages
+
+Stages 1 to 5 were implemented on the `phase-ii` branch. The gates below stay as the reference for review. What could not be verified without hardware is listed in [Phase II validation](../tests/manual/phase-ii-validation.md#not-verified). UI redesign was excluded from Stage 4 by the owner.
 
 ### Stage 1 - Governance And Requirements Reconciliation
 
@@ -58,6 +63,22 @@ Validate Windows 11 with installed Chrome/native host, WebView2, tray/autostart,
 
 Exit gate: platform-specific installation/browser/inference/resource/accessibility evidence, explicit supported versus unverified configurations, and recorded limitations. Additional browsers need separately scoped contracts and acceptance. Signing/publication/distribution choices remain D-05, not an assigned release.
 
+### macOS
+
+The application, monitoring of applications and the Metal runtime were added to Phase II. Open:
+
+| Area | Missing |
+| --- | --- |
+| Real computer | Every check in [desktop acceptance](../tests/manual/desktop-acceptance.md#macos), first of all on 8 GB, the MacBook Neo minimum target |
+| Unified memory | Measurements. Today the estimate counts it once |
+| Distribution | Apple developer account, signature, notarization, disk image |
+| Safari | An extension inside the application: Xcode, native code in Swift, signature |
+| Intel | Not planned; the runtime is for Apple Silicon only |
+
+### Browsers
+
+Open: a run in Google Chrome, Brave, Opera and Vivaldi on real computers, and entries in the extension stores. Firefox keeps the extension permanently only with a signature by Mozilla.
+
 ## Cross-Stage Rules
 
 - Review portability, essential access, independent consent and data minimization in every stage, not just Stage 5. Keep shared logic OS-independent and isolate necessary OS implementations.
@@ -70,8 +91,8 @@ Exit gate: platform-specific installation/browser/inference/resource/accessibili
 
 The [repository-validation report](../tests/manual/repository-validation.md) records a historical 323-check consolidation run versus a 332-test pre-consolidation baseline, with migration accounting. Neither is a current total. Preserve these files unchanged as history.
 
-Execute and record [blocking](../tests/manual/blocking.md), [metadata](../tests/manual/metadata.md), [side-panel](../tests/manual/sidepanel.md) and [desktop acceptance](../tests/manual/desktop-acceptance.md) on appropriate native environments. Requirements ECL-031/ECL-032/ECL-033/ECL-036/ECL-051 remain verification gaps; known S2/S3 defects are not passing expectations. Stage 1 does not run resource-heavy AI evaluations or establish product acceptance.
+Execute and record [blocking](../tests/manual/blocking.md) and [desktop acceptance](../tests/manual/desktop-acceptance.md) on appropriate native environments. Requirements ECL-031/ECL-032/ECL-036/ECL-051 remain verification gaps; a corrected defect that appears again is a failure.
 
 ## Historical Provenance
 
-The six original architecture specifications and accepted DNR rationale remain at Git `73f44f0`. Earlier sampling designs were replaced by metadata-only panel capture; independently consented local assessment is distinct. Native panel implementation superseded its earlier future-only status. Historical verification does not substitute for current native acceptance. No Web Store publication or future stage completion is evidenced here.
+The six original architecture specifications and accepted DNR rationale remain at Git `73f44f0`. The metadata side panel was removed in Phase II. Historical verification does not substitute for current native acceptance. No Web Store publication or future stage completion is evidenced here.

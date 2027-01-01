@@ -3,6 +3,10 @@
   "commit": "fd36a77cf9f29abaabf0ab43dbd0667110077e15",
   "asset": "llama-b13735-bin-win-vulkan-x64.zip",
   "sha256": "846bee5b71f06f9b371939bba1d1abcda13944891eb5d7abe24ca66ba386514e",
+  "macos": {
+    "asset": "llama-b13735-bin-macos-arm64.tar.gz",
+    "sha256": "2a8e235b089ba4153fda75624be15b431543e180b1824c9f8c4ea7cc7567d578"
+  },
   "cuda": {
     "toolkit": "13.1.0",
     "cccl": "v3.4.3",

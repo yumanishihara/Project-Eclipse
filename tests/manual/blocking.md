@@ -6,7 +6,7 @@
 
 1. Use Chrome 116+ and a disposable profile. Disable duplicate Eclipse extensions to prevent competing redirects.
 2. At `chrome://extensions`, enable Developer mode and load `apps/chrome-extension/`. Reload the same installation for persistence/migration tests; do not uninstall. A changed unpacked path can create a new identity with separate settings/rules, so consolidation is not automatic cross-ID migration.
-3. Grant appropriate site access, open the toolbar popup and use Website blocking. There is no supported worker-console toggle. Keep extraction independent; use only synthetic pages if it is enabled.
+3. Grant appropriate site access, open the toolbar popup. The switch appears only while it is on; to test it on a new installation, run `chrome.runtime.sendMessage({ type: "SET_BLOCKING_ENABLED", enabled: true })` in the console of the popup and reopen it. There is no supported worker-console toggle.
    For this standalone suite, quit the desktop application and verify desktop-owned IDs 10000-10999 have been released; do not clear unrelated rules. Otherwise record desktop policy separately because turning OFF manual IDs 1-5 does not disable desktop blocking. Desktop release/recovery is covered by [desktop acceptance](desktop-acceptance.md), not inferred from this suite.
 4. For read-only inspection use the extension service worker console:
 

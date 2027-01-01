@@ -1,10 +1,14 @@
-//! Native Messaging Host registration for Chrome.
+//! Registration of the Native Messaging Host with every known browser.
 
+use crate::browsers::{Family, BROWSERS};
 use serde_json::{json, Value};
 use std::io;
 use std::path::{Path, PathBuf};
 
 pub const HOST_NAME: &str = "com.project_eclipse.host";
+
+/// Fixed in the manifest for Firefox.
+pub const FIREFOX_ID: &str = "eclipse@project-eclipse.app";
 
 /// ID of the unpacked extension, derived from the public `key` in its manifest.
 pub const EXTENSION_ID: &str = "cbocghicghjojfcaffnadabfpgmijnmg";
@@ -27,34 +31,61 @@ pub fn origin(id: &str) -> String {
 
 pub fn origin_allowed(origin: &str, extra_ids: &[String]) -> bool {
     let id = origin.strip_prefix("chrome-extension://").map(|rest| rest.trim_end_matches('/'));
-    id.is_some_and(|id| id == EXTENSION_ID || extra_ids.iter().any(|extra| extra == id))
+    origin == FIREFOX_ID || id.is_some_and(|id| id == EXTENSION_ID || extra_ids.iter().any(|extra| extra == id))
 }
 
-pub fn host_manifest(host: &Path, extra_ids: &[String]) -> Value {
-    let mut origins = vec![origin(EXTENSION_ID)];
-    origins.extend(extra_ids.iter().filter(|id| valid_extension_id(id)).map(|id| origin(id)));
-    json!({
+/// Who started the host, from its arguments. Chromium passes the origin of the extension.
+/// Firefox passes the path of the manifest and then the identifier of the extension.
+pub fn caller(arguments: &[String]) -> Option<String> {
+    let firefox = arguments.get(1).filter(|id| *id == FIREFOX_ID);
+    arguments.first().filter(|origin| origin.starts_with("chrome-extension://")).or(firefox).cloned()
+}
+
+pub fn host_manifest(host: &Path, family: Family, extra_ids: &[String]) -> Value {
+    let mut manifest = json!({
         "name": HOST_NAME,
         "description": "Connects the Project Eclipse extension to the desktop application",
         "path": host,
         "type": "stdio",
-        "allowed_origins": origins,
-    })
+    });
+    if family == Family::Firefox {
+        manifest["allowed_extensions"] = json!([FIREFOX_ID]);
+    } else {
+        let mut origins = vec![origin(EXTENSION_ID)];
+        origins.extend(extra_ids.iter().filter(|id| valid_extension_id(id)).map(|id| origin(id)));
+        manifest["allowed_origins"] = json!(origins);
+    }
+    manifest
 }
 
-/// Tells Chrome where the host is. Works for the current user only and needs no
-/// administrator rights. Safe to repeat; it also repairs a moved installation.
-pub fn register(host: &Path, data_dir: &Path, extra_ids: &[String]) -> io::Result<PathBuf> {
+fn manifest_file(data_dir: &Path, family: Family) -> PathBuf {
+    let suffix = if family == Family::Firefox { ".firefox" } else { "" };
+    data_dir.join(format!("{HOST_NAME}{suffix}.json"))
+}
+
+/// Tells the browsers where the host is. Works for the current user only and needs no
+/// administrator rights. Profiles and security settings of the browsers are not changed. Safe
+/// to repeat; it also repairs a moved installation.
+pub fn register(host: &Path, data_dir: &Path, extra_ids: &[String]) -> io::Result<()> {
     if !host.is_file() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "The messaging host program is missing."));
     }
     crate::platform::create_private_dir(data_dir)?;
-    let json = serde_json::to_vec_pretty(&host_manifest(host, extra_ids))?;
-    crate::platform::install_host_manifest(HOST_NAME, data_dir, &json)
+    for browser in BROWSERS.iter().filter(|browser| browser.supported()) {
+        let json = serde_json::to_vec_pretty(&host_manifest(host, browser.family, extra_ids))?;
+        let file = manifest_file(data_dir, browser.family);
+        crate::store::write_atomic(&file, &json)?;
+        crate::platform::register_host(browser, HOST_NAME, &file, &json)?;
+    }
+    Ok(())
 }
 
 pub fn unregister(data_dir: &Path) -> io::Result<()> {
-    crate::platform::remove_host_manifest(HOST_NAME, data_dir)
+    for browser in BROWSERS.iter().filter(|browser| browser.supported()) {
+        let _ = std::fs::remove_file(manifest_file(data_dir, browser.family));
+        crate::platform::unregister_host(browser, HOST_NAME)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -71,8 +102,22 @@ mod tests {
         assert!(!origin_allowed("https://example.com/", &extra));
         assert!(!origin_allowed("", &extra));
         assert!(!valid_extension_id("*"));
-        let manifest = host_manifest(Path::new("/x/host"), &["*".into(), extra[0].clone()]);
+        let manifest = host_manifest(Path::new("/x/host"), Family::Chromium, &["*".into(), extra[0].clone()]);
         assert_eq!(manifest["allowed_origins"].as_array().unwrap().len(), 2);
+        let manifest = host_manifest(Path::new("/x/host"), Family::Firefox, &extra);
+        assert_eq!(manifest["allowed_extensions"], json!([FIREFOX_ID]));
+        assert!(manifest.get("allowed_origins").is_none());
+    }
+
+    #[test]
+    fn the_caller_is_recognized() {
+        let caller = |arguments: &[&str]| caller(&arguments.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!(caller(&[&origin(EXTENSION_ID), "--parent-window=0"]), Some(origin(EXTENSION_ID)));
+        assert_eq!(caller(&["/x/host.json", FIREFOX_ID]).as_deref(), Some(FIREFOX_ID));
+        assert!(origin_allowed(FIREFOX_ID, &[]));
+        for other in [&["/x/host.json", "other@example.org"][..], &["--help"], &[]] {
+            assert_eq!(caller(other), None);
+        }
     }
 
     #[test]

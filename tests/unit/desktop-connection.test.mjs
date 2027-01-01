@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createConnection } from "../../apps/chrome-extension/desktop/connection.js";
 
-function setup(t) {
+function setup(t, accept) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const ports = [];
   const log = { policies: [], statuses: [] };
@@ -12,7 +12,7 @@ function setup(t) {
     return port;
   } } };
   t.after(() => { delete globalThis.chrome; });
-  const connection = createConnection({ onPolicy: (value) => log.policies.push(value), onStatus: (value) => log.statuses.push(value) });
+  const connection = createConnection({ onPolicy: accept ?? ((value) => log.policies.push(value)), onStatus: (value) => log.statuses.push(value) });
   return { ports, log, connection };
 }
 
@@ -32,11 +32,20 @@ test("requests are matched to their answers in any order", async (t) => {
   await assert.rejects(first, { code: "superseded", message: "Old." });
 });
 
-test("messages of another version or type are ignored", (t) => {
+test("messages of another version or type are not used", (t) => {
   const { ports, log, connection } = setup(t);
   connection.connect();
-  for (const message of [null, "x", { v: 2, event: "policy", payload: {} }, { v: 1, event: "other" }]) ports[0].receive(message);
+  for (const message of [null, "x", { v: 1, event: "other" }]) ports[0].receive(message);
   assert.deepEqual(log, { policies: [], statuses: [] });
+  ports[0].receive({ v: 2, event: "policy", payload: {} });
+  assert.deepEqual(log, { policies: [], statuses: ["incompatible"] });
+});
+
+test("an invalid policy is reported instead of a working connection", (t) => {
+  const { ports, connection } = setup(t, () => false);
+  connection.connect();
+  ports[0].receive({ v: 1, event: "policy", payload: {} });
+  assert.equal(connection.status(), "policy_invalid");
 });
 
 test("a request without an answer ends", async (t) => {

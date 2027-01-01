@@ -33,14 +33,31 @@ pub struct PageContent {
     pub excerpt: String,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// What a classifier is asked about. The labels mean the same for all of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Subject {
+    #[default]
+    Page,
+    /// `host` is the name, `program` the file name, and `page.title` the title of the window, if
+    /// it may be read.
+    Application,
+    /// Is `tasks[0]` a clear and productive task? The page is empty.
+    Task,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClassificationInput {
+    pub subject: Subject,
     pub tasks: Vec<String>,
     pub url: String,
     pub host: String,
+    /// The file name of an application.
+    pub program: String,
     pub page: PageContent,
     /// The user's explanation when a decision is disputed.
     pub explanation: Option<String>,
+    /// The runtime must not keep or reuse anything it computed for this request.
+    pub incognito: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,12 +77,25 @@ pub enum InferenceError {
 pub trait Classifier: Send + Sync {
     /// Returns the raw answer. The manager validates it with [`parse_output`].
     async fn classify(&self, input: &ClassificationInput) -> Result<String, InferenceError>;
+    /// Replaces what the runtime still holds of the last request, so that nothing can be reused.
+    async fn clear(&self);
+    /// Reads the instructions for pages again, so that the next page needs less time. Fails if the
+    /// runtime does not answer.
+    async fn warm(&self) -> Result<(), InferenceError>;
+    /// Tokens the last request took over from an earlier one, if the runtime reports it.
+    fn reused_tokens(&self) -> Option<u64> {
+        None
+    }
     async fn is_alive(&self) -> bool;
     /// Human-readable description, for example "GPU: NVIDIA GeForce RTX 5050 (CUDA)".
     fn backend(&self) -> String;
     /// Technical facts for the diagnostic log. Must not contain anything about pages.
     fn details(&self) -> String {
         String::new()
+    }
+    /// Measured memory of the runtime.
+    fn memory(&self) -> Option<resources::ProcessMemory> {
+        None
     }
     async fn shutdown(&self);
 }
@@ -85,6 +115,7 @@ pub struct ModelInfo {
     pub architecture: String,
     pub size_mib: u64,
     /// Changes when the file changes; part of the decision cache key.
+    #[serde(skip)]
     pub fingerprint: String,
     #[serde(skip)]
     pub layout: Layout,
@@ -101,6 +132,8 @@ pub struct Layout {
     pub tied: bool,
     /// Layers without the output layer, or 0 if unknown.
     pub layers: u32,
+    /// Memory of the context for each token, or 0 if unknown.
+    pub kv_bytes_per_token: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -134,13 +167,36 @@ pub struct Attempt {
     pub device: Option<Device>,
     /// Everything on the GPU. Otherwise llama.cpp shares the layers between GPU and CPU.
     pub whole: bool,
+    /// Weights of the model are in RAM, so it needs more of it.
+    pub host_weights: bool,
+    /// On the CPU: without a faster but larger arrangement of the weights.
+    pub compact: bool,
+    /// On the CPU: keeps the instructions for pages while the model answers other questions.
+    pub separate: bool,
     pub ram_mib: u64,
     pub vram_mib: u64,
 }
 
 impl Attempt {
+    /// All weights are in the memory of a dedicated GPU, and only the program itself is in RAM.
+    pub fn only_on_gpu(&self) -> bool {
+        self.whole && !self.host_weights
+    }
+
+    /// The expected need, for the log and the settings.
+    pub fn estimate(&self) -> String {
+        match &self.device {
+            None => format!("about {} MB of RAM", self.ram_mib),
+            Some(device) if device.is_integrated() => {
+                format!("about {} MB of RAM, which this GPU shares with the CPU", self.ram_mib)
+            }
+            Some(_) => format!("about {} MB of RAM and {} MB of GPU memory", self.ram_mib, self.vram_mib),
+        }
+    }
+
     pub fn label(&self) -> String {
         match &self.device {
+            None if self.compact => "CPU, saving memory".into(),
             None => "CPU".into(),
             Some(device) if self.whole => format!("{}, whole model", device.label()),
             Some(device) => format!("{}, shared with the CPU", device.label()),
@@ -152,8 +208,9 @@ impl Attempt {
 pub trait RuntimeFactory: Send + Sync {
     fn check(&self, config: &ModelConfig) -> Result<ModelInfo, ConfigProblem>;
     async fn devices(&self, config: &ModelConfig) -> DeviceReport;
-    /// Whether a model can be placed on the GPU completely, including the embeddings.
-    fn can_place_whole_model(&self, config: &ModelConfig) -> bool;
+    /// Whether the runtime is the release Eclipse was developed with. Only then all options
+    /// are known, for example for a model that is completely on the GPU.
+    fn is_pinned(&self, config: &ModelConfig) -> bool;
     async fn start(
         &self,
         config: &ModelConfig,

@@ -4,13 +4,15 @@
 //!
 //! 1. Blocking is not active: allow.
 //! 2. Strict blocklist: block. Neither AI, a whitelist entry nor a dispute overrides it.
-//! 3. Privacy exclusion: allow, and never read the page.
-//! 4. Whitelist: allow without AI.
-//! 5. Valid override from a dispute: allow.
-//! 6. Everything else needs an assessment (cache, AI, then the traditional fallback),
+//! 3. Used-up daily limit: block, also outside sessions. The user set it, so nothing
+//!    overrides it either.
+//! 4. Privacy exclusion: allow, and never read the page.
+//! 5. Whitelist: allow without AI.
+//! 6. Valid override from a dispute: allow.
+//! 7. Everything else needs an assessment (cache, AI, then the traditional fallback),
 //!    which the engine performs because it needs page content.
 //!
-//! A page that matches rule 2 and rule 3 is blocked without being read.
+//! A page that matches rule 2 or 3 and rule 4 is blocked without being read.
 
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -29,6 +31,7 @@ pub struct PageAddress {
 pub enum RuleMatch {
     Inactive,
     Strict,
+    Limit,
     Privacy,
     Whitelist,
     Override,
@@ -39,6 +42,8 @@ pub struct RuleInput<'a> {
     pub session_active: bool,
     pub strict_outside_sessions: bool,
     pub strict: &'a [String],
+    /// Websites whose daily limit is used up.
+    pub limited: &'a [String],
     pub whitelist: &'a [String],
     pub privacy: &'a [String],
     pub builtin_privacy: bool,
@@ -46,12 +51,12 @@ pub struct RuleInput<'a> {
 }
 
 pub fn evaluate(input: &RuleInput, page: &PageAddress) -> RuleMatch {
-    let strict = matches_any(input.strict, page);
-    if !input.session_active {
-        return if input.strict_outside_sessions && strict { RuleMatch::Strict } else { RuleMatch::Inactive };
-    }
-    if strict {
+    if (input.session_active || input.strict_outside_sessions) && matches_any(input.strict, page) {
         RuleMatch::Strict
+    } else if matches_any(input.limited, page) {
+        RuleMatch::Limit
+    } else if !input.session_active {
+        RuleMatch::Inactive
     } else if matches_any(input.privacy, page) || (input.builtin_privacy && is_sensitive(page)) {
         RuleMatch::Privacy
     } else if matches_any(input.whitelist, page) {
@@ -83,11 +88,13 @@ pub fn parse_address(raw: &str) -> Option<PageAddress> {
     Some(PageAddress { path: url.path().to_string(), url: url.to_string(), host })
 }
 
+pub const MAX_PATTERN_CHARS: usize = 300;
+
 /// Turns user input such as `https://www.Example.com/news/` into `example.com/news`.
 pub fn normalize_pattern(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     let invalid = || format!("\"{}\" is not a website address.", crate::util::clean_text(trimmed, 60));
-    if trimmed.is_empty() || trimmed.len() > 300 || trimmed.chars().any(char::is_whitespace) {
+    if trimmed.is_empty() || trimmed.len() > MAX_PATTERN_CHARS || trimmed.chars().any(char::is_whitespace) {
         return Err(invalid());
     }
     let without_scheme = match trimmed.split_once("://") {
@@ -110,9 +117,18 @@ pub fn normalize_pattern(raw: &str) -> Result<String, String> {
     if !path.is_ascii() || path.contains(['*', '|', '^']) {
         return Err(invalid());
     }
+    // Escaped characters can make it longer than what the user typed. The limit keeps the
+    // largest possible policy below the limit for one message.
+    if host.len() + path.len() > MAX_PATTERN_CHARS {
+        return Err("This address is too long. Use only its beginning.".into());
+    }
     Ok(format!("{host}{path}"))
 }
 
+/// A domain also covers its subdomains, a path also everything below it. The path ends at
+/// the end of the address or at a character that Chrome's `^` treats as a separator, so that
+/// this function, the extension's copy and Chrome's rules agree. The scheme, port, query and
+/// fragment do not matter. `tests/fixtures/url-matching.json` covers all three.
 pub fn matches(pattern: &str, page: &PageAddress) -> bool {
     let (domain, path) = match pattern.find('/') {
         Some(index) => pattern.split_at(index),
@@ -124,7 +140,8 @@ pub fn matches(pattern: &str, page: &PageAddress) -> bool {
         return host_matches;
     }
     let page_path = page.path.to_ascii_lowercase();
-    page_path.strip_prefix(path).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    let continues = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '%');
+    page_path.strip_prefix(path).is_some_and(|rest| !rest.starts_with(continues))
 }
 
 pub fn matches_any(patterns: &[String], page: &PageAddress) -> bool {
@@ -274,6 +291,7 @@ mod tests {
             session_active: true,
             strict_outside_sessions: false,
             strict,
+            limited: &[],
             whitelist,
             privacy,
             builtin_privacy: true,
@@ -308,6 +326,22 @@ mod tests {
         assert!(matches("youtube.com/shorts", &page("https://www.youtube.com/Shorts/abc")));
         assert!(!matches("youtube.com/shorts", &page("https://www.youtube.com/shortsale")));
         assert!(matches("example.com", &page("https://example.com./")));
+    }
+
+    #[test]
+    fn the_extension_and_the_application_match_the_same_addresses() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            pattern: String,
+            url: String,
+            matches: bool,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../../../../tests/fixtures/url-matching.json")).unwrap();
+        for Case { pattern, url, matches: expected } in cases {
+            assert_eq!(normalize_pattern(&pattern).as_deref(), Ok(pattern.as_str()));
+            assert_eq!(parse_address(&url).is_some_and(|page| matches(&pattern, &page)), expected, "{pattern} {url}");
+        }
     }
 
     #[test]
@@ -346,6 +380,22 @@ mod tests {
         inactive.strict_outside_sessions = true;
         assert_eq!(evaluate(&inactive, &page("https://example.com/")), RuleMatch::Strict);
         assert_eq!(evaluate(&inactive, &page("https://other.test/")), RuleMatch::Inactive);
+    }
+
+    #[test]
+    fn a_used_up_limit_applies_everywhere_but_behind_the_blocklist() {
+        let sites = list(&["example.com"]);
+        let none = Vec::new();
+        let target = page("https://example.com/");
+        for session_active in [true, false] {
+            let mut limited = input(&none, &sites, &sites);
+            limited.limited = &sites;
+            limited.has_override = true;
+            limited.session_active = session_active;
+            assert_eq!(evaluate(&limited, &target), RuleMatch::Limit);
+            limited.strict = &sites;
+            assert_eq!(evaluate(&limited, &target) == RuleMatch::Strict, session_active);
+        }
     }
 
     #[test]

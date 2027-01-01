@@ -1,5 +1,5 @@
 // Collects everything the installer contains besides the application itself:
-// the messaging host, the Chrome extension and the llama.cpp runtime.
+// the messaging host, the extension for each kind of browser and the llama.cpp runtime.
 //
 //   node scripts/prepare-bundle.mjs [--target <triple>] [--runtime <folder>] [--cpu-only]
 //
@@ -14,18 +14,22 @@
 // file if runtime.json has none yet. Models are never downloaded.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { buildFirefoxExtension } from "./firefox-extension.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = join(root, "build/bundle");
 const { values } = parseArgs({ options: { target: { type: "string" }, runtime: { type: "string" }, "cpu-only": { type: "boolean" } } });
 const target = values.target ?? execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host: (.+)$/m)[1];
 const windows = target.includes("windows");
+const mac = target === "aarch64-apple-darwin";
 const suffix = windows ? ".exe" : "";
-const { release, asset, sha256 } = JSON.parse(readFileSync(join(root, "runtime.json"), "utf8"));
+const pinned = JSON.parse(readFileSync(join(root, "runtime.json"), "utf8"));
+const { release } = pinned;
+const { asset, sha256 } = mac ? pinned.macos : pinned;
 
 async function get(url, headers = {}) {
   const response = await fetch(url, { headers: { "User-Agent": "project-eclipse-build", ...headers }, signal: AbortSignal.timeout(10 * 60 * 1000) });
@@ -58,6 +62,7 @@ async function download() {
   }
   const folder = mkdtempSync(join(cache, "runtime-"));
   if (process.platform === "win32") execFileSync(join(process.env.SystemRoot, "System32/tar.exe"), ["-xf", file, "-C", folder]);
+  else if (asset.endsWith(".tar.gz")) execFileSync("tar", ["-xzf", file, "-C", folder]);
   else execFileSync("unzip", ["-q", file, "-d", folder]);
   return folder;
 }
@@ -79,6 +84,7 @@ mkdirSync(join(out, "runtime"), { recursive: true });
 execFileSync("cargo", ["build", "--locked", "--release", "-p", "eclipse-native-host", "--target", target], { cwd: root, stdio: "inherit" });
 cpSync(join(root, "build", target, "release", `eclipse-native-host${suffix}`), join(out, `eclipse-native-host-${target}${suffix}`));
 cpSync(join(root, "../chrome-extension"), join(out, "chrome-extension"), { recursive: true });
+buildFirefoxExtension(join(out, "firefox-extension"));
 
 const source = values.runtime ?? await download();
 // The archive also contains other tools. Only the server and its libraries are needed.
@@ -86,7 +92,10 @@ let server = false;
 for (const entry of readdirSync(source, { recursive: true, withFileTypes: true })) {
   const isServer = entry.name === `llama-server${suffix}`;
   server ||= isServer;
-  if (entry.isFile() && (isServer || /\.dll$|^LICENSE/i.test(entry.name))) cpSync(join(entry.parentPath, entry.name), join(out, "runtime", entry.name));
+  // On macOS every library has three names, two of them links. It is loaded by the one with a
+  // single number, which is copied as a file, because not every tool keeps links.
+  const library = mac ? /^[^.]+(\.\d+)?\.dylib$/.test(entry.name) && (entry.isFile() || /\.\d+\.dylib$/.test(entry.name)) : /\.dll$/i.test(entry.name);
+  if (library || (entry.isFile() && (isServer || /^LICENSE/i.test(entry.name)))) copyFileSync(join(entry.parentPath, entry.name), join(out, "runtime", entry.name)); // Follows links.
 }
 if (!values.runtime) rmSync(source, { recursive: true, force: true });
 if (!server) throw new Error("The runtime contains no llama-server.");

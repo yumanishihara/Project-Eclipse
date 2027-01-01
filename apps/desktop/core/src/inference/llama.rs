@@ -7,11 +7,12 @@
 //! environment, not the command line.
 
 use super::prompt;
+use super::resources::{ProcessMemory, SEPARATE_TOKENS};
 use super::{
     gguf, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
-    RuntimeFactory,
+    RuntimeFactory, Subject,
 };
-use crate::model::{ModelConfig, ResourceConfig};
+use crate::model::{BackendMode, ModelConfig, ResourceConfig};
 use crate::platform;
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -19,6 +20,7 @@ use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
@@ -39,11 +41,66 @@ pub fn runtime_file_name() -> &'static str {
 }
 
 pub struct LlamaFactory {
-    /// Where the installer puts the runtime.
-    pub bundled: Option<PathBuf>,
+    bundled: Option<PathBuf>,
+    models: gguf::Inspector,
+    ending: Arc<Ending>,
+}
+
+/// Processes that were told to end. A new one starts only after they are gone, because two
+/// copies of the model could need more memory than there is.
+#[derive(Default)]
+struct Ending(Mutex<Vec<(Child, Option<platform::ChildGuard>)>>);
+
+impl Ending {
+    async fn finish(&self) -> Result<(), String> {
+        loop {
+            let Some((mut child, guard)) = self.0.lock().unwrap().pop() else { return Ok(()) };
+            if tokio::time::timeout(END_LIMIT, child.wait()).await.is_err() {
+                self.0.lock().unwrap().push((child, guard));
+                return Err("An earlier llama.cpp process did not end.".into());
+            }
+        }
+    }
+}
+
+const END_LIMIT: Duration = Duration::from_secs(10);
+
+/// A llama.cpp process. It ends when this value is dropped, for example because loading was
+/// cancelled, and when Eclipse itself ends.
+struct Process {
+    child: Option<Child>,
+    guard: Option<platform::ChildGuard>,
+    ending: Arc<Ending>,
+}
+
+impl Process {
+    fn child(&mut self) -> &mut Child {
+        self.child.as_mut().expect("present until it is dropped")
+    }
+
+    async fn end(&mut self) {
+        let _ = self.child().start_kill();
+        let _ = tokio::time::timeout(END_LIMIT, self.child().wait()).await;
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            if !matches!(child.try_wait(), Ok(Some(_))) {
+                let _ = child.start_kill();
+                self.ending.0.lock().unwrap().push((child, self.guard.take()));
+            }
+        }
+    }
 }
 
 impl LlamaFactory {
+    /// `bundled` is where the installer puts the runtime.
+    pub fn new(bundled: Option<PathBuf>) -> Self {
+        Self { bundled, models: Default::default(), ending: Default::default() }
+    }
+
     fn runtime(&self, config: &ModelConfig) -> Result<PathBuf, String> {
         let path = match &config.runtime_path {
             Some(path) => PathBuf::from(path),
@@ -83,17 +140,32 @@ fn command(runtime: &Path) -> Command {
     command
 }
 
+/// llama.cpp loads the drivers of every GPU and asks each one for its memory, also with `--device`.
+/// With CUDA this creates a context in RAM and GPU memory. So a start does not see the GPU
+/// interfaces it does not use. The search for GPUs still sees all of them.
+fn unused_gpu_interfaces(device: Option<&Device>) -> Vec<(&'static str, &'static str)> {
+    let uses = |interface: &str| device.is_some_and(|device| device.id.starts_with(interface));
+    let mut hidden = Vec::new();
+    if !uses("CUDA") {
+        hidden.push(("CUDA_VISIBLE_DEVICES", "-1"));
+    }
+    if !uses("Vulkan") {
+        // Read by the Vulkan loader, which ignores it if it is older than 2023.
+        hidden.push(("VK_LOADER_DRIVERS_DISABLE", "*"));
+    }
+    hidden
+}
+
 #[async_trait]
 impl RuntimeFactory for LlamaFactory {
     fn check(&self, config: &ModelConfig) -> Result<ModelInfo, ConfigProblem> {
         let model = config.model_path.as_ref().ok_or(ConfigProblem::NoModel)?;
-        let info = gguf::inspect(Path::new(model)).map_err(ConfigProblem::BadModel)?;
+        let info = self.models.inspect(Path::new(model)).map_err(ConfigProblem::BadModel)?;
         self.runtime(config).map_err(ConfigProblem::NoRuntime)?;
         Ok(info)
     }
 
-    fn can_place_whole_model(&self, config: &ModelConfig) -> bool {
-        // Other versions may not know the options, or lack the GPU code for the embeddings.
+    fn is_pinned(&self, config: &ModelConfig) -> bool {
         config.runtime_path.is_none()
     }
 
@@ -131,12 +203,19 @@ impl RuntimeFactory for LlamaFactory {
         let begin = std::time::Instant::now();
         let runtime = self.runtime(config)?;
         let model = config.model_path.as_ref().ok_or("No model is selected.")?;
+        self.ending.finish().await?;
         let port = free_port().map_err(|_| "No local port is available.")?;
         let key = crate::util::random_hex(32);
         let mut command = command(&runtime);
         command.env("LLAMA_API_KEY", &key).args(arguments(config, resources, attempt, model, port));
+        command.envs(unused_gpu_interfaces(device));
         let mut child = command.spawn().map_err(|error| format!("llama.cpp could not be started: {error}."))?;
+        // Fails only if the system refuses it. The model is still usable then, but the log
+        // must explain a process that remains after a crash.
         let guard = platform::bind_child_lifetime(&child);
+        let unguarded =
+            guard.as_ref().err().map(|error| format!("; not bound to Eclipse: {error}")).unwrap_or_default();
+        let id = child.id();
 
         let log = Arc::new(Mutex::new(StartLog::default()));
         if let Some(stderr) = child.stderr.take() {
@@ -145,6 +224,7 @@ impl RuntimeFactory for LlamaFactory {
         if let Some(stdout) = child.stdout.take() {
             watch_output(stdout, log.clone());
         }
+        let mut process = Process { child: Some(child), guard: guard.ok(), ending: self.ending.clone() };
         let client = reqwest::Client::builder()
             // System proxy settings must never see page content.
             .no_proxy()
@@ -154,7 +234,7 @@ impl RuntimeFactory for LlamaFactory {
         let base = format!("http://127.0.0.1:{port}");
         let deadline = tokio::time::Instant::now() + Duration::from_secs(config.load_timeout_seconds.into());
         loop {
-            if let Ok(Some(status)) = child.try_wait() {
+            if let Ok(Some(status)) = process.child().try_wait() {
                 let detail = log.lock().unwrap().error.clone();
                 return Err(detail.unwrap_or_else(|| format!("llama.cpp stopped while loading ({status}).")));
             }
@@ -164,23 +244,29 @@ impl RuntimeFactory for LlamaFactory {
                 break;
             }
             if tokio::time::Instant::now() > deadline {
-                let _ = child.kill().await;
+                process.end().await;
                 return Err("Loading the model took too long.".into());
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        let (layers, buffers) = {
+        let (layers, buffers, on_device) = {
             let log = log.lock().unwrap();
-            (log.layers, log.buffers())
+            let on_device = device.is_some_and(|device| log.uses(&device.id));
+            (log.layers, log.buffers(), on_device)
         };
         if device.is_some() && matches!(layers, Some((0, _))) {
-            let _ = child.kill().await;
+            process.end().await;
             return Err("Not enough GPU memory: llama.cpp put no part of the model on the GPU.".into());
+        }
+        // Another version may report this differently. "GPU only" needs evidence.
+        if device.is_some() && layers.is_none() && !on_device && config.backend == BackendMode::Gpu {
+            process.end().await;
+            return Err("llama.cpp did not confirm that the model is on the GPU.".into());
         }
         let loaded = begin.elapsed();
         let mut server = LlamaServer {
-            child: tokio::sync::Mutex::new(child),
-            _guard: guard,
+            process: tokio::sync::Mutex::new(process),
+            id,
             client,
             base,
             key,
@@ -188,20 +274,16 @@ impl RuntimeFactory for LlamaFactory {
             details: String::new(),
             context_tokens: config.context_tokens,
             output_tokens: config.max_output_tokens,
+            separate: attempt.separate,
+            reused: AtomicU64::new(u64::MAX),
+            starting: Default::default(),
         };
         // Fills the prompt cache, so that the first page is not slower than the others.
-        let warm_up = ClassificationInput {
-            tasks: vec!["Study".into()],
-            url: "https://example.com/".into(),
-            host: "example.com".into(),
-            page: Default::default(),
-            explanation: None,
-        };
-        match tokio::time::timeout_at(deadline, server.classify(&warm_up)).await {
-            Ok(Ok(_)) => {
+        match tokio::time::timeout_at(deadline, server.warm()).await {
+            Ok(Ok(())) => {
                 server.details = format!(
                     "layers on the GPU: {}; memory: {buffers}; context {} tokens; batch: llama.cpp default; \
-                     loaded in {:.1} s; first answer in {:.1} s",
+                     loaded in {:.1} s; first answer in {:.1} s{unguarded}",
                     layers.map_or("unknown".into(), |(used, total)| format!("{used} of {total}")),
                     config.context_tokens,
                     loaded.as_secs_f32(),
@@ -224,13 +306,15 @@ fn arguments(
     port: u16,
 ) -> Vec<String> {
     let mut arguments: Vec<String> =
-        ["--host", "127.0.0.1", "--parallel", "1", "--no-ui", "--no-slots", "--offline", "--jinja"]
-            .map(String::from)
-            .to_vec();
+        ["--host", "127.0.0.1", "--no-ui", "--no-slots", "--offline", "--jinja"].map(String::from).to_vec();
     let mut option = |name: &str, value: String| arguments.extend([name.to_string(), value]);
     option("--model", model.to_string());
     option("--port", port.to_string());
-    option("--ctx-size", config.context_tokens.to_string());
+    // Otherwise each question about an application or a task replaces the instructions for pages,
+    // and on a slow processor the next page alone would take longer than its time limit.
+    let (slots, more) = if attempt.separate { (2, SEPARATE_TOKENS) } else { (1, 0) };
+    option("--parallel", slots.to_string());
+    option("--ctx-size", (config.context_tokens + more).to_string());
     option("--threads", threads(config).to_string());
     option("--reasoning", "off".into());
     option("--cache-ram", "0".into());
@@ -267,6 +351,12 @@ fn arguments(
         // Copies of the model state in RAM, 50 MiB each with Qwen3.5-4B. Two are enough to reuse
         // the instructions, which are the same for every page.
         option("--ctx-checkpoints", "2".into());
+        if attempt.separate {
+            arguments.push("--kv-unified".into());
+        }
+        if attempt.compact {
+            arguments.push("--no-repack".into());
+        }
     }
     arguments
 }
@@ -376,6 +466,11 @@ impl StartLog {
 }
 
 impl StartLog {
+    /// Whether a part of the model itself is in the memory of this device.
+    fn uses(&self, device: &str) -> bool {
+        self.buffers.iter().any(|(name, size)| *name == format!("{device} model") && *size >= 1.0)
+    }
+
     fn buffers(&self) -> String {
         let list: Vec<String> = self
             .buffers
@@ -402,11 +497,12 @@ fn watch_output(stream: impl AsyncRead + Unpin + Send + 'static, log: Arc<Mutex<
 }
 
 /// Lines such as `  Vulkan0: NVIDIA GeForce RTX 4060 (8188 MiB, 7500 MiB free)`.
+/// On macOS the list also contains `BLAS: Accelerate (0 MiB, 0 MiB free)`, which is the CPU.
 fn parse_devices(output: &str) -> Vec<Device> {
     output
         .lines()
         .filter_map(|line| {
-            let (id, rest) = line.strip_prefix("  ")?.split_once(": ")?;
+            let (id, rest) = line.strip_prefix("  ")?.split_once(": ").filter(|(id, _)| *id != "BLAS")?;
             let (name, memory) = rest.rsplit_once(" (")?;
             let (total, free) = memory.strip_suffix(" MiB free)")?.split_once(" MiB, ")?;
             Some(Device {
@@ -420,9 +516,8 @@ fn parse_devices(output: &str) -> Vec<Device> {
 }
 
 struct LlamaServer {
-    child: tokio::sync::Mutex<Child>,
-    /// Ends the process if Eclipse itself ends unexpectedly.
-    _guard: platform::ChildGuard,
+    process: tokio::sync::Mutex<Process>,
+    id: Option<u32>,
     client: reqwest::Client,
     base: String,
     key: String,
@@ -430,6 +525,39 @@ struct LlamaServer {
     details: String,
     context_tokens: u32,
     output_tokens: u32,
+    /// Pages use the first of two slots, and all other questions use the second one.
+    separate: bool,
+    reused: AtomicU64,
+    /// Held while the server has not reported the start of a request about an Incognito page.
+    starting: Arc<tokio::sync::Mutex<()>>,
+}
+
+impl LlamaServer {
+    /// Sends a request with `return_progress`. The headers arrive when the slot starts to work
+    /// on it. Until then the request is not cancelled, even if nobody waits any more.
+    async fn begin(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, InferenceError> {
+        let lost = || InferenceError::Runtime("The connection to llama.cpp was lost.".into());
+        let guard = self.starting.clone().lock_owned().await;
+        let started = tokio::spawn(async move {
+            let response = request.send().await;
+            drop(guard);
+            response
+        });
+        started.await.map_err(|_| lost())?.map_err(|_| lost())
+    }
+}
+
+/// Turns the parts of a streamed answer into the form of an ordinary one.
+fn joined(stream: &str) -> Value {
+    let (mut content, mut timings) = (String::new(), Value::Null);
+    for line in stream.lines().filter_map(|line| line.strip_prefix("data: ")) {
+        let part: Value = serde_json::from_str(line).unwrap_or_default();
+        content += part["choices"][0]["delta"]["content"].as_str().unwrap_or_default();
+        if part["timings"].is_object() {
+            timings = part["timings"].clone();
+        }
+    }
+    json!({ "choices": [{ "message": { "content": content } }], "timings": timings })
 }
 
 #[async_trait]
@@ -438,29 +566,39 @@ impl Classifier for LlamaServer {
         let mut input = input.clone();
         loop {
             let prompt = prompt::build(&input, self.context_tokens, self.output_tokens);
-            let body = json!({
+            let mut body = json!({
                 "messages": [
                     { "role": "system", "content": prompt.system },
                     { "role": "user", "content": prompt.user },
                 ],
                 "temperature": 0,
                 "max_tokens": self.output_tokens,
-                "cache_prompt": true,
+                "cache_prompt": !input.incognito,
+                "stream": input.incognito,
+                "return_progress": input.incognito,
                 "grammar": GRAMMAR,
                 "chat_template_kwargs": { "enable_thinking": false },
             });
+            if self.separate {
+                body["id_slot"] = json!(if input.subject == Subject::Page { 0 } else { 1 });
+            }
             // Dropping this future closes the connection, which cancels the generation.
-            let response = self
-                .client
-                .post(format!("{}/v1/chat/completions", self.base))
-                .bearer_auth(&self.key)
-                .json(&body)
-                .send()
-                .await
-                .map_err(|_| InferenceError::Runtime("The connection to llama.cpp was lost.".into()))?;
+            let lost = |_| InferenceError::Runtime("The connection to llama.cpp was lost.".into());
+            let request = self.client.post(format!("{}/v1/chat/completions", self.base)).bearer_auth(&self.key);
+            let response = if input.incognito {
+                self.begin(request.json(&body)).await?
+            } else {
+                request.json(&body).send().await.map_err(lost)?
+            };
             let status = response.status();
-            let value: Value = response.json().await.map_err(|_| InferenceError::InvalidOutput)?;
+            let value: Value = if input.incognito && status.is_success() {
+                joined(&response.text().await.map_err(lost)?)
+            } else {
+                response.json().await.map_err(|_| InferenceError::InvalidOutput)?
+            };
             if status.is_success() {
+                let reused = value["timings"]["cache_n"].as_u64();
+                self.reused.store(reused.unwrap_or(u64::MAX), Ordering::Relaxed);
                 return value["choices"][0]["message"]["content"]
                     .as_str()
                     .map(String::from)
@@ -478,8 +616,41 @@ impl Classifier for LlamaServer {
         }
     }
 
+    async fn warm(&self) -> Result<(), InferenceError> {
+        let page = ClassificationInput {
+            subject: Subject::Page,
+            tasks: vec!["Study".into()],
+            url: "https://example.com/".into(),
+            host: "example.com".into(),
+            program: String::new(),
+            page: Default::default(),
+            explanation: None,
+            incognito: false,
+        };
+        self.classify(&page).await.map(|_| ())
+    }
+
+    /// The slot for pages holds the state of the last one. A new prompt without reuse
+    /// replaces the state and its checkpoints. The server has no other cache (`--cache-ram 0`),
+    /// and it cannot save slots to a file without an option that Eclipse does not set.
+    ///
+    /// A request that was cancelled at once may not have reached the slot yet. It has to start
+    /// first, otherwise it would come after the clearing. See [`LlamaServer::begin`].
+    async fn clear(&self) {
+        let _started = self.starting.clone().lock_owned().await;
+        let mut body = json!({ "prompt": "-", "n_predict": 1, "temperature": 0, "cache_prompt": false });
+        if self.separate {
+            body["id_slot"] = json!(0);
+        }
+        let _ = self.client.post(format!("{}/completion", self.base)).bearer_auth(&self.key).json(&body).send().await;
+    }
+
+    fn reused_tokens(&self) -> Option<u64> {
+        Some(self.reused.load(Ordering::Relaxed)).filter(|count| *count != u64::MAX)
+    }
+
     async fn is_alive(&self) -> bool {
-        matches!(self.child.lock().await.try_wait(), Ok(None))
+        matches!(self.process.lock().await.child().try_wait(), Ok(None))
     }
 
     fn backend(&self) -> String {
@@ -490,8 +661,12 @@ impl Classifier for LlamaServer {
         self.details.clone()
     }
 
+    fn memory(&self) -> Option<ProcessMemory> {
+        self.id.and_then(platform::process_memory)
+    }
+
     async fn shutdown(&self) {
-        let _ = self.child.lock().await.kill().await;
+        self.process.lock().await.end().await;
     }
 }
 
@@ -507,6 +682,21 @@ mod tests {
         assert_eq!(devices[0].name, "NVIDIA GeForce RTX 4060 (Laptop)");
         assert_eq!((devices[0].total_mib, devices[0].free_mib), (8188, 7500));
         assert!(parse_devices("Available devices:\n  (none)\n").is_empty());
+        let mac =
+            "  MTL0: Apple Paravirtual device (4778 MiB, 4778 MiB free)\n  BLAS: Accelerate (0 MiB, 0 MiB free)\n";
+        assert_eq!(parse_devices(mac).iter().map(|device| device.id.as_str()).collect::<Vec<_>>(), ["MTL0"]);
+    }
+
+    #[test]
+    fn a_start_sees_only_the_gpu_interface_it_uses() {
+        let hidden = |id: Option<&str>| {
+            let device = id.map(|id| Device { id: id.into(), name: "GPU".into(), total_mib: 0, free_mib: 0 });
+            unused_gpu_interfaces(device.as_ref())
+        };
+        let (cuda, vulkan) = (("CUDA_VISIBLE_DEVICES", "-1"), ("VK_LOADER_DRIVERS_DISABLE", "*"));
+        assert_eq!(hidden(Some("CUDA0")), [vulkan]);
+        assert_eq!(hidden(Some("Vulkan1")), [cuda]);
+        assert_eq!(hidden(None), [cuda, vulkan]);
     }
 
     #[test]
@@ -570,7 +760,15 @@ mod tests {
         let resources = ResourceConfig::default();
         let device = parse_devices("  CUDA0: NVIDIA GeForce RTX 5050 (8151 MiB, 7000 MiB free)").remove(0);
         let line = |config: &ModelConfig, device: Option<&Device>, whole| {
-            let attempt = Attempt { device: device.cloned(), whole, ram_mib: 0, vram_mib: 0 };
+            let attempt = Attempt {
+                device: device.cloned(),
+                whole,
+                host_weights: !whole,
+                compact: false,
+                separate: false,
+                ram_mib: 0,
+                vram_mib: 0,
+            };
             arguments(config, &resources, &attempt, "m.gguf", 1234).join(" ")
         };
         let gpu = line(&config, Some(&device), false);
@@ -586,6 +784,18 @@ mod tests {
         let other = ModelConfig { runtime_path: Some("other".into()), ..config.clone() };
         let other = line(&other, None, false);
         assert!(!other.contains("--load-mode") && !other.contains("--ctx-checkpoints"));
+        assert!(cpu.contains("--parallel 1 --ctx-size 2048") && !cpu.contains("--kv-unified"));
+        let two = Attempt {
+            device: None,
+            whole: false,
+            host_weights: true,
+            compact: true,
+            separate: true,
+            ram_mib: 0,
+            vram_mib: 0,
+        };
+        let two = arguments(&config, &resources, &two, "m.gguf", 1234).join(" ");
+        assert!(two.contains("--parallel 2 --ctx-size 3072") && two.contains("--kv-unified --no-repack"));
         let fixed = ModelConfig { gpu_layers: Some(12), ..config };
         assert!(line(&fixed, Some(&device), false).contains("--gpu-layers 12"));
     }

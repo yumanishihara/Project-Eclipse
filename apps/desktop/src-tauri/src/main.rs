@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt as _;
@@ -36,7 +36,10 @@ fn snapshot(engine: Core) -> Snapshot {
 
 #[tauri::command]
 fn dispatch(app: AppHandle, engine: Core, action: UiAction) -> Result<Snapshot, String> {
-    let ids = matches!(action, UiAction::AddExtensionId { .. } | UiAction::RemoveExtensionId { .. });
+    let ids = matches!(
+        action,
+        UiAction::AddExtensionId { .. } | UiAction::RemoveExtensionId { .. } | UiAction::SetUpBrowser { .. }
+    );
     engine.apply(action)?;
     if ids {
         register_host(&app, &engine)?;
@@ -85,6 +88,7 @@ enum Place {
     ModelPage,
     HelpPage,
     ExtensionFolder,
+    FirefoxFolder,
     DataFolder,
 }
 
@@ -100,7 +104,8 @@ fn open_place(app: AppHandle, engine: Core, place: Place) -> Result<(), String> 
     match place {
         Place::ModelPage => opener.open_url(MODEL_PAGE, None::<&str>).map_err(|error| error.to_string()),
         Place::HelpPage => opener.open_url(HELP_PAGE, None::<&str>).map_err(|error| error.to_string()),
-        Place::ExtensionFolder => folder(extension_dir(&app)),
+        Place::ExtensionFolder => folder(extension_dir(&app, "chrome-extension")),
+        Place::FirefoxFolder => folder(extension_dir(&app, "firefox-extension")),
         Place::DataFolder => folder(engine.data_dir().to_path_buf()),
     }
 }
@@ -125,7 +130,13 @@ fn repair_connection(app: AppHandle, engine: Core) -> Result<(), String> {
 // Asynchronous, because creating a window in a synchronous command blocks on Windows.
 #[tauri::command]
 async fn open_settings(app: AppHandle) -> Result<(), String> {
-    show_settings(&app).map_err(|error| error.to_string())
+    open_settings_window(&app).map_err(|error| error.to_string())
+}
+
+/// macOS shows its own question. The permission itself can only be given in System Settings.
+#[tauri::command]
+fn ask_for_title_access() {
+    platform::ask_for_title_access();
 }
 
 #[tauri::command]
@@ -133,11 +144,12 @@ fn quit(app: AppHandle) {
     close(app);
 }
 
-fn extension_dir(app: &AppHandle) -> PathBuf {
-    let installed = app.path().resource_dir().unwrap_or_default().join("chrome-extension");
+fn extension_dir(app: &AppHandle, name: &str) -> PathBuf {
+    let installed = app.path().resource_dir().unwrap_or_default().join(name);
     #[cfg(debug_assertions)]
     if !installed.is_dir() {
-        return PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../chrome-extension"));
+        let source = if name == "chrome-extension" { "../../chrome-extension" } else { "../build/firefox-extension" };
+        return std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(source);
     }
     installed
 }
@@ -148,19 +160,41 @@ fn register_host(_: &AppHandle, engine: &Engine) -> Result<(), String> {
         .and_then(|path| Some(path.parent()?.join(registration::host_file_name())))
         .unwrap_or_default();
     registration::register(&host, engine.data_dir(), &engine.extra_extension_ids())
-        .map(|_| ())
-        .map_err(|error| format!("Chrome could not be connected to Eclipse: {error}"))
+        .map_err(|error| format!("The browsers could not be connected to Eclipse: {error}"))
 }
 
+/// Windows exist only while they are open. Closing one ends its web view and frees its
+/// memory; everything else runs in Rust and continues.
 fn show_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    // Creating a window inside an event handler can block forever on Windows.
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = open_main_window(&app);
+    });
 }
 
-fn show_settings(app: &AppHandle) -> tauri::Result<()> {
+fn open_main_window(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("main") {
+        window.unminimize()?;
+        window.show()?;
+        return window.set_focus();
+    }
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Project Eclipse")
+        .inner_size(420.0, 660.0)
+        .min_inner_size(340.0, 480.0)
+        .build()?;
+    Ok(())
+}
+
+fn show_settings(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = open_settings_window(&app);
+    });
+}
+
+fn open_settings_window(app: &AppHandle) -> tauri::Result<()> {
     if let Some(window) = app.get_webview_window("settings") {
         window.unminimize()?;
         return window.set_focus();
@@ -187,11 +221,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     let directory = platform::data_dir().ok_or("The data folder could not be determined.")?;
     let runtime = app.path().resource_dir()?.join("runtime").join(runtime_file_name());
-    let manager = InferenceManager::new(
-        Arc::new(LlamaFactory { bundled: Some(runtime) }),
-        Arc::new(platform::SystemMonitor::default()),
-    );
+    let manager =
+        InferenceManager::new(Arc::new(LlamaFactory::new(Some(runtime))), Arc::new(platform::SystemMonitor::default()));
     let manager = Arc::new(manager.with_log(directory.join("ai.log")));
+    manager.log_launch();
     let engine = Engine::open(&directory, manager)?;
     app.manage(engine.clone());
 
@@ -201,9 +234,27 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     })?;
     tauri::async_runtime::spawn(server.run());
     tauri::async_runtime::spawn(engine.clone().run());
+    if let Some(desktop) = platform::desktop() {
+        tauri::async_runtime::spawn(engine.clone().monitor(desktop));
+    }
     if let Err(message) = register_host(&handle, &engine) {
         engine.set_notice(message);
     }
+
+    // A browser that was installed meanwhile has to learn about Eclipse too.
+    let (watched, app_handle) = (engine.clone(), handle.clone());
+    tauri::async_runtime::spawn(async move {
+        let mut known = Vec::new();
+        loop {
+            let found = tauri::async_runtime::spawn_blocking(platform::installed_browsers).await.unwrap_or_default();
+            if found != known {
+                let _ = register_host(&app_handle, &watched);
+                known = found.clone();
+                watched.set_installed_browsers(found);
+            }
+            tokio::time::sleep(Duration::from_secs(60)).await;
+        }
+    });
 
     let mut changes = engine.changes();
     let events = handle.clone();
@@ -212,6 +263,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             let _ = events.emit("state-changed", ());
             // Several changes in quick succession lead to one update of the windows.
             tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+    });
+
+    // A schedule waits for a task, or an application was minimized: explain it.
+    let mut attention = engine.attention();
+    let window = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        while attention.changed().await.is_ok() {
+            show_main(&window);
         }
     });
 
@@ -227,9 +287,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_main(app),
-            "settings" => {
-                let _ = show_settings(app);
-            }
+            "settings" => show_settings(app),
             "quit" => close(app.clone()),
             _ => {}
         })
@@ -243,13 +301,26 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     tray.build(app)?;
 
+    let mut indicator = engine.indicator();
+    #[cfg(not(windows))]
+    let tray = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        while indicator.changed().await.is_ok() {
+            let shown = indicator.borrow_and_update().clone();
+            #[cfg(windows)]
+            platform::show_indicator(shown.as_ref());
+            // macOS shows the text next to the icon in the menu bar.
+            #[cfg(not(windows))]
+            if let Some(tray) = tray.tray_by_id("eclipse") {
+                let _ = tray.set_title(shown.map(|shown| shown.text));
+            }
+        }
+    });
+
     let hidden = std::env::args().any(|argument| argument == HIDDEN) && engine.snapshot().onboarded;
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Project Eclipse")
-        .inner_size(420.0, 660.0)
-        .min_inner_size(340.0, 480.0)
-        .visible(!hidden)
-        .build()?;
+    if !hidden {
+        open_main_window(&handle)?;
+    }
     Ok(())
 }
 
@@ -269,6 +340,7 @@ fn main() {
             autostart,
             repair_connection,
             open_settings,
+            ask_for_title_access,
             quit
         ])
         .setup(|app| {
@@ -280,16 +352,11 @@ fn main() {
                     .blocking_show();
             })
         })
-        .on_window_event(|window, event| {
-            // Closing the main window keeps Eclipse running in the notification area.
-            if let (WindowEvent::CloseRequested { api, .. }, "main") = (event, window.label()) {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        })
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|_, event| {
+            // The last window was closed. Eclipse keeps running in the notification area until
+            // the user quits it there, in the menu of the window or by signing out.
             if let RunEvent::ExitRequested { api, code: None, .. } = event {
                 api.prevent_exit();
             }

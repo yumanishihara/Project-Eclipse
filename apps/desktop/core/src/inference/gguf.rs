@@ -4,12 +4,46 @@ use super::{Layout, ModelInfo};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
 
 const MAX_KEYS: u64 = 4096;
 const MAX_TENSORS: u64 = 1 << 16;
 const MAX_STRING: u64 = 1 << 20;
 const MAX_ARRAY: u64 = 1 << 24;
+
+/// The path, size and time of a file, and what was found in it.
+type Inspected = (PathBuf, u64, Option<SystemTime>, ModelInfo);
+
+/// Reads a file only once as long as it does not change.
+#[derive(Default)]
+pub struct Inspector {
+    last: Mutex<Option<Inspected>>,
+    #[cfg(test)]
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+impl Inspector {
+    pub fn inspect(&self, path: &Path) -> Result<ModelInfo, String> {
+        let current = std::fs::metadata(path).ok().map(|file| (file.len(), file.modified().ok()));
+        let mut last = self.last.lock().unwrap();
+        if let (Some((size, modified)), Some((known, old_size, old_modified, info))) = (current, &*last) {
+            // Without a time a replaced file could not be noticed.
+            if known == path && *old_size == size && *old_modified == modified && modified.is_some() {
+                return Ok(info.clone());
+            }
+        }
+        *last = None;
+        #[cfg(test)]
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let info = inspect(path)?;
+        if let Some((size, modified)) = current {
+            *last = Some((path.to_path_buf(), size, modified, info.clone()));
+        }
+        Ok(info)
+    }
+}
 
 pub fn inspect(path: &Path) -> Result<ModelInfo, String> {
     let metadata = std::fs::metadata(path).map_err(|_| "The model file was not found.")?;
@@ -32,7 +66,7 @@ pub fn inspect(path: &Path) -> Result<ModelInfo, String> {
         .modified()
         .ok()
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |time| time.as_secs());
+        .map_or(0, |time| time.as_nanos());
     Ok(ModelInfo {
         name: file_name.clone(),
         size_mib: metadata.len() / (1024 * 1024),
@@ -63,19 +97,45 @@ fn read_header(mut reader: impl Read + Seek, file_size: u64) -> Result<(HashMap<
     }
     let mut values = HashMap::new();
     let mut layout = Layout::default();
+    let mut numbers = HashMap::new();
     for _ in 0..keys {
         let key = string(&mut reader).map_err(damaged)?;
         let kind = u32(&mut reader).map_err(damaged)?;
         if kind == 8 {
             values.insert(key, string(&mut reader).map_err(damaged)?);
-        } else if kind == 4 && key.ends_with(".block_count") {
-            layout.layers = u32(&mut reader).map_err(damaged)?;
+        } else if kind == 4 {
+            let value = u32(&mut reader).map_err(damaged)?;
+            // Without the name of the architecture before it.
+            if let Some((_, name)) = key.split_once('.') {
+                numbers.insert(name.to_string(), u64::from(value));
+            }
         } else {
             skip(&mut reader, kind, 0).map_err(damaged)?;
         }
     }
+    let number = |name: &str| numbers.get(name).copied().unwrap_or(0);
+    layout.layers = number("block_count") as u32;
+    layout.kv_bytes_per_token = kv_bytes_per_token(number);
     read_tensors(&mut reader, tensors, file_size, &mut layout).map_err(damaged)?;
     Ok((values, layout))
+}
+
+/// Keys and values of all attention layers with 16 bits each, or 0 if the file does not tell.
+/// Models with a sliding window need less, never more.
+fn kv_bytes_per_token(number: impl Fn(&str) -> u64) -> u64 {
+    let heads = number("attention.head_count");
+    let heads_kv = match number("attention.head_count_kv") {
+        0 => heads,
+        count => count,
+    };
+    let size = |name| match number(name) {
+        0 => number("embedding_length").checked_div(heads).unwrap_or(0),
+        length => length,
+    };
+    let layers = number("block_count") / number("full_attention_interval").max(1);
+    let total = [layers, heads_kv, size("attention.key_length") + size("attention.value_length"), 2];
+    // Damaged numbers must not lead to an overflow.
+    total.into_iter().try_fold(1u64, u64::checked_mul).filter(|bytes| *bytes < 1 << 30).unwrap_or(0)
 }
 
 /// The size of a tensor is the distance to the next one.
@@ -236,7 +296,61 @@ mod tests {
         let info = check(&sample(&[("general.architecture", "qwen35")])).unwrap();
         assert_eq!(info.architecture, "qwen35");
         assert_eq!(info.name, "Test-Q4_K_M");
-        assert_eq!(info.layout, Layout { embedding_mib: 3, ram_only_mib: 0, tied: true, layers: 32 });
+        let layout = Layout { embedding_mib: 3, tied: true, layers: 32, ..Default::default() };
+        assert_eq!(info.layout, layout);
+    }
+
+    #[test]
+    fn the_context_memory_follows_from_the_header() {
+        let model = |values: &'static [(&str, u64)]| {
+            kv_bytes_per_token(|name| values.iter().find(|(key, _)| *key == name).map_or(0, |(_, value)| *value))
+        };
+        // Qwen3.5-4B: every fourth layer. llama.cpp reports 64 MiB for 2048 tokens.
+        let qwen = model(&[
+            ("block_count", 32),
+            ("full_attention_interval", 4),
+            ("attention.head_count", 16),
+            ("attention.head_count_kv", 4),
+            ("attention.key_length", 256),
+            ("attention.value_length", 256),
+        ]);
+        assert_eq!(qwen * 2048, 64 << 20);
+        // Phi-4 mini has no key length in its header.
+        let derived = model(&[
+            ("block_count", 32),
+            ("embedding_length", 3072),
+            ("attention.head_count", 24),
+            ("attention.head_count_kv", 8),
+        ]);
+        assert_eq!(derived, 32 * 8 * 256 * 2);
+        assert_eq!(model(&[]), 0);
+        assert_eq!(model(&[("block_count", u64::MAX), ("attention.head_count", 9), ("embedding_length", 900)]), 0);
+    }
+
+    #[test]
+    fn an_unchanged_file_is_read_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let (file, other) = (directory.path().join("a.gguf"), directory.path().join("b.gguf"));
+        std::fs::write(&file, sample(&[("general.architecture", "qwen35")])).unwrap();
+        std::fs::write(&other, sample(&[("general.architecture", "llama")])).unwrap();
+        let inspector = Inspector::default();
+        let reads = || inspector.reads.load(std::sync::atomic::Ordering::SeqCst);
+        let first = inspector.inspect(&file).unwrap();
+        for _ in 0..5 {
+            assert_eq!(inspector.inspect(&file).unwrap(), first);
+        }
+        assert_eq!(reads(), 1);
+        assert_eq!(inspector.inspect(&other).unwrap().architecture, "llama");
+        assert_eq!(reads(), 2);
+        // A replaced file, also with the same size.
+        std::fs::write(&other, sample(&[("general.architecture", "gemma")])).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        File::options().write(true).open(&other).unwrap().set_modified(later).unwrap();
+        assert_eq!(inspector.inspect(&other).unwrap().architecture, "gemma");
+        std::fs::remove_file(&other).unwrap();
+        assert!(inspector.inspect(&other).is_err());
+        std::fs::write(&other, "damaged").unwrap();
+        assert!(inspector.inspect(&other).is_err(), "nothing old is used");
     }
 
     #[test]

@@ -4,6 +4,7 @@
     "resources": {
       "../build/bundle/runtime/": "runtime/",
       "../build/bundle/chrome-extension/": "chrome-extension/",
+      "../build/bundle/firefox-extension/": "firefox-extension/",
       "../../../LICENSE": "LICENSE.txt",
       "../THIRD-PARTY.md": "THIRD-PARTY.md"
     }

@@ -1,4 +1,4 @@
-//! The bridge between Chrome and the desktop application.
+//! The bridge between a browser and the desktop application.
 //!
 //! Chrome starts one host per extension connection. The host forwards messages and
 //! makes no decisions: it has no rules, no AI and no storage, and it never logs
@@ -11,8 +11,8 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use eclipse_core::framing::{read_frame, write_frame, FrameError};
-use eclipse_core::protocol::{self, Failure};
-use eclipse_core::{ipc, platform, registration};
+use eclipse_core::protocol::{self, Body, Failure, Request};
+use eclipse_core::{browsers, ipc, platform, registration};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -27,27 +27,26 @@ fn main() -> ExitCode {
         eprintln!("The data folder could not be determined.");
         return ExitCode::FAILURE;
     };
-    let argument = std::env::args().nth(1).unwrap_or_default();
-    let result = match argument.as_str() {
-        "--register" => {
-            std::env::current_exe().and_then(|host| registration::register(&host, &data_dir, &[])).map(|_| ())
-        }
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(origin) = registration::caller(&arguments) {
+        let browser = browsers::of_this_process().map(|browser| browser.id);
+        return match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(runtime) => {
+                runtime.block_on(bridge(tokio::io::stdin(), tokio::io::stdout(), data_dir, origin, browser));
+                // A blocked read of standard input must not delay the exit.
+                runtime.shutdown_background();
+                ExitCode::SUCCESS
+            }
+            Err(_) => ExitCode::FAILURE,
+        };
+    }
+    let result = match arguments.first().map(String::as_str).unwrap_or_default() {
+        "--register" => std::env::current_exe().and_then(|host| registration::register(&host, &data_dir, &[])),
         "--unregister" => registration::unregister(&data_dir),
-        // Chrome passes the origin of the extension as the first argument.
-        origin if origin.starts_with("chrome-extension://") => {
-            let origin = origin.to_string();
-            return match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-                Ok(runtime) => {
-                    runtime.block_on(bridge(tokio::io::stdin(), tokio::io::stdout(), data_dir, origin));
-                    // A blocked read of standard input must not delay the exit.
-                    runtime.shutdown_background();
-                    ExitCode::SUCCESS
-                }
-                Err(_) => ExitCode::FAILURE,
-            };
-        }
         _ => {
-            eprintln!("Project Eclipse messaging host. Chrome starts this program. Options: --register, --unregister");
+            eprintln!(
+                "Project Eclipse messaging host. A browser starts this program. Options: --register, --unregister"
+            );
             return ExitCode::FAILURE;
         }
     };
@@ -75,6 +74,7 @@ async fn bridge(
     mut stdout: impl AsyncWrite + Unpin + Send + 'static,
     data_dir: PathBuf,
     origin: String,
+    browser: Option<&'static str>,
 ) {
     let (to_chrome, mut chrome_queue) = mpsc::channel::<Vec<u8>>(64);
     let (from_chrome, mut input) = mpsc::channel::<Input>(64);
@@ -110,7 +110,7 @@ async fn bridge(
     let mut attempt = 0;
     let mut announced = false;
     loop {
-        let wait = match ipc::connect(&data_dir, &origin).await {
+        let wait = match ipc::connect(&data_dir, &origin, browser).await {
             Ok(stream) => {
                 attempt = 0;
                 announced = true;
@@ -214,11 +214,12 @@ fn answer_offline(input: Input) -> (Value, bool) {
     }
 }
 
-/// The answer without a desktop application, and whether the user asked to open it.
+/// The answer without a desktop application, and whether the user asked to open it. Requests
+/// are checked in the same way as by the application.
 fn offline_response(data: &[u8]) -> (Value, bool) {
-    match protocol::envelope(data) {
-        Ok((id, value)) if value["type"] == "open_app" => (protocol::success(&id, Value::Null), true),
-        Ok((id, _)) => {
+    match protocol::parse_request(data) {
+        Ok(Request { id, body: Body::OpenApp {} }) => (protocol::success(&id, Value::Null), true),
+        Ok(Request { id, .. }) => {
             (Failure::new(&id, "desktop_unavailable", "The Eclipse application is not running.").into_value(), false)
         }
         Err(failure) => (failure.into_value(), false),
@@ -246,7 +247,7 @@ mod tests {
         let (to_host, stdin) = tokio::io::duplex(1 << 20);
         let (stdout, from_host) = tokio::io::duplex(1 << 20);
         let origin = registration::origin(registration::EXTENSION_ID);
-        let task = tokio::spawn(bridge(stdin, stdout, data_dir.to_path_buf(), origin));
+        let task = tokio::spawn(bridge(stdin, stdout, data_dir.to_path_buf(), origin, None));
         (to_host, from_host, task)
     }
 
@@ -270,6 +271,8 @@ mod tests {
         assert_eq!(read(&mut from_host).await["error"]["code"], "malformed");
         write_frame(&mut to_host, br#"{"v":7,"id":"6","type":"get_policy"}"#).await.unwrap();
         assert_eq!(read(&mut from_host).await["error"]["code"], "unsupported_version");
+        write_frame(&mut to_host, br#"{"v":1,"id":"8","type":"open_app","payload":{"program":"x"}}"#).await.unwrap();
+        assert_eq!(read(&mut from_host).await["error"]["code"], "invalid_request");
         write_frame(&mut to_host, br#"{"v":1,"id":"7","type":"open_app"}"#).await.unwrap();
         assert_eq!(read(&mut from_host).await["error"]["code"], "not_installed");
         drop(to_host);

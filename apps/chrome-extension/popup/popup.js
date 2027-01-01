@@ -1,3 +1,7 @@
+// The switch of versions before the desktop application managed all blocking. It is shown only
+// while it is on or its state is unknown, so that nobody loses protection without noticing.
+const section = document.getElementById("legacy-blocking");
+const move = document.getElementById("move");
 const toggle = document.getElementById("blocking");
 const status = document.getElementById("status");
 const error = document.getElementById("error");
@@ -22,6 +26,9 @@ function showError(message) {
 }
 
 function render() {
+  section.hidden = confirmed === false && error.hidden;
+  move.hidden = confirmed !== true;
+  move.disabled = busy;
   toggle.checked = confirmed === true;
   toggle.disabled = busy || confirmed === null;
   retry.hidden = confirmed !== null;
@@ -29,19 +36,18 @@ function render() {
   status.textContent = confirmed === null ? "Blocking state unknown" : confirmed ? "Blocking enabled" : "Blocking disabled";
 }
 
-async function synchronize(enabled) {
+async function synchronize(change) {
   if (busy) return;
   busy = true;
   toggle.disabled = true;
   retry.disabled = true;
+  move.disabled = true;
   // Do not present the user's tentative checkbox value as a confirmed change.
   toggle.checked = confirmed === true;
-  status.textContent = enabled === undefined ? "Loading..." : "Updating...";
+  status.textContent = change === undefined ? "Loading..." : "Updating...";
   try {
-    confirmed = await request(enabled === undefined
-      ? { type: "GET_BLOCKING_STATE" }
-      : { type: "SET_BLOCKING_ENABLED", enabled });
-    if (enabled !== undefined) {
+    confirmed = await request(change ?? { type: "GET_BLOCKING_STATE" });
+    if (change !== undefined) {
       error.textContent = "";
       error.hidden = true;
     }
@@ -60,7 +66,8 @@ async function synchronize(enabled) {
   }
 }
 
-toggle.addEventListener("change", () => synchronize(toggle.checked));
+toggle.addEventListener("change", () => synchronize({ type: "SET_BLOCKING_ENABLED", enabled: toggle.checked }));
+move.addEventListener("click", () => synchronize({ type: "MOVE_BLOCKING" }));
 retry.addEventListener("click", () => synchronize());
 window.addEventListener("focus", () => synchronize());
 synchronize();

@@ -1,27 +1,43 @@
 //! Everything that depends on the operating system.
 //!
-//! Each platform module provides the same functions. Windows is the supported
-//! target of Phase I. The Unix module exists so that the shared logic, the messaging
-//! path and the browser integration can be tested on Linux, and as a starting point
-//! for macOS.
+//! Each platform module provides the same functions. Windows is the supported target, and
+//! macOS is prepared. Linux serves the tests of the shared logic, the messaging path and the
+//! browser integration.
 
+#[cfg(target_os = "macos")]
+mod macos_desktop;
 #[cfg(unix)]
 #[path = "unix.rs"]
 mod system;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod system;
+#[cfg(windows)]
+mod windows_desktop;
+#[cfg(windows)]
+mod windows_indicator;
+
+#[cfg(windows)]
+pub use windows_indicator::show_indicator;
+
+/// Tests with real windows run one after the other, because there is only one foreground.
+#[cfg(all(test, windows))]
+static SCREEN: Mutex<()> = Mutex::new(());
 
 pub use system::{
-    bind_child_lifetime, connect, create_private_dir, install_host_manifest, prepare_background_process,
-    remove_host_manifest, spawn_detached, ChildGuard, Listener,
+    bind_child_lifetime, connect, create_private_dir, installed_browsers, prepare_background_process, process_memory,
+    register_host, spawn_detached, unregister_host, ChildGuard, Listener,
 };
 
-use crate::inference::resources::{MemorySample, ResourceMonitor};
+use crate::inference::resources::{MemorySample, ProcessMemory, ResourceMonitor};
+use crate::inference::Device;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use sysinfo::System;
 use tokio::io::{AsyncRead, AsyncWrite};
+
+/// How much memory a process uses, measured by the operating system.
+pub type Measured = Option<ProcessMemory>;
 
 pub trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
@@ -36,28 +52,85 @@ pub fn data_dir() -> Option<PathBuf> {
     }
 }
 
+/// The programs that started this one, the nearest first.
+pub fn ancestors() -> Vec<String> {
+    use sysinfo::{get_current_pid, ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+    let mut system = System::new();
+    let mut names = Vec::new();
+    let Ok(mut pid) = get_current_pid() else { return names };
+    for _ in 0..6 {
+        let kind = ProcessRefreshKind::nothing().with_exe(UpdateKind::Always);
+        system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, kind);
+        let Some(process) = system.process(pid) else { break };
+        // The file name is complete; the name of the process may be shortened.
+        let name = process.exe().and_then(Path::file_name).unwrap_or(process.name());
+        names.push(name.to_string_lossy().into_owned());
+        let Some(parent) = process.parent().filter(|parent| *parent != pid) else { break };
+        pid = parent;
+    }
+    names.drain(..names.len().min(1));
+    names
+}
+
+/// Free space on the disk with this folder, or `None` if the disk is not known.
+pub fn free_disk_space(folder: &Path) -> Option<u64> {
+    // Windows would otherwise add a prefix that the list of disks does not have.
+    let folder = std::path::absolute(folder).ok()?;
+    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing().with_storage());
+    let holding = disks.iter().filter(|disk| folder.starts_with(disk.mount_point()));
+    let nearest = holding.max_by_key(|disk| disk.mount_point().components().count())?;
+    // Some file systems do not report it.
+    (nearest.total_space() > 0).then(|| nearest.available_space())
+}
+
 /// The address of the desktop application for one data folder.
 pub fn endpoint(data_dir: &Path) -> String {
     system::endpoint(data_dir)
 }
 
+/// Access to the foreground window, if this system is supported.
+pub fn desktop() -> Option<std::sync::Arc<dyn crate::activity::Desktop>> {
+    #[cfg(windows)]
+    return Some(std::sync::Arc::new(windows_desktop::WindowsDesktop::new()));
+    #[cfg(target_os = "macos")]
+    return Some(std::sync::Arc::new(macos_desktop::MacDesktop));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    None
+}
+
+/// Lets the system ask the user for the permission to read window titles, where one exists.
+pub fn ask_for_title_access() {
+    #[cfg(target_os = "macos")]
+    macos_desktop::accessibility(true);
+}
+
 pub struct SystemMonitor {
     system: Mutex<System>,
-    gpu: Option<system::GpuMemory>,
+    /// Opened for the GPU in use and kept until another one is asked for.
+    gpu: Mutex<Option<(String, Option<system::GpuMemory>)>>,
 }
 
 impl Default for SystemMonitor {
     fn default() -> Self {
-        Self { system: Mutex::new(System::new()), gpu: system::GpuMemory::open() }
+        Self { system: Mutex::new(System::new()), gpu: Mutex::new(None) }
     }
 }
 
 impl ResourceMonitor for SystemMonitor {
-    fn sample(&self) -> MemorySample {
+    fn sample(&self, gpu: Option<&Device>) -> MemorySample {
         const MIB: u64 = 1024 * 1024;
+        let gpu = {
+            let mut open = self.gpu.lock().unwrap();
+            // The memory of an integrated GPU is the RAM that is measured anyway.
+            match gpu.filter(|device| !device.is_integrated()) {
+                None => *open = None,
+                Some(device) if open.as_ref().is_some_and(|(name, _)| *name == device.name) => {}
+                Some(device) => *open = Some((device.name.clone(), system::GpuMemory::open(&device.name))),
+            }
+            open.as_ref().and_then(|(_, memory)| memory.as_ref()?.sample())
+        };
         let mut system = self.system.lock().unwrap();
         system.refresh_memory();
-        let gpu = self.gpu.as_ref().and_then(|gpu| gpu.sample());
         MemorySample {
             ram_total_mib: system.total_memory() / MIB,
             ram_available_mib: system.available_memory() / MIB,
@@ -73,9 +146,28 @@ mod tests {
 
     #[test]
     fn memory_is_measured() {
-        let sample = SystemMonitor::default().sample();
+        let sample = SystemMonitor::default().sample(None);
         assert!(sample.ram_total_mib > 0);
         assert!(sample.ram_available_mib > 0 && sample.ram_available_mib <= sample.ram_total_mib);
+    }
+
+    #[test]
+    fn the_memory_of_a_process_is_measured() {
+        let memory = process_memory(std::process::id()).expect("supported on every target");
+        assert!(memory.current_mib > 0 && memory.peak_mib >= memory.current_mib);
+    }
+
+    #[test]
+    fn the_programs_that_started_this_one_are_known() {
+        let names = ancestors();
+        assert!(!names.is_empty() && names.iter().all(|name| !name.is_empty()), "{names:?}");
+    }
+
+    #[test]
+    fn the_free_space_is_known() {
+        let free = free_disk_space(&std::env::temp_dir());
+        assert!(free.is_none_or(|free| free > 0), "{free:?}");
+        println!("free: {free:?}");
     }
 
     #[test]

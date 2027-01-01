@@ -1,6 +1,6 @@
 # Third-party components
 
-The Project Eclipse installer contains these components. Their licenses apply to them.
+The Project Eclipse installer and the macOS application contain these components. CUDA and Visual C++ are for Windows only. Their licenses apply to them.
 
 | Component | License | Use |
 | --- | --- | --- |
@@ -10,9 +10,11 @@ The Project Eclipse installer contains these components. Their licenses apply to
 | [Tauri](https://github.com/tauri-apps/tauri) and its official plugins | MIT or Apache-2.0 | Desktop shell |
 | [Tokio](https://github.com/tokio-rs/tokio) | MIT | Asynchronous runtime |
 | [windows-rs](https://github.com/microsoft/windows-rs) | MIT or Apache-2.0 | Windows API access |
+| [objc2](https://github.com/madsmtm/objc2) and its framework crates | MIT, or Zlib or Apache-2.0 | macOS API access, in the macOS application only |
+| [reqwest](https://github.com/seanmonstar/reqwest) with [native-tls](https://github.com/sfackler/rust-native-tls) | MIT or Apache-2.0 | Connection to the runtime, and model downloads with the TLS of the system |
 
 `Cargo.lock` lists all Rust dependencies with their exact versions, and
 `package-lock.json` lists all npm dependencies.
 
-No AI model is included. Models have their own licenses. The recommended Qwen3.5-4B is
-published under Apache-2.0; check the license of the file you download.
+No AI model is included. The models that Eclipse offers to download are published under
+Apache-2.0; check the license of a file you choose yourself.

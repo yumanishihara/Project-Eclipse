@@ -6,8 +6,8 @@ import test from "node:test";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const extensionDirectory = "chrome-extension";
-const excluded = new Set([".git", ".kilo", ".tmp", "node_modules", "dist", "build", "coverage", "test-results"]);
-const requiredDirectories = ["blocking", "extraction", "pages", "popup", "sidepanel"];
+const excluded = new Set([".git", ".kilo", ".tmp", "node_modules", "dist", "build", "target", "coverage", "test-results"]);
+const requiredDirectories = ["blocking", "extraction", "pages", "popup"];
 const requiredDocuments = ["docs/architecture/overview.md", "docs/architecture/chrome-extension.md",
   "docs/requirements.md", "docs/roadmap.md", "AGENTS.md", "README.md", "LICENSE"];
 const requiredScripts = ["test", "test:unit", "test:integration", "test:server", "test:architecture"];
@@ -66,13 +66,12 @@ async function checkComponents(base) {
     assert.equal((await stat(path.join(application, directory))).isDirectory(), true);
   }
   // The fixed local blocking destination remains an essential application entry point.
-  for (const file of ["manifest.json", "background.js", "content.js", "pages/blocked.html"]) {
+  for (const file of ["manifest.json", "background.js", "assessment/content.js", "pages/blocked.html"]) {
     assert.equal((await stat(path.join(application, file))).isFile(), true, file);
   }
   const manifest = await objectJSON(path.join(application, "manifest.json"));
   await referencedFile(application, manifest.background?.service_worker);
   await referencedFile(application, manifest.action?.default_popup);
-  await referencedFile(application, manifest.side_panel?.default_path);
   assert.ok(Array.isArray(manifest.content_scripts) && manifest.content_scripts.length > 0, "Content entry points must be declared");
   for (const script of manifest.content_scripts) {
     assert.ok(Array.isArray(script.js) && script.js.length > 0, "Content script files must be declared");
@@ -170,12 +169,12 @@ async function fixture(t) {
   const application = ["apps", extensionDirectory].join("/");
   const manifest = { manifest_version: 3, name: "Synthetic extension", version: "0.4.0",
     background: { service_worker: "background.js", type: "module" },
-    action: { default_popup: "popup/popup.html" }, side_panel: { default_path: "sidepanel/sidepanel.html" },
-    content_scripts: [{ matches: ["https://example.test/*"], js: ["content.js"] }] };
+    action: { default_popup: "popup/popup.html" },
+    content_scripts: [{ matches: ["https://example.test/*"], js: ["assessment/content.js"] }] };
   const project = { name: "architecture-fixture", version: manifest.version, private: true, type: "module",
     scripts: Object.fromEntries(requiredScripts.map((name) => [name, "node --test"])) };
   for (const name of requiredDirectories) await mkdir(path.join(base, application, name), { recursive: true });
-  for (const file of ["background.js", "content.js", "pages/blocked.html", "popup/popup.html", "sidepanel/sidepanel.html"]) await put(`${application}/${file}`);
+  for (const file of ["background.js", "assessment/content.js", "pages/blocked.html", "popup/popup.html"]) await put(`${application}/${file}`);
   await put(`${application}/manifest.json`, manifest);
   await put("package.json", project);
   for (const document of requiredDocuments) await put(document, "# Synthetic fixture\n");

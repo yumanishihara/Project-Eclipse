@@ -32,6 +32,7 @@ input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var
 .chip[data-tone="good"]::before { background: var(--good); }
 .chip[data-tone="wait"]::before { background: var(--wait); }
 .chip[data-tone="bad"]::before { background: var(--bad); }
+progress { width: 100%; accent-color: var(--good); }
 
 /* The compact window */
 #app { height: 100%; display: flex; flex-direction: column; }
@@ -52,6 +53,8 @@ header .icon { width: 40px; padding: 0; border: 0; background: none; font-size: 
 .bubble .row { margin-top: 4px; font-size: .9rem; }
 .composer { padding: 10px 14px; border-top: 1px solid var(--line); }
 .composer .row { flex-wrap: nowrap; }
+.composer .suggestions { flex-wrap: wrap; margin-bottom: 6px; }
+.suggestions button { max-width: 100%; min-height: 28px; padding: 2px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
 .composer textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 120px; padding: 8px 12px; resize: none; field-sizing: content; }
 .composer button.primary { min-height: 40px; }
 .context { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: .9rem; }

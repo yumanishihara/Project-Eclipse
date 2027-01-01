@@ -26,7 +26,7 @@ function eventTarget(properties = {}) {
 }
 
 function openPopup() {
-  const elements = Object.fromEntries(["blocking", "status", "error", "retry"].map((id) => {
+  const elements = Object.fromEntries(["blocking", "status", "error", "retry", "move", "legacy-blocking"].map((id) => {
     // Seed the small DOM mock from the shipped HTML, not idealized UI defaults.
     const match = html.match(new RegExp(`<([a-z]+)\\b([^>]*\\bid="${id}"[^>]*)>([^<]*)`));
     assert.ok(match, `Popup element #${id} exists`);
@@ -66,7 +66,33 @@ function assertConfirmed(popup, enabled) {
   assert.equal(popup.status.textContent, enabled ? "Blocking enabled" : "Blocking disabled");
   assert.equal(popup.retry.hidden, true);
   assert.equal(popup.retry.disabled, false);
+  assert.equal(popup.move.hidden, !enabled);
+  // The older switch disappears once it is off, unless there is an error to read.
+  assert.equal(popup["legacy-blocking"].hidden, !enabled && popup.error.hidden);
 }
+
+test("nothing of the older switch is visible before its state is known", () => {
+  assert.equal(openPopup()["legacy-blocking"].hidden, true);
+});
+
+test("moving the older switch to Eclipse waits for the answer and then hides it", async () => {
+  const popup = openPopup();
+  await confirm(popup, 0, true);
+  const failed = popup.move.dispatch("click");
+  assert.deepEqual(popup.requests[1].message, { type: "MOVE_BLOCKING" });
+  assert.equal(popup.move.disabled, true);
+  popup.requests[1].resolve({ ok: false, error: "Eclipse is not available." });
+  await setImmediate();
+  await confirm(popup, 2, true);
+  await failed;
+  assertConfirmed(popup, true);
+  assert.equal(popup.error.textContent, "Eclipse is not available.");
+  const moved = popup.move.dispatch("click");
+  await confirm(popup, 3, false);
+  await moved;
+  assertConfirmed(popup, false);
+  assert.equal(popup["legacy-blocking"].hidden, true);
+});
 
 test("opening disables the toggle, shows loading, and sends exactly one GET", () => {
   const popup = openPopup();

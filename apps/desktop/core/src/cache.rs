@@ -1,13 +1,10 @@
 //! Stored AI classifications.
 //!
 //! Entries hold a label and two timestamps under a keyed digest. The digest covers
-//! the page address, the page content, the active tasks, the model, the prompt and
-//! the policy version, so a changed context never finds an old entry. Neither page
-//! content nor addresses are written to disk.
-//!
-//! Sessions are deliberately not part of the key: two sessions with the same tasks
-//! ask the same question about the same page. Overrides, in contrast, are bound to
-//! one session.
+//! the session, the page or application, its content or title, the active tasks, the
+//! model, the prompt and the policy version, so a changed context never finds an old
+//! entry. Neither content nor addresses are written to disk, and nothing is kept
+//! after the session.
 
 use crate::model::Label;
 use crate::util::Millis;
@@ -64,10 +61,12 @@ impl DecisionCache {
         self.dirty |= self.entries.remove(key).is_some();
     }
 
-    pub fn clear(&mut self) {
+    /// The entries are gone only if this succeeds. Otherwise nothing changed.
+    pub fn clear(&mut self) -> std::io::Result<()> {
+        crate::store::write_atomic(&self.file, b"{}")?;
         self.entries.clear();
-        self.dirty = true;
-        self.flush();
+        self.dirty = false;
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -78,13 +77,22 @@ impl DecisionCache {
         self.entries.is_empty()
     }
 
-    /// Losing recent entries only costs another assessment, so failures are ignored.
+    /// For the end of a session. The entries are gone at once; the file follows, if necessary
+    /// with a later [`flush`](Self::flush).
+    pub fn forget(&mut self) {
+        if !self.entries.is_empty() {
+            self.entries.clear();
+            self.dirty = true;
+            self.flush();
+        }
+    }
+
+    /// Losing recent entries only costs another assessment, so nobody is told about a
+    /// failure. The next call tries again.
     pub fn flush(&mut self) {
         if self.dirty {
-            if let Ok(json) = serde_json::to_vec(&self.entries) {
-                let _ = crate::store::write_atomic(&self.file, &json);
-            }
-            self.dirty = false;
+            let json = serde_json::to_vec(&self.entries).unwrap_or_default();
+            self.dirty = crate::store::write_atomic(&self.file, &json).is_err();
         }
     }
 }
@@ -110,6 +118,25 @@ mod tests {
         assert!(cache.len() <= MAX_ENTRIES);
         std::fs::write(&file, "broken").unwrap();
         assert!(DecisionCache::open(file).is_empty());
+    }
+
+    #[test]
+    fn failed_writes_are_not_reported_as_success() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("cache.json");
+        let mut cache = DecisionCache::open(file.clone());
+        cache.put("a".into(), Label::Neutral, 0, 1000);
+        cache.flush();
+        cache.put("b".into(), Label::Neutral, 0, 1000);
+        std::fs::create_dir(directory.path().join("cache.tmp")).unwrap();
+        cache.flush();
+        assert!(cache.clear().is_err());
+        assert_eq!((cache.len(), DecisionCache::open(file.clone()).len()), (2, 1));
+        std::fs::remove_dir(directory.path().join("cache.tmp")).unwrap();
+        cache.flush();
+        assert_eq!(DecisionCache::open(file.clone()).len(), 2, "written by the next attempt");
+        cache.clear().unwrap();
+        assert!(cache.is_empty() && DecisionCache::open(file).is_empty());
     }
 
     #[test]

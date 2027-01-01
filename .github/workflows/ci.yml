@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, phase-ii, "claude/**"]
   pull_request:
   workflow_dispatch:
 
@@ -37,6 +37,62 @@ jobs:
         working-directory: apps/desktop
       - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install --with-deps chromium
       - run: npm run test:browser
+
+  # The application for macOS is not signed by Apple, so it is only built and tested here.
+  macos:
+    name: macOS tests
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run ui:build
+      - run: cargo clippy --locked --workspace --all-targets --features eclipse-core/mock-provider -- -D warnings
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider -- --nocapture
+      # The Python of the runner can no longer create an environment for packages.
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.13"
+      - name: Create the random test model
+        run: |
+          commit=$(node -p 'require("./runtime.json").commit')
+          git init --quiet build/llama.cpp
+          git -C build/llama.cpp fetch --quiet --depth 1 https://github.com/ggml-org/llama.cpp "$commit"
+          git -C build/llama.cpp checkout --quiet FETCH_HEAD
+          pip install --quiet build/llama.cpp/gguf-py
+          python ../../tests/fixtures/make-tiny-model.py build/llama.cpp build/test-model.gguf
+      - name: Build the application
+        run: npm run bundle:mac
+      - name: Test the runtime of the application
+        run: |
+          export ECLIPSE_TEST_LLAMA_SERVER="$PWD/build/release/bundle/macos/Project Eclipse.app/Contents/Resources/runtime/llama-server"
+          export ECLIPSE_TEST_MODEL="$PWD/build/test-model.gguf"
+          export ECLIPSE_TEST_GPU=1 # The virtual Mac offers a GPU with Metal.
+          cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
+      - name: Start the application
+        run: |
+          app="$PWD/build/release/bundle/macos/Project Eclipse.app"
+          codesign --verify --deep "$app"
+          support="$HOME/Library/Application Support"
+          mkdir -p "$support/Google/Chrome" "$support/Mozilla"
+          "$app/Contents/MacOS/eclipse-desktop" & process=$!
+          sleep 10
+          kill -0 $process
+          test -f "$support/ProjectEclipse/state.json"
+          grep -q "$app/Contents/MacOS/eclipse-native-host" "$support/Google/Chrome/NativeMessagingHosts/com.project_eclipse.host.json"
+          grep -q "eclipse@project-eclipse.app" "$support/Mozilla/NativeMessagingHosts/com.project_eclipse.host.json"
+          kill $process
 
   cuda:
     name: CUDA backend of llama.cpp
@@ -89,7 +145,7 @@ jobs:
       - run: npm ci
       - run: npm run ui:build
       - run: cargo clippy --locked --workspace --all-targets --features eclipse-core/mock-provider -- -D warnings
-      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider
+      - run: cargo test --locked -p eclipse-core -p eclipse-native-host --features eclipse-core/mock-provider -- --nocapture
       - name: Create the random test model
         run: |
           $ErrorActionPreference = "Stop"
@@ -113,9 +169,33 @@ jobs:
           $env:ECLIPSE_TEST_MODEL = (Resolve-Path build/test-model.gguf).Path
           cargo test --locked -p eclipse-core --features mock-provider --test llama -- --nocapture
 
+  # The complete chain on the main target: Chromium, the extension, the messaging host with its
+  # named pipe, and the core of the application.
+  windows-browser:
+    name: Windows browser tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: "apps/desktop -> build"
+      - run: npm ci && npm run ui:build
+        working-directory: apps/desktop
+        shell: bash
+      - run: npm install --no-save --no-package-lock playwright@1.63.0 && npx playwright install chromium
+        shell: bash
+      - run: npm run test:browser
+        shell: bash
+
   installer:
     name: Windows installer
-    needs: [cuda, windows]
+    needs: [cuda, windows, windows-browser]
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -175,7 +255,14 @@ jobs:
           Start-Process $setup.FullName /S -Wait
           $app = "$env:LOCALAPPDATA/Project Eclipse"
           $key = "HKCU:/Software/Google/Chrome/NativeMessagingHosts/com.project_eclipse.host"
-          if (-not (Test-Path (Get-ItemProperty $key).'(default)')) { throw "The messaging host is not registered." }
+          $edge = "HKCU:/Software/Microsoft/Edge/NativeMessagingHosts/com.project_eclipse.host"
+          $firefox = "HKCU:/Software/Mozilla/NativeMessagingHosts/com.project_eclipse.host"
+          foreach ($name in $key, $edge, $firefox) {
+            if (-not (Test-Path (Get-ItemProperty $name).'(default)')) { throw "The messaging host is not registered in $name." }
+          }
+          foreach ($file in "chrome-extension", "firefox-extension") {
+            if (-not (Test-Path "$app/$file/manifest.json")) { throw "The installer contains no $file." }
+          }
           foreach ($file in "ggml-cuda.dll", "cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll", "ggml-vulkan.dll", "ggml-cpu*.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
             if (-not (Test-Path "$app/runtime/$file")) { throw "The installer contains no $file." }
           }
@@ -190,13 +277,58 @@ jobs:
           Start-Sleep 10
           if ($process.HasExited) { throw "The application ended with code $($process.ExitCode)." }
           if (-not (Test-Path "$env:LOCALAPPDATA/ProjectEclipse/state.json")) { throw "The application did not start completely." }
+          # Closing the window ends its web view. Eclipse itself keeps running until it is quit.
+          $views = { @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($process.Id) AND Name = 'msedgewebview2.exe'").Count }
+          Write-Host "Web views with a window: $(& $views)"
+          $process.Refresh()
+          if ($process.CloseMainWindow()) {
+            Start-Sleep 10
+            if ($process.HasExited) { throw "Closing the window ended the application." }
+            Write-Host "Web views without a window: $(& $views)"
+            if ((& $views) -ne 0) { throw "The web view still runs without a window." }
+          } else { Write-Host "NOT TESTED: this runner shows no window to close." }
+          # A second installation over the running one replaces every file and registers the host again.
+          Start-Process $setup.FullName /S -Wait
+          if (-not (Test-Path (Get-ItemProperty $key).'(default)')) { throw "The messaging host is not registered after an update." }
+          $process = Start-Process "$app/eclipse-desktop.exe" -PassThru
+          Start-Sleep 5
+          if ($process.HasExited) { throw "The application does not start after an update." }
+          Stop-Process $process
+          # A session with a task that was not checked loads the model once. This shows the memory of the
+          # installed application in every state, with the random test model and without a GPU.
+          Wait-Process $process.Id -Timeout 20 -ErrorAction SilentlyContinue
+          $file = "$env:LOCALAPPDATA/ProjectEclipse/state.json"
+          $state = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
+          $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+          $state.settings.model.modelPath = (Resolve-Path build/test-model.gguf).Path
+          $state.tasks = @(@{ id = "ci"; title = "Write a report about volcanoes"; active = $true })
+          $state.session = @{ id = "ci"; startedAt = $now; endsAt = $now + 3600000 }
+          [IO.File]::WriteAllText($file, ($state | ConvertTo-Json -Depth 20))
+          python ../../evaluations/test_measure_app_memory.py
+          if ($LASTEXITCODE -ne 0) { throw "The tests of the measuring program failed." }
+          $process = Start-Process "$app/eclipse-desktop.exe" -PassThru
+          python ../../evaluations/measure_app_memory.py --seconds 40 --every 0.1 --output build/memory.json
+          if ($LASTEXITCODE -ne 0) { throw "The memory could not be measured." }
+          $states = (Get-Content build/memory.json -Raw | ConvertFrom-Json -AsHashtable).summary
+          if (-not ($states.Values | Where-Object { $_.groups["llama.cpp"].working_set.peak -gt 20 })) { throw "llama.cpp was not measured." }
+          if (-not (Select-String "$env:LOCALAPPDATA/ProjectEclipse/ai.log" -Pattern "Eclipse starts with \d+ MB")) { throw "The free RAM at the start was not recorded." }
+          if (-not $states.ContainsKey("after unloading")) { throw "The model was not unloaded." }
           Stop-Process $process
           Start-Process "$app/uninstall.exe" /S -Wait
           Start-Sleep 5
-          if (Test-Path $key) { throw "The messaging host is still registered." }
+          foreach ($name in $key, $edge, $firefox) {
+            if (Test-Path $name) { throw "The messaging host is still registered in $name." }
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: project-eclipse-windows-installer
           path: apps/desktop/build/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+      # The same files as in the installer, for a separate update of the extension.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: project-eclipse-chrome-extension
+          path: apps/chrome-extension
           if-no-files-found: error
           retention-days: 14

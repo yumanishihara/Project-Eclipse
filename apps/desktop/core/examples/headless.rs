@@ -5,12 +5,15 @@
 //! - `{"action": <UiAction>}`
 //! - `{"snapshot": true}`
 //! - `{"dispute": {"id": "...", "explanation": "..."}}`
-//! - `{"ai": "crash" | "hang" | "invalid"}` (simulated classifier only)
+//! - `{"ai": "crash" | "hang" | "invalid" | "stuck" | "well"}` (simulated classifier only)
+//! - `{"delay": <milliseconds>}` (simulated classifier only)
+//! - `{"indicator": true}`: what is shown next to the application in use
 //! - `{"close": true}`
 //!
 //! Without arguments a **simulated** keyword classifier is used. With
 //! `--runtime <llama-server> --model <file.gguf>` the real llama.cpp integration runs.
 
+use eclipse_core::activity::MockDesktop;
 use eclipse_core::inference::llama::LlamaFactory;
 use eclipse_core::inference::manager::InferenceManager;
 use eclipse_core::inference::mock::{MockFactory, MockMonitor, Script};
@@ -39,7 +42,7 @@ async fn main() {
     let runtime = option("--runtime");
     let manager = Arc::new(match &runtime {
         Some(path) => InferenceManager::new(
-            Arc::new(LlamaFactory { bundled: Some(path.clone()) }),
+            Arc::new(LlamaFactory::new(Some(path.clone()))),
             Arc::new(platform::SystemMonitor::default()),
         ),
         None => InferenceManager::new(mock.clone(), Arc::new(MockMonitor::default())),
@@ -58,6 +61,8 @@ async fn main() {
         .expect("no other instance");
     tokio::spawn(server.run());
     tokio::spawn(engine.clone().run());
+    let desktop = Arc::new(MockDesktop::default());
+    tokio::spawn(engine.clone().monitor(desktop.clone()));
     print(json!({ "event": "ready", "provider": if runtime.is_some() { "llama.cpp" } else { "simulated" } }));
 
     let mut lines = tokio::io::BufReader::new(tokio::io::stdin()).lines();
@@ -82,9 +87,31 @@ async fn main() {
             match command {
                 "crash" => mock.crash(),
                 "hang" => mock.script(Script::Hang),
+                "stuck" => mock.set_stuck(true),
+                "well" => mock.set_stuck(false),
                 _ => mock.script(Script::Raw("invalid".into())),
             }
             Ok(Value::Null)
+        } else if let Some(delay) = request.get("delay").and_then(Value::as_u64) {
+            mock.set_delay(std::time::Duration::from_millis(delay));
+            Ok(Value::Null)
+        } else if request.get("indicator").is_some() {
+            Ok(json!(*engine.indicator().borrow()))
+        } else if let Some(window) = request.get("window") {
+            // {"window":{"program":"game.exe","title":"..."}}
+            let text = |key: &str| window[key].as_str().unwrap_or_default().to_string();
+            desktop.show(&text("program"), &text("title"));
+            Ok(json!(desktop.minimized()))
+        } else if let Some(installed) = request.get("browsers").and_then(Value::as_array) {
+            // {"browsers":["chrome","firefox"]}
+            let ids = installed.iter().filter_map(|id| eclipse_core::browsers::by_id(id.as_str()?));
+            engine.set_installed_browsers(ids.map(|browser| browser.id).collect());
+            Ok(Value::Null)
+        } else if request.get("incognito").is_some() {
+            // How many Incognito pages have a decision now, and what the model still holds.
+            Ok(json!({ "pages": engine.incognito_pages(), "held": mock.held() }))
+        } else if request.get("requests").is_some() {
+            Ok(json!(mock.requests()))
         } else {
             Ok(json!(engine.snapshot()))
         };

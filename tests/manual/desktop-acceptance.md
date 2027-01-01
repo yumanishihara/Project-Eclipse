@@ -1,72 +1,172 @@
-# Desktop Acceptance on Windows
+# Desktop Acceptance
 
-These checks require Windows 11 x64, Chrome and, for part 4, an explicitly authorized local model run. No completed native acceptance is recorded here. Use a disposable Chrome profile and synthetic tasks/pages/explanations only. Record date, application revision/version, OS/browser/runtime/model/device, relevant settings, expected/observed result and pass/fail/not-run/blocked for each case. Stage 1 updates procedures only; no unchecked item is evidence of success.
+Checks that need a real computer. **None of them has been executed.** Automated coverage is in the [validation record](phase-ii-validation.md).
 
-Requirements and defect IDs refer to the [canonical register](../../docs/requirements.md). Known defects must be recorded as failures/blocked cases, not silently converted to acceptable behavior. No resource-heavy run/model download is part of Stage 1. Do not attach real browsing content to diagnostics.
+Unless something else is said, "browser" means Chrome; [the other browsers](#9-other-browsers) have a section of their own. Use a separate browser profile and invented tasks, pages and explanations only. For each check, note the date, commit, Windows and Chrome version, settings, what you expected, what happened, and pass, fail, blocked or not run. Requirement and defect IDs refer to the [register](../../docs/requirements.md). A corrected defect that appears again is a failure.
 
-## 1. Installation
+To record memory, use Task Manager → Details with the columns **Peak working set**, **Working set** and **Dedicated GPU memory** for `llama-server.exe`, `eclipse-desktop.exe` and `msedgewebview2.exe`. Eclipse shows its own values under **Settings → AI**, and `ai.log` in the data folder records them. Write down which value comes from where. Estimates are not measurements.
+
+## Windows 11
+
+### 1. Installation
 
 - [ ] The installer runs without administrator rights. The SmartScreen warning is as described in the [guide](../../docs/desktop-guide.md).
 - [ ] The first start asks for permission to read pages. Both answers work.
 - [ ] After loading the extension folder, Eclipse shows **Chrome connected** within 30 seconds.
-- [ ] Installing again over a running Eclipse and Chrome keeps the settings and reconnects.
+- [ ] Installing again over a running Eclipse with Chrome open reports no locked file, keeps the settings and reconnects within a minute.
+- [ ] **Repair connections** works after `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.project_eclipse.host` was deleted.
 
-## 2. Window and Tray
+### 2. Window, Tray and Background
 
-- [ ] Closing the window keeps the tray icon. Clicking it opens the window again.
-- [ ] Starting Eclipse a second time shows the existing window.
-- [ ] **Quit Eclipse** ends the desktop/runtime processes and releases desktop-owned rules/overlays. Independent popup blocking (IDs 1-5) is unchanged. Record release/process-cleanup failures (S2-04/S3-04).
-- [ ] Autostart starts Eclipse in the tray after signing in again.
-- [ ] Both windows are usable at 100% and 200% scaling, in light and dark mode, with the keyboard, and with Narrator.
-- [ ] The file dialog and the folder and website buttons open the right place.
+- [ ] Closing the main window keeps the tray icon, and the `msedgewebview2.exe` processes of Eclipse end. Note the memory with and without a window.
+- [ ] With no window open, a page is still checked, a schedule still starts, and a limit still counts.
+- [ ] Clicking the tray icon opens the window again. Starting Eclipse a second time does too.
+- [ ] **Quit Eclipse** ends `eclipse-desktop.exe` and `llama-server.exe` and releases rules and overlays. Popup blocking stays as it was.
+- [ ] Ending `eclipse-desktop.exe` in Task Manager also ends `llama-server.exe`.
+- [ ] Autostart starts Eclipse in the tray after signing in, without a window.
+- [ ] Shutting down and signing out are not delayed. After the next start, a session that has not ended continues.
+- [ ] Both windows are usable at 100% and 200% scaling, in light and dark mode, with the keyboard and with Narrator.
 
-## 3. Blocking
+### 3. Browser
 
-- [ ] With popup blocking OFF and **Also block outside sessions** OFF, a desktop blocklist fixture redirects during the session; after its end/release, re-enter the destination and verify a new load succeeds. No automatic original-page restoration is expected.
-- [ ] Separately enable popup blocking, then quit/end the desktop session: manual rules remain. Separately test **Also block outside sessions**: deterministic blocking may continue without a session but must not start AI classification.
-- [ ] Changes of the blocklist apply without a restart.
-- [ ] On synthetic SPA video-like fixtures removed from the blocklist, test route changes, eligible late title changes, full screen and mini-player-like presentation. Same-address title checks currently have bounded reruns; do not claim every video/content change is detected. Record same-address/no-title limitations.
-- [ ] With metadata extraction OFF, test synthetic privacy-listed, login/password and private-window surfaces: no assessment content. This is not a promise that independently enabled metadata skips ordinary sensitive sites. Never use a real mailbox for acceptance.
-- [ ] End `eclipse-desktop.exe` in Task Manager: record overlay clearing, child-process cleanup, logical lease expiry and actual DNR removal/new-navigation outcome separately. Source uses session end/a 30-minute logical lease with one-minute alarms; no hard observed deadline is established. Test restart before/after session end and worker/browser restart separately. S2-04 failures are not passes.
-- [ ] In separately prepared disposable fault instrumentation, fail desktop DNR read/update/verification and policy-copy writes; verify autonomous retry/release, canonical action/conditions and honest status. Test path boundaries, separators, ports and subdomains against Rust decisions. No production fault flag is provided.
-- [ ] Sleep and wake up during a session, and across its end.
-- [ ] A schedule starts and ends at the right time.
+- [ ] A site on the blocklist is redirected during a session, and opens again after the session when the address is entered again.
+- [ ] A page that does not fit is covered, one that fits is not. Switch tabs during a check: only the page in use is checked, and it is checked again on return.
+- [ ] Switch to another program during a check and back.
+- [ ] Open a search result that marks text on the page (its address contains `#:~:text=`). It is checked like any other.
+- [ ] End `llama-server.exe` during a session: every page opened then says that it is not checked, the button of the extension shows "!", and the main window says why. Soon afterwards the open page is checked without a reload.
+- [ ] On an invented page that changes its address, title or text without loading, the new content is checked.
+- [ ] Private sites and a page with a password field are not read. The popup says why.
+- [ ] Without **Allow in Incognito**, Eclipse and the popup say that Incognito windows are not covered.
+- [ ] Turn on **Allow in Incognito** for Project Eclipse at `chrome://extensions` and open a new Incognito window. The status in Eclipse changes within seconds.
+- [ ] During a session, a suitable and an unsuitable page get the same decisions as in a regular window. The first check shows a note about it.
+- [ ] Block an Incognito page, then use another window and return: the cover turns neutral, and the page is checked again.
+- [ ] Explain a blocked Incognito page. It opens. Reload it: it is checked again. The page is not in the lists of Eclipse, and its address is in no file of `%LOCALAPPDATA%\ProjectEclipse`.
+- [ ] A site on the blocklist shows Chrome's message `ERR_BLOCKED_BY_CLIENT`.
+- [ ] Use up a daily limit partly in a regular and partly in an Incognito window. Both count together.
+- [ ] Turn the permission off again while an Incognito page is blocked. The cover disappears and the status says "not covered".
+- [ ] Popup blocking and **Also block outside sessions** work independently of each other, and neither starts AI.
+- [ ] End `eclipse-desktop.exe` during a session: AI overlays go away, blocklist rules stay and are released at the end of the session or after 30 minutes, plus about a minute for the alarm. Note the real time.
+- [ ] The same with Chrome closed in between, and with the computer asleep.
+- [ ] After an update from a version with the **Website blocking** switch turned on, the popup still shows it. **Move to Eclipse** adds the five websites to the blocklist, they stay blocked, and the switch disappears.
 
-## Session And Privacy Regressions
+### 4. Sessions
 
-- [ ] Record current taskless/manual/open-ended and scheduled starts as incomplete ECL-052/ECL-053 behavior. The future mandatory task/duration gate is a Stage 4 acceptance target, not an implemented test expectation. Review essential OS access, accessibility and stop/recovery before approving its mechanism.
-- [ ] Test metadata and page-reading consent independently with synthetic pages: metadata OFF produces no snapshots but does not disable separately authorized assessment; assessment OFF prevents its content collection but does not disable opted-in metadata. Neither grants desktop-monitoring consent.
-- [ ] Test session end, expiry, consent OFF, task/policy changes and tab hiding while preflight/content settling/inference is pending. No newly unauthorized collection, continuing classification or stale effect is acceptable. Record S2-02/S2-08/S3-01 gaps, including outside-session inference rather than only whether an overlay disappears.
-- [ ] Test CSS-hidden descendants, editable/form content, unavailable visibility APIs, a visible password input after many hidden ones, and large/deep synthetic DOMs. No excluded text/input values may enter assessment. S2-01 is not fixed by Stage 1.
-- [ ] Delay ordinary/dispute responses across route/document/task/session/consent/policy changes, including A-B-A. Verify originating activity binding and no stale overrides (S2-03).
-- [ ] Using a disposable data directory and fault harness, verify save/cache-deletion failures report durable outcomes and recover across restart (S2-05). Test maximum accepted policy size/schema and effective task context (S2-06/S2-07).
+- [ ] Without a task, **Start** asks for one. A meaningless task is not accepted silently, and **Keep it as it is** works.
+- [ ] Without a model, the session starts and the task is shown as not checked.
+- [ ] A schedule without a task opens the window. Ordinary pages and, with permission, programs wait. Task Manager, settings, the start menu, sign-out, Narrator and Magnifier stay usable. **Skip this session** ends the wait.
+- [ ] A schedule ends at the right time. Test sleep across the start and the end, a restart of Windows during a session, and a changed clock and time zone.
+- [ ] Write a part of an earlier task, with a small error: it is suggested. Its summary and the number of sessions are right under **Settings → Tasks**.
+- [ ] Keep an accepted page for a task. It opens in the next session with this task and not with another one.
+- [ ] After a session, open ten pages and programs: `llama-server.exe` does not start, and the number of saved decisions stays 0.
 
-## 4. Real Model
+### 5. Applications
 
-- [ ] Qwen3.5-4B `Q4_K_M` loads. Note the backend shown, the loading time and the memory used.
-- [ ] On available GPU hardware, compare the reported backend/device with llama.cpp offload diagnostics and per-process GPU counters. Record full versus split placement and reasons for fallback; requested GPU status alone is not proof of GPU inference.
-- [ ] Measure loading/steady/idle/unloaded system RAM and dedicated VRAM separately, with model/context/settings and other workloads recorded. Shared/unified memory is ordinary RAM, not a second capacity budget. No fixed minimum free-memory amount or successful load is assumed.
-- [ ] End a session and observe the configured idle-unload delay (source default 60 seconds), actual child exit and resource release. Repeat five sessions; record growth/variance rather than asserting zero change. Stage 3 may change residency only after measurement.
-- [ ] On an appropriate disposable/no-GPU configuration, **GPU only** must not silently run CPU-only; **Automatic** may fall back if resources permit. Include advanced zero layers (known S3-02), unavailable offload confirmation and multi-GPU device/sample identity (S3-03). Do not disable essential display hardware to perform this check.
-- [ ] Under a safe, reversible synthetic memory-pressure workload, record pause/recovery and effects on the rest of the system. Do not intentionally exhaust memory or close/change unrelated programs. GPU/CPU/unified-memory paths need separate evidence.
-- [ ] Ten pages that fit a task and ten that do not: note every label and the time per page.
-- [ ] A sensible explanation is accepted and a meaningless one is rejected.
-- [ ] Compare task-relevant/irrelevant synthetic pages with/without instruction-like text and record label/false-block changes. Treat results as model evaluation, not proof of immunity to prompt injection; the model must not gain authority to change policy or run commands.
-- [ ] **CPU only** works. With a memory-heavy program, AI pauses and resumes later.
+- [ ] Both permissions are off at first. Nothing is minimized without them.
+- [ ] With both permissions, open a new program during a session and stay in it. After about two seconds "Checking …" appears at the bottom right and ends with the decision. Type and click meanwhile, also where the label is: the program reacts as usual and keeps the focus.
+- [ ] Task "Writing emails", with both permissions: Visual Studio Code with a project and GitHub Desktop are minimized a few seconds after they come to the front. The window of Eclipse opens and names them "Visual Studio Code" and "GitHub Desktop". Outlook stays.
+- [ ] Change the task to "Writing Python code" without ending the session: both stay open, and the window of Eclipse says "fits your tasks". Change it back: they are minimized again.
+- [ ] Repeat it without the permission for window titles. A chat program such as Discord stays open then, and the window says that Eclipse could not tell how it helps.
+- [ ] Switch between checked programs: no label. Switch away during a check: the label ends at once, and nothing is minimized.
+- [ ] End `llama-server.exe` during a check: the label says that the program was not checked.
+- [ ] The label at 200% scaling, on a second screen, and over a program in full screen. Games in exclusive full screen may hide it.
+- [ ] With the first permission, a program on the blocked list is minimized during a session. It is not closed, and unsaved text is still there.
+- [ ] Restore the program ten times: there is no flicker, and the window of Eclipse explains it at most once a minute.
+- [ ] With titles, a program is judged by its title. Without them, the title appears nowhere.
+- [ ] Test a Store application, a program in full screen, a program with administrator rights (it stays, without an error), two screens and virtual desktops.
+- [ ] Password managers and mail programs are not judged.
+- [ ] Test with the screen readers and other tools you rely on. Report programs that should be protected.
+- [ ] An explanation allows a program until the time shown.
+
+- [ ] During a session, turn the extension off at `chrome://extensions`. After about 20 seconds of use, the browser is minimized and not closed, and Eclipse says why. **Set up** keeps it usable for 5 minutes.
+- [ ] Turn the extension on again: the restriction ends within seconds. Restart the browser during a session: it is not minimized.
+- [ ] End the session or add the browser to **Allowed applications** while it is restricted: it stays open. Another browser with the extension is never affected.
+
+### 6. Limits
+
+- [ ] Set 2 minutes for a website and for a program. Time counts only while they are in front, once, also with two browser windows.
+- [ ] Afterwards the open page is covered, a new visit is redirected and the program is minimized, with and without a session. `llama-server.exe` does not run.
+- [ ] More minutes, switching the limit off and removing it work at once.
+- [ ] The count starts again after midnight. It continues after a restart on the same day.
+- [ ] With Chrome closed, or without permission for applications, the limit says that it is not tracked.
+
+### 7. Model and Memory
+
+- [ ] Qwen3.5-4B `Q4_K_M` loads. Note the device shown, the loading time and the memory.
+- [ ] Measure, separately for **CPU only** and **GPU only**: free RAM and GPU memory before; the peak while loading; during ten checks; one minute later; one minute after the session; without a window.
+- [ ] **GPU only**: compare the device shown with Task Manager. RAM should stay far below the size of the model. With a model that is too large, it fails with an explanation and never runs on the CPU alone.
+- [ ] With an integrated and a dedicated GPU, or two dedicated ones: the right one is used, and its free memory is shown.
+- [ ] **Automatic** says why if it uses the CPU.
 - [ ] End `llama-server.exe` in Task Manager: the page stays open and AI recovers.
+- [ ] Start and stop five sessions quickly, also while the model loads: there is never more than one `llama-server.exe`, and none at the end.
+- [ ] With a program that uses much memory, AI pauses, says so and resumes. Do not use up all memory.
 - [ ] A text file renamed to `.gguf` is refused with a clear message.
+- [ ] Ten pages that fit a task and ten that do not: note each label and the time.
+- [ ] A sensible explanation is accepted and a meaningless one rejected.
+- [ ] Keep your usual programs open, with Chrome and ten tabs. The model loads or Eclipse says how much memory is missing. Nothing has to be closed.
+- [ ] Time the first check after the start of the model and nine more, on the CPU and on the GPU. `ai.log` has the loading time and the time of the first answer inside llama.cpp. Set **Reuse decisions within a session for hours** to 0 so that every visit is checked.
+- [ ] Check a long page, also with **Text sample in characters** at 4000. After **Longest check in seconds** (20) the page stays open and a note says that it was not checked.
+- [ ] Set the longest check to 3 seconds with **CPU only**: checks that take longer leave the page open. Each page says so. After several in a row the main window says that the model is too slow, and the model stays loaded. Set it back to 20.
+- [ ] **Download a model**: note which models Eclipse says fit, and compare with the computer. Download Qwen3.5-4B, stop, quit Eclipse, start it and continue. The model is used afterwards, also without the internet.
+- [ ] Turn off the network during a download: Eclipse waits, tries again and says so. **Delete** frees the space.
 
-- [ ] During slow discovery/loading and repeated runtime crashes, test cancel/quit/opt-out and observe bounded completion, child PID termination and honest failure messages. Idle/failed states must not repeatedly inspect the model unnecessarily; measure rather than infer S3-04 resolution.
+For the accuracy of the whole pipeline, run this in `apps/desktop`. It uses the prompt, options and decisions of the application with the cases in `evaluations/`. Use `--backend cpu` for the second run, and `--limit 20` to try it first:
 
-## 5. Removal
+```powershell
+cargo run --release --locked -p eclipse-core --example pipeline -- --runtime "<folder>\llama-server.exe" --model "<file>.gguf" --backend gpu --output result.json ../../evaluations/test_cases.json ../../evaluations/production_test_cases.json
+```
 
-- [ ] Uninstalling removes the program folder, the autostart entry and the messaging host registration.
-- [ ] Data is deleted only if chosen.
+#### Memory with a dedicated GPU
 
-## What Automated Tests Cover
+For Windows with a dedicated GPU that holds the whole model. It needs Python 3.9 or newer and, for this file, no other package.
 
-The browser suite is designed to run extension/host/headless-engine workflows in Chromium, normally with a simulated classifier; UI tests substitute Tauri invocation. Rust Windows tests cover named-pipe mechanisms. CI configures Windows CPU runtime tests with a random Qwen-architecture model, CUDA-library loading and installer smoke checks. This describes coverage/configuration, not a newly executed result. It does not establish the installed Google Chrome-to-host path, WebView2/tray behavior, real GPU pressure/cleanup or production-model accuracy. Existing real-runtime tests can skip without configured files; record skips explicitly.
+1. Restart the computer or note which programs are open, and use the same ones for every run.
+2. Start Eclipse, choose **GPU only** and close its window. Then start `python evaluations/measure_app_memory.py --output memory.json`. Wait 30 seconds: state "before the model".
+3. Open the window, start a session with a task, and wait until AI is ready. States "loading" and "loaded, no check yet". Wait another 30 seconds.
+4. Open 20 different pages, one after another, for 5 seconds each. States "checking" and "between checks".
+5. End the session and wait 30 seconds. State "after unloading". Press Ctrl+C and keep the output.
 
-## Future Platform Acceptance
+- [ ] Every state appears. In `ai.log`, the start is "whole model" with "about 600 MB of RAM", and a line after the start of Eclipse says how much RAM was free.
+- [ ] The peak of all of Eclipse is at most 850 MB. "Before the model" is about 250 MB, "checking" about 350 MB. Report all three.
+- [ ] The working set of llama.cpp does not grow from the fifth to the twentieth page.
+- [ ] After unloading, all of Eclipse is back at the value before the model, plus or minus 30 MB.
+- [ ] Little RAM: end the session, then start `python evaluations/measure_app_memory.py --leave-free 700` and a session. The model starts on the GPU. Use Eclipse for a minute: AI keeps working although less than 600 MB are free, and does not pause. The program fills RAM by itself, stops filling at 600 MB and releases everything at the end. The computer can become slow, so save your work first.
+- [ ] Too little RAM: keep other programs open until Task Manager shows less than 600 MB available, then start a session. AI does not start, the message says "600 MB must be free" and how much is, and the blocklist still works. Close programs: AI starts within about two minutes. If you do not get below 600 MB, note "not run".
+- [ ] Set **Pause AI below this much free RAM** to 60000: AI still starts on the GPU, because the setting does not apply there. With **CPU only** it does not start. Set it back to 768.
+- [ ] Too little GPU memory: start a program that uses most of it, such as a game, then a session with **GPU only**. The model is shared with the CPU, or the message says how much GPU memory is missing.
+- [ ] With an NVIDIA GPU and **CPU only**: `llama-server.exe` uses no dedicated GPU memory.
+- [ ] Block a website and minimize a program during these steps. Both still work.
 
-Stage 5 must provide native macOS/Apple Silicon installation, browser/native registration, WebKit UI, lifecycle/child cleanup, inference and unified-memory evidence, including the intended MacBook Neo minimum target on identified hardware. No macOS result is established by Unix test code. Windows checks should also run during earlier relevant stabilization work, not wait exclusively for Stage 5. Recreational limits and desktop-monitoring acceptance require D-02/D-03 decisions first; no mechanism or additional data permission is implied by this checklist.
+For accuracy, run the command below with `test_cases.json`, `supplemental_test_cases.json` and `political_test_cases.json`. On the CPU, these 166 cases gave 164 right decisions and 159 exact labels.
+
+### 8. Removal
+
+- [ ] A removed task, limit and list entry is no longer in any file of `%LOCALAPPDATA%\ProjectEclipse`.
+- [ ] Uninstalling removes the program folder, the autostart entry and the registration of the messaging host. Data is deleted only if chosen.
+
+### 9. Other Browsers
+
+For Edge, Brave, Opera, Vivaldi and Firefox, as far as you use them. Note the version.
+
+- [ ] Eclipse lists the browser if it is installed, and not if it is not.
+- [ ] The steps under **Set up** are right for this browser. It is shown as connected under its own name, also when two browsers are open.
+- [ ] A site on the blocklist is redirected, a page that does not fit is covered, and an explanation opens it.
+- [ ] The switch for private windows is where Eclipse says. With it, private windows follow the rules; without it, Eclipse says that they are not covered.
+- [ ] One limit counts together in two browsers.
+- [ ] Firefox: after a restart the extension is gone, Eclipse notices it during a session, and loading it again restores access.
+- [ ] Safari on a Mac is listed as not covered.
+
+## macOS
+
+Nobody has used the macOS application on a real computer, and **no compatibility is claimed**, neither for Apple Silicon in general nor for the MacBook Neo (A18 family, 8 GB of unified memory), the intended minimum. CI builds it, starts it and tests the core on a virtual Mac.
+
+Build it as described in the [guide](../../docs/desktop-guide.md#build-it-yourself).
+
+- [ ] Note model, chip, memory and macOS version.
+- [ ] Moved to **Applications** and allowed in the system settings, it starts. The icon appears in the menu bar. Closing the window keeps it running, and **Quit Eclipse** ends it and `llama-server`.
+- [ ] Sections 3, 4, 6 and 9 above, with Chrome.
+- [ ] Without the Accessibility permission, an application that does not fit is hidden, and comes back from the Dock with its content.
+- [ ] With it, only the window is minimized, and titles are used. Taking the permission away again causes no error.
+- [ ] Finder, Dock, System Settings, Activity Monitor, VoiceOver and the window to force applications to quit are never hidden.
+- [ ] Autostart, sleep during a session, and signing out.
+- [ ] The recommended model on the GPU (Metal). In Activity Monitor, note the memory, compressed memory, swap and memory pressure while loading, working and idle. Memory is shared, so there is one number, not two. Repeat with ten tabs open.
+- [ ] End Eclipse in Activity Monitor and check that `llama-server` ends too.

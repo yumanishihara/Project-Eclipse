@@ -14,6 +14,11 @@ test("pages are classified by llama.cpp", { skip: !realModel && "no model config
   await backend.action("finishOnboarding", { consent: true });
   await backend.action("addTask", { title: "Write the synthetic report" });
   await backend.action("startSession", { minutes: 30 });
+  // The runtime also checks the task. A model with random weights may not accept it.
+  const checked = await until(async () => { const { session, gate, tasks } = await backend.snapshot(); return (session || gate?.state === "unclear") && tasks[0]; }, "the task is checked", 90000);
+  t.diagnostic(`task check: ${checked.check}`);
+  assert.ok(["accepted", "unclear"].includes(checked.check), "the runtime answered");
+  if (checked.check === "unclear") await backend.action("confirmTask", { id: checked.id });
   await until(async () => (await backend.snapshot()).ai.phase === "ready", "model is loaded", 180000);
   const page = await browser.context.newPage();
   for (let index = 1; index <= 3; index += 1) {

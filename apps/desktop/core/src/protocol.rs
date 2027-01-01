@@ -20,18 +20,29 @@ pub struct PageRef {
     pub page_key: String,
 }
 
+/// If a message does not say it, the page is treated as an Incognito page: nothing is kept.
+fn unknown_is_incognito() -> bool {
+    true
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Body {
     GetPolicy {},
     Preflight {
         page: PageRef,
+        #[serde(default = "unknown_is_incognito")]
+        incognito: bool,
     },
     Assess {
         context: String,
         page: PageRef,
         content: PageContent,
+        #[serde(default = "unknown_is_incognito")]
+        incognito: bool,
     },
+    /// Nobody needs the answer any more. For an Incognito page this also ends the current
+    /// decision, because the page was closed or left.
     Cancel {
         context: String,
     },
@@ -42,6 +53,17 @@ pub enum Body {
         explanation: String,
     },
     OpenApp {},
+    /// The user moved the older blocking switch of the extension to the application.
+    TakeOverBlocking {},
+    /// Whether the browser allows the extension in Incognito windows.
+    #[serde(rename_all = "camelCase")]
+    Browser {
+        incognito_access: bool,
+    },
+    /// Which limited websites the active tab belongs to, by the identifiers from the policy.
+    Activity {
+        limits: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -94,6 +116,10 @@ pub fn envelope(data: &[u8]) -> Result<(String, Value), Failure> {
 
 pub fn parse_request(data: &[u8]) -> Result<Request, Failure> {
     let (id, mut value) = envelope(data)?;
+    let known = |key: &String| matches!(key.as_str(), "v" | "id" | "type" | "payload");
+    if !value.as_object().is_some_and(|message| message.keys().all(known)) {
+        return Err(Failure::new(&id, "invalid_request", "The message has unknown fields."));
+    }
     let mut inner = json!({ "type": value["type"].take() });
     inner["payload"] = match value["payload"].take() {
         Value::Null => json!({}),
@@ -115,10 +141,13 @@ fn valid(body: &Body) -> bool {
     let context_ok = |context: &String| !context.is_empty() && context.len() <= 64;
     let short = |text: &String, limit: usize| text.chars().count() <= limit;
     match body {
-        Body::GetPolicy {} | Body::OpenApp {} => true,
-        Body::Preflight { page } => page_ok(page),
+        Body::GetPolicy {} | Body::OpenApp {} | Body::TakeOverBlocking {} | Body::Browser { .. } => true,
+        Body::Preflight { page, .. } => page_ok(page),
+        Body::Activity { limits } => {
+            limits.len() <= crate::model::MAX_LIMITS && limits.iter().all(|id| !id.is_empty() && id.len() <= 64)
+        }
         Body::Cancel { context } => context_ok(context),
-        Body::Assess { context, page, content } => {
+        Body::Assess { context, page, content, .. } => {
             context_ok(context)
                 && page_ok(page)
                 && short(&content.title, 200)
@@ -163,6 +192,21 @@ mod tests {
         assert!(parse(json!({ "v": 1, "id": "2", "type": "assess", "payload":
             { "context": "t", "page": page(), "content": { "title": "x" } } }))
         .is_ok());
+        let access = json!({ "v": 1, "id": "2", "type": "browser", "payload": { "incognitoAccess": false } });
+        assert_eq!(parse(access).unwrap().body, Body::Browser { incognito_access: false });
+    }
+
+    #[test]
+    fn a_page_of_unknown_origin_counts_as_incognito() {
+        for (said, expected) in [(None, true), (Some(true), true), (Some(false), false)] {
+            let mut payload = json!({ "context": "t", "page": page(), "content": { "title": "x" } });
+            said.into_iter().for_each(|value| payload["incognito"] = json!(value));
+            let body = parse(json!({ "v": 1, "id": "1", "type": "assess", "payload": payload })).unwrap().body;
+            assert!(matches!(body, Body::Assess { incognito, .. } if incognito == expected));
+            payload.as_object_mut().unwrap().retain(|key, _| key == "page" || key == "incognito");
+            let body = parse(json!({ "v": 1, "id": "1", "type": "preflight", "payload": payload })).unwrap().body;
+            assert!(matches!(body, Body::Preflight { incognito, .. } if incognito == expected));
+        }
     }
 
     #[test]
@@ -177,6 +221,8 @@ mod tests {
             ("preflight", json!({ "page": { "url": "https://example.com/", "pageKey": "short" } })),
             ("preflight", json!({ "page": page(), "extra": 1 })),
             ("cancel", json!({ "context": "" })),
+            ("browser", json!({ "incognitoAccess": "yes" })),
+            ("preflight", json!({ "page": page(), "incognito": null })),
             ("assess", json!({ "context": "t", "page": page(), "content": { "title": "x".repeat(201) } })),
             ("assess", json!({ "context": "t", "page": page(), "content": { "title": "x", "password": "y" } })),
             ("dispute", json!({ "context": "t", "assessmentId": "1", "explanation": "x".repeat(501) })),
@@ -184,6 +230,8 @@ mod tests {
             let failure = parse(json!({ "v": 1, "id": "9", "type": kind, "payload": payload })).unwrap_err();
             assert_eq!((failure.id.as_deref(), failure.code), (Some("9"), "invalid_request"), "{kind}");
         }
+        let failure = parse(json!({ "v": 1, "id": "9", "type": "get_policy", "admin": true })).unwrap_err();
+        assert_eq!((failure.id.as_deref(), failure.code), (Some("9"), "invalid_request"));
     }
 
     #[test]

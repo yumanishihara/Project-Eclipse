@@ -48,18 +48,18 @@ async fn start() -> Desktop {
     for action in [
         UiAction::FinishOnboarding { consent: true },
         UiAction::AddTask { title: "Study".into() },
-        UiAction::StartSession { minutes: Some(30) },
+        UiAction::StartSession { minutes: 30 },
     ] {
         desktop.engine.apply(action).unwrap();
     }
     tokio::spawn(desktop.engine.clone().run());
     let mut policy = desktop.engine.policy();
-    policy.wait_for(|policy| policy.ai.phase == AiPhase::Ready).await.unwrap();
+    policy.wait_for(|policy| policy.ai.phase == AiPhase::Ready && policy.session_active).await.unwrap();
     desktop
 }
 
 async fn connect(desktop: &Desktop) -> Box<dyn Stream> {
-    ipc::connect(desktop.directory.path(), &origin(EXTENSION_ID)).await.unwrap()
+    ipc::connect(desktop.directory.path(), &origin(EXTENSION_ID), None).await.unwrap()
 }
 
 async fn read(stream: &mut Box<dyn Stream>) -> Value {
@@ -87,7 +87,7 @@ fn page(name: &str) -> Value {
 }
 
 fn assess(context: &str, title: &str) -> Value {
-    json!({ "context": context, "page": page(title), "content": { "title": title } })
+    json!({ "context": context, "page": page(title), "content": { "title": title }, "incognito": false })
 }
 
 #[tokio::test]
@@ -137,7 +137,7 @@ async fn dispute_over_the_channel() {
     let id = answer_to(&mut browser, "1").await["payload"]["assessmentId"].clone();
     send(&mut browser, "2", "dispute", json!({ "context": "t", "assessmentId": id, "explanation": "because" })).await;
     assert_eq!(answer_to(&mut browser, "2").await["payload"]["outcome"], "accepted");
-    send(&mut browser, "3", "preflight", json!({ "page": page("bad") })).await;
+    send(&mut browser, "3", "preflight", json!({ "page": page("bad"), "incognito": false })).await;
     assert_eq!(answer_to(&mut browser, "3").await["payload"]["decision"]["source"], "override");
 }
 
@@ -165,10 +165,10 @@ async fn invalid_messages_do_not_end_the_connection() {
 async fn unknown_extensions_and_wrong_keys_are_refused() {
     let desktop = start().await;
     let directory = desktop.directory.path();
-    assert!(ipc::connect(directory, &origin(&"b".repeat(32))).await.is_err());
-    assert!(ipc::connect(directory, "https://example.org/").await.is_err());
+    assert!(ipc::connect(directory, &origin(&"b".repeat(32)), None).await.is_err());
+    assert!(ipc::connect(directory, "https://example.org/", None).await.is_err());
     std::fs::write(directory.join("ipc.key"), "0".repeat(64)).unwrap();
-    assert!(ipc::connect(directory, &origin(EXTENSION_ID)).await.is_err());
+    assert!(ipc::connect(directory, &origin(EXTENSION_ID), None).await.is_err());
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(desktop.engine.snapshot().browser_connections, 0);
 }
@@ -215,6 +215,47 @@ async fn a_closed_browser_cancels_its_assessments() {
 }
 
 #[tokio::test]
+async fn an_incognito_page_stays_one_on_the_whole_way() {
+    let desktop = start().await;
+    let mut browser = connect(&desktop).await;
+    // Said explicitly, or not said at all.
+    for (context, incognito) in [("said", Some(true)), ("unknown", None)] {
+        let mut payload = assess(context, "bad");
+        match incognito {
+            Some(value) => payload["incognito"] = json!(value),
+            None => drop(payload.as_object_mut().unwrap().remove("incognito")),
+        }
+        send(&mut browser, "1", "assess", payload).await;
+        let id = answer_to(&mut browser, "1").await["payload"]["assessmentId"].clone();
+        assert!(desktop.factory.last_input().unwrap().incognito);
+        let snapshot = desktop.engine.snapshot();
+        assert_eq!((snapshot.cached_decisions, snapshot.blocked.len(), desktop.engine.incognito_pages()), (0, 0, 1));
+        let own = format!("{context}:d");
+        let dispute = json!({ "context": own, "assessmentId": id, "explanation": "because" });
+        send(&mut browser, "2", "dispute", dispute).await;
+        assert_eq!(answer_to(&mut browser, "2").await["payload"]["outcome"], "accepted");
+        assert!(desktop.engine.snapshot().overrides.is_empty());
+    }
+    // Leaving the page and losing the browser end the decision.
+    let mut payload = assess("t", "bad");
+    payload["incognito"] = json!(true);
+    send(&mut browser, "3", "assess", payload.clone()).await;
+    answer_to(&mut browser, "3").await;
+    assert_eq!(desktop.engine.incognito_pages(), 1);
+    send(&mut browser, "4", "cancel", json!({ "context": "t" })).await;
+    answer_to(&mut browser, "4").await;
+    assert_eq!(desktop.engine.incognito_pages(), 0);
+    send(&mut browser, "5", "assess", payload).await;
+    answer_to(&mut browser, "5").await;
+    send(&mut browser, "6", "browser", json!({ "incognitoAccess": true })).await;
+    answer_to(&mut browser, "6").await;
+    assert_eq!(desktop.engine.snapshot().incognito_access, Some(true));
+    drop(browser);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!((desktop.engine.incognito_pages(), desktop.engine.snapshot().incognito_access), (0, None));
+}
+
+#[tokio::test]
 async fn hosts_can_reconnect_to_a_restarted_application() {
     let desktop = start().await;
     let mut browser = connect(&desktop).await;
@@ -228,4 +269,42 @@ async fn hosts_can_reconnect_to_a_restarted_application() {
     let restarted = start_in(desktop.directory);
     let mut browser = connect(&restarted).await;
     assert_eq!(read(&mut browser).await["payload"]["sessionActive"], true);
+}
+
+#[tokio::test]
+async fn identifiers_in_use_and_unknown_fields_are_refused() {
+    let desktop = start().await;
+    let mut browser = connect(&desktop).await;
+    desktop.factory.set_delay(Duration::from_millis(80));
+    send(&mut browser, "1", "assess", assess("a", "good")).await;
+    send(&mut browser, "1", "assess", assess("b", "bad")).await;
+    let request = json!({ "v": 1, "id": "2", "type": "get_policy", "token": "x" });
+    write_frame(&mut browser, request.to_string().as_bytes()).await.unwrap();
+    let mut answers = Vec::new();
+    while answers.len() < 3 {
+        let message = read(&mut browser).await;
+        if message["event"].is_null() {
+            answers.push(message);
+        }
+    }
+    assert_eq!((&answers[0]["error"]["code"], &answers[0]["replyTo"]), (&json!("duplicate"), &Value::Null));
+    assert_eq!((&answers[1]["error"]["code"], &answers[1]["replyTo"]), (&json!("invalid_request"), &json!("2")));
+    assert_eq!((&answers[2]["payload"]["action"], &answers[2]["replyTo"]), (&json!("allow"), &json!("1")));
+    // The identifier can be used again afterwards.
+    send(&mut browser, "1", "get_policy", json!({})).await;
+    assert_eq!(answer_to(&mut browser, "1").await["ok"], true);
+}
+
+/// The tab is not in use any more, so its page must not occupy the model.
+#[tokio::test]
+async fn a_cancelled_assessment_stops_at_once() {
+    let desktop = start().await;
+    let mut browser = connect(&desktop).await;
+    desktop.factory.script(Script::Hang);
+    send(&mut browser, "1", "assess", assess("t", "bad")).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    send(&mut browser, "2", "cancel", json!({ "context": "t" })).await;
+    let first = answer_to(&mut browser, "1").await;
+    assert_ne!(first["ok"], true, "{first}");
+    assert!(desktop.engine.snapshot().blocked.is_empty());
 }

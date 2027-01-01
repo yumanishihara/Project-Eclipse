@@ -13,13 +13,16 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const root = fileURLToPath(new URL("../../../", import.meta.url));
+export const root = fileURLToPath(new URL("../../../", import.meta.url));
 const desktop = join(root, "apps/desktop");
 const extension = join(root, "apps/chrome-extension");
 const suffix = process.platform === "win32" ? ".exe" : "";
 
 export const realModel = process.env.ECLIPSE_LLAMA_SERVER && process.env.ECLIPSE_MODEL;
 export const EXTENSION_ID = readFileSync(join(desktop, "core/src/registration.rs"), "utf8").match(/EXTENSION_ID: &str = "([a-p]{32})"/)[1];
+
+// Another browser of the Chromium family instead of the one of Playwright, such as Microsoft Edge.
+const executable = process.env.ECLIPSE_CHROMIUM;
 
 // Playwright is not a dependency of this repository.
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -43,7 +46,7 @@ const spa = page("good start", `<div id="player">Player</div><p id="text">The fi
   for (const type of ["keydown", "input", "beforeinput", "paste"]) addEventListener(type, (event) => keys.push(event.type), true);
 </script>`);
 
-async function startSite() {
+export async function startSite() {
   const requests = [];
   const server = createServer((request, response) => {
     const url = new URL(request.url, `http://${request.headers.host}`);
@@ -98,35 +101,150 @@ export async function startBackend(dataDir) {
   };
 }
 
-export async function start() {
+// A screen without a monitor. Only there does the focus move between windows; a headless Chromium
+// reports every window as focused.
+export async function virtualScreen() {
+  if (process.platform !== "linux" || process.env.DISPLAY) return null;
+  const server = spawn("Xvfb", ["-displayfd", "3", "-screen", "0", "1280x1000x24", "-nolisten", "tcp"], { stdio: ["ignore", "ignore", "ignore", "pipe"] });
+  const [number] = await Promise.race([once(server.stdio[3], "data"), once(server, "error").then(([error]) => { throw error; })]);
+  return { name: `:${String(number).trim()}`, stop: () => server.kill() };
+}
+
+// `incognito`: the switch "Allow in Incognito" is already on when Chromium starts.
+// `screen`: with real windows, for tests that move between them.
+export async function start({ incognito = false, screen = false } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "eclipse-browser-"));
   const profile = join(directory, "profile");
   const dataDir = join(directory, "data");
   mkdirSync(join(profile, "NativeMessagingHosts"), { recursive: true });
   mkdirSync(dataDir, { mode: 0o700 });
-  // Chromium on Linux also looks for host manifests in the profile folder.
-  writeFileSync(join(profile, "NativeMessagingHosts/com.project_eclipse.host.json"), JSON.stringify({
+  // Chromium on Linux also looks for host manifests in the profile folder. On Windows the registry
+  // names one file, which all tests share because they run at the same time.
+  const windows = process.platform === "win32";
+  const manifest = join(windows ? join(desktop, "build/debug") : join(profile, "NativeMessagingHosts"), "com.project_eclipse.host.json");
+  writeFileSync(manifest, JSON.stringify({
     name: "com.project_eclipse.host", description: "test", type: "stdio",
     path: join(desktop, "build/debug", `eclipse-native-host${suffix}`),
     allowed_origins: [`chrome-extension://${EXTENSION_ID}/`]
   }));
+  if (windows) {
+    for (const vendor of ["Chromium", "Google\\Chrome"]) {
+      execFileSync("reg", ["add", `HKCU\\Software\\${vendor}\\NativeMessagingHosts\\com.project_eclipse.host`, "/ve", "/t", "REG_SZ", "/d", manifest, "/f"], { stdio: "ignore" });
+    }
+  }
+  if (incognito) {
+    mkdirSync(join(profile, "Default"));
+    writeFileSync(join(profile, "Default/Preferences"), JSON.stringify({ extensions: { settings: { [EXTENSION_ID]: { incognito: true } } } }));
+  }
   const site = await startSite();
+  const display = screen ? await virtualScreen() : null;
   const context = await chromium.launchPersistentContext(profile, {
-    channel: "chromium", headless: true, viewport: { width: 1100, height: 800 },
-    env: { ...process.env, ECLIPSE_DATA_DIR: dataDir },
+    ...(executable ? { executablePath: executable } : { channel: "chromium" }), headless: !screen, viewport: { width: 1100, height: 800 },
+    env: { ...process.env, ...(display && { DISPLAY: display.name }), ECLIPSE_DATA_DIR: dataDir },
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`,
-      `--host-resolver-rules=MAP *:80 127.0.0.1:${site.port}`, "--no-proxy-server", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable"]
+      // No test may reach a real server. Private windows try HTTPS first unless told otherwise.
+      `--host-resolver-rules=MAP *:80 127.0.0.1:${site.port},MAP * ~NOTFOUND,EXCLUDE localhost`, "--no-proxy-server", "--remote-debugging-port=0",
+      "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,HttpsFirstModeIncognito,HttpsFirstModeIncognitoNewSettings"]
   });
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+  const debugging = `http://127.0.0.1:${readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]}/json`;
   return {
-    context, worker, dataDir, requests: site.requests, port: site.port,
+    context, worker, dataDir, debugging, requests: site.requests, port: site.port,
     async stop() {
       await context.close();
+      display?.stop();
       site.server.closeAllConnections();
       site.server.close();
       rmSync(directory, { recursive: true, force: true });
     }
   };
+}
+
+// Playwright does not know the Incognito windows that Chrome opens itself, so these pages are
+// controlled through the DevTools protocol. The result works with overlay(), blocked() and open().
+async function attach({ webSocketDebuggerUrl }) {
+  const socket = new WebSocket(webSocketDebuggerUrl);
+  const closed = () => new Error("The target is closed.");
+  await new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    for (const type of ["error", "close"]) socket.addEventListener(type, () => reject(closed()), { once: true });
+  });
+  const waiting = new Map();
+  let next = 1;
+  socket.addEventListener("message", ({ data }) => {
+    const { id, result, error } = JSON.parse(data);
+    if (error) waiting.get(id)?.reject(new Error(error.message));
+    else waiting.get(id)?.resolve(result);
+    waiting.delete(id);
+  });
+  socket.addEventListener("close", () => { for (const { reject } of waiting.values()) reject(closed()); });
+  // A target that is closed or stopped never answers. Without a limit, the test would wait forever.
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (socket.readyState !== WebSocket.OPEN) return reject(closed());
+    const id = next++;
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error(`No answer to ${method}.`)); }, 15000);
+    const done = (settle) => (value) => { clearTimeout(timer); settle(value); };
+    waiting.set(id, { resolve: done(resolve), reject: done(reject) });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+  const session = { send, async detach() {} };
+  return {
+    context: () => ({ newCDPSession: async () => session }),
+    async evaluate(work, value) {
+      const expression = typeof work === "string" ? work : `(${work})(${JSON.stringify(value) ?? ""})`;
+      const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    },
+    async goto(address) { await send("Page.navigate", { url: address }); },
+    async press(key, code, modifiers = 0) {
+      for (const type of ["rawKeyDown", ...(key === "Enter" ? ["char"] : []), "keyUp"]) {
+        await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, modifiers, ...(type === "char" ? { text: "\r" } : {}) });
+      }
+    },
+    type: (text) => send("Input.insertText", { text }),
+    close: () => send("Page.close").catch(() => {})
+  };
+}
+
+const targets = async (browser) => (await fetch(browser.debugging)).json();
+
+export async function openIncognito(browser, address, windowId = null) {
+  const known = new Set((await targets(browser)).map(({ id }) => id));
+  const worker = await browserWorker(browser);
+  const tab = await worker.evaluate(async ({ address: url, windowId: id }) => {
+    if (id !== null) return chrome.tabs.create({ windowId: id, url });
+    return (await chrome.windows.create({ incognito: true, url })).tabs[0];
+  }, { address, windowId });
+  const target = await until(async () => (await targets(browser)).find(({ id, type }) => type === "page" && !known.has(id)), "the Incognito page exists");
+  return Object.assign(await attach(target), { tabId: tab.id, windowId: tab.windowId });
+}
+
+// The real popup. The page opened in a tab is not allowed to change settings.
+export async function openPopup(browser) {
+  await (await browserWorker(browser)).evaluate(() => chrome.action.openPopup());
+  return attach(await until(async () => (await targets(browser)).find(({ url }) => url.endsWith("/popup/popup.html")), "the popup is open"));
+}
+
+// The worker that runs now. Playwright loses it when the extension is restarted.
+export async function browserWorker(browser) {
+  return attach(await until(async () => (await targets(browser)).find(({ type, url }) => type === "service_worker" && url.includes(EXTENSION_ID)), "the worker runs"));
+}
+
+// Uses the switch "Allow in Incognito" of chrome://extensions, which restarts the extension.
+const inTime = (work, milliseconds) => Promise.race([work, new Promise((_, reject) => setTimeout(() => reject(new Error("No answer.")), milliseconds))]);
+
+export async function allowIncognito(browser, allowed) {
+  const settings = await browser.context.newPage();
+  await settings.goto("chrome://extensions");
+  await settings.evaluate(async ([extensionId, incognitoAccess]) => {
+    // As in the instructions. Without it, Chrome turns off unpacked extensions when they restart.
+    await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
+    await chrome.developerPrivate.updateExtensionConfiguration({ extensionId, incognitoAccess });
+  }, [EXTENSION_ID, allowed]);
+  await settings.close();
+  // The old worker can still be listed for a moment, and it never answers.
+  await until(async () => await inTime(browserWorker(browser).then((worker) => worker.evaluate(() => chrome.extension.isAllowedIncognitoAccess())), 2000) === allowed, "the permission changed");
 }
 
 // The overlay is in a closed shadow root. The DevTools protocol can still read it.

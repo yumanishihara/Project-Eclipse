@@ -3,11 +3,15 @@
 use crate::util::Millis;
 use serde::{Deserialize, Serialize};
 
-pub const MAX_TASKS: usize = 50;
+/// Including the finished ones, which are the history.
+pub const MAX_TASKS: usize = 200;
+pub const MAX_SUMMARY_CHARS: usize = 300;
+pub const MAX_EXCEPTIONS: usize = 50;
 pub const MAX_TASK_CHARS: usize = 200;
 pub const MAX_LIST_ENTRIES: usize = 1000;
 pub const MAX_SCHEDULES: usize = 50;
 pub const MAX_EXPLANATION_CHARS: usize = 500;
+pub const MAX_LIMITS: usize = 100;
 
 /// The label a classifier assigns. This is an observation, not an enforcement decision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +20,23 @@ pub enum Label {
     Productive,
     Neutral,
     Unproductive,
+}
+
+/// Whether a declared task may guide a session. A task that is unchecked or unclear does not.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskCheck {
+    /// New or changed. It is checked when a session starts, or at once during a session.
+    #[default]
+    Unchecked,
+    /// AI found it clear and productive.
+    Accepted,
+    /// AI did not, so the user has to change or confirm it.
+    Unclear,
+    /// The user confirmed it.
+    Confirmed,
+    /// AI was not available. It is valid for this session and checked again for the next one.
+    NotChecked,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -29,7 +50,60 @@ pub struct Task {
     #[serde(default)]
     pub done: bool,
     #[serde(default)]
+    pub check: TaskCheck,
+    #[serde(default)]
     pub created_at: Millis,
+    /// Written by the user, to recognize the task later. AI does not see it.
+    #[serde(default)]
+    pub summary: String,
+    /// In how many sessions it was a current task.
+    #[serde(default)]
+    pub sessions: u32,
+    #[serde(default)]
+    pub last_used: Option<Millis>,
+    #[serde(default)]
+    pub exceptions: Vec<Exception>,
+}
+
+/// A page or application that AI accepted after an explanation and that the user then kept for
+/// this one task. Never created by itself, and never for a page in a private window.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exception {
+    pub id: String,
+    /// As in [`Override`]: a keyed digest instead of the address.
+    #[serde(default)]
+    pub page_key: String,
+    pub host: String,
+    pub created_at: Millis,
+}
+
+impl Task {
+    pub fn is_current(&self) -> bool {
+        self.active && !self.done
+    }
+    pub fn is_valid(&self) -> bool {
+        matches!(self.check, TaskCheck::Accepted | TaskCheck::Confirmed | TaskCheck::NotChecked)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LimitKind {
+    Website,
+    Application,
+}
+
+/// A daily time limit for something the user picked.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UsageLimit {
+    pub id: String,
+    pub kind: LimitKind,
+    /// An entry as in the blocklist, or the name of a program.
+    pub target: String,
+    pub minutes_per_day: u32,
+    pub enabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -37,7 +111,7 @@ pub struct Task {
 pub struct Session {
     pub id: String,
     pub started_at: Millis,
-    /// `None` is an open-ended session.
+    /// `None` only in files of earlier versions, which had open-ended sessions.
     pub ends_at: Option<Millis>,
     /// Set when a schedule started the session.
     #[serde(default)]
@@ -141,13 +215,14 @@ impl Default for ModelConfig {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ResourceConfig {
-    /// Suspend AI if less RAM than this stays available.
+    /// Suspend AI if less RAM than this stays available, and leave it free when the model is
+    /// loaded. Not used if a dedicated GPU holds the whole model.
     pub ram_floor_mib: u64,
     /// Suspend AI if less dedicated GPU memory than this stays free.
     pub vram_floor_mib: u64,
     /// GPU memory left free when the model is loaded.
     pub vram_margin_mib: u64,
-    /// RAM for llama.cpp and the GPU driver when the whole model is on the GPU. An earlier
+    /// RAM for llama.cpp and the GPU driver when a part of the model stays in RAM. An earlier
     /// version stored an estimate that was too high as `gpuRamOverheadMib`.
     pub gpu_host_ram_mib: u64,
     /// How long a limit must be exceeded before AI is suspended.
@@ -155,7 +230,10 @@ pub struct ResourceConfig {
     /// How long AI stays suspended before memory is checked again.
     pub cooldown_seconds: u32,
     /// How long the model stays loaded after the last session ended.
-    pub idle_unload_seconds: u32,
+    pub release_delay_seconds: u32,
+    /// The name of the setting above in earlier versions, where the default was 60.
+    #[serde(skip_serializing)]
+    pub idle_unload_seconds: Option<u32>,
 }
 
 impl Default for ResourceConfig {
@@ -170,7 +248,8 @@ impl Default for ResourceConfig {
             gpu_host_ram_mib: 640,
             sustained_seconds: 6,
             cooldown_seconds: 120,
-            idle_unload_seconds: 60,
+            release_delay_seconds: 0,
+            idle_unload_seconds: None,
         }
     }
 }
@@ -186,6 +265,14 @@ pub struct Settings {
     pub strict_outside_sessions: bool,
     /// The user agreed that page text may be read during focus sessions.
     pub page_reading_consent: bool,
+    /// The user agreed that Eclipse may see which application is in the foreground, for
+    /// sessions and for limits. Independent of both browser permissions.
+    pub application_monitoring: bool,
+    /// The user also agreed that window titles are read during sessions.
+    pub window_titles: bool,
+    /// Applications that are always blocked during sessions, and ones that never are.
+    pub strict_apps: Vec<String>,
+    pub allowed_apps: Vec<String>,
     pub ai_enabled: bool,
     pub block_neutral: bool,
     pub assessing_display: AssessingDisplay,
@@ -212,6 +299,10 @@ impl Default for Settings {
             builtin_privacy: true,
             strict_outside_sessions: false,
             page_reading_consent: false,
+            application_monitoring: false,
+            window_titles: false,
+            strict_apps: Vec::new(),
+            allowed_apps: Vec::new(),
             ai_enabled: true,
             block_neutral: false,
             assessing_display: AssessingDisplay::Indicator,
@@ -248,7 +339,11 @@ impl Settings {
         resources.gpu_host_ram_mib = resources.gpu_host_ram_mib.clamp(256, 65536);
         resources.sustained_seconds = resources.sustained_seconds.clamp(1, 120);
         resources.cooldown_seconds = resources.cooldown_seconds.clamp(10, 3600);
-        resources.idle_unload_seconds = resources.idle_unload_seconds.clamp(0, 3600);
+        // A value the user chose stays. The earlier default is replaced by the new one.
+        if let Some(seconds) = resources.idle_unload_seconds.take().filter(|seconds| *seconds != 60) {
+            resources.release_delay_seconds = seconds;
+        }
+        resources.release_delay_seconds = resources.release_delay_seconds.min(3600);
     }
 }
 
@@ -263,6 +358,7 @@ pub struct Persisted {
     pub tasks: Vec<Task>,
     pub session: Option<Session>,
     pub schedules: Vec<Schedule>,
+    pub limits: Vec<UsageLimit>,
     pub dismissed: Vec<Dismissed>,
     pub overrides: Vec<Override>,
 }
@@ -279,6 +375,7 @@ impl Default for Persisted {
             tasks: Vec::new(),
             session: None,
             schedules: Vec::new(),
+            limits: Vec::new(),
             dismissed: Vec::new(),
             overrides: Vec::new(),
         }
@@ -287,7 +384,12 @@ impl Default for Persisted {
 
 impl Persisted {
     pub fn active_tasks(&self) -> Vec<String> {
-        self.tasks.iter().filter(|task| task.active && !task.done).map(|task| task.title.clone()).collect()
+        self.tasks.iter().filter(|task| task.is_current()).map(|task| task.title.clone()).collect()
+    }
+
+    /// The tasks decisions are based on.
+    pub fn valid_tasks(&self) -> Vec<String> {
+        self.tasks.iter().filter(|task| task.is_current() && task.is_valid()).map(|task| task.title.clone()).collect()
     }
 }
 

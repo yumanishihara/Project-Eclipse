@@ -63,13 +63,23 @@ impl Store {
         }
     }
 
+    /// Returns only after the new state is on disk. After an error the old file is unchanged.
     pub fn save(&self, state: &Persisted) -> io::Result<()> {
         let json = serde_json::to_vec_pretty(state).map_err(io::Error::other)?;
         let file = self.file();
-        if file.exists() {
-            let _ = fs::copy(&file, self.backup());
+        // The backup only helps against damage, so a problem with it does not stop the save. An
+        // incomplete copy must not replace a good one.
+        if let Ok(previous) = fs::read(&file) {
+            let _ = write_atomic(&self.backup(), &previous);
         }
         write_atomic(&file, &json)
+    }
+
+    /// Removes the previous state from the backup too, for deletions by the user. Called
+    /// after [`save`](Self::save).
+    pub fn erase_previous(&self, state: &Persisted) -> io::Result<()> {
+        let json = serde_json::to_vec_pretty(state).map_err(io::Error::other)?;
+        write_atomic(&self.backup(), &json).or_else(|_| fs::remove_file(self.backup()))
     }
 }
 
@@ -79,7 +89,13 @@ pub fn write_atomic(target: &Path, data: &[u8]) -> io::Result<()> {
     file.write_all(data)?;
     file.sync_all()?;
     drop(file);
-    fs::rename(&temporary, target)
+    fs::rename(&temporary, target)?;
+    // On these systems the new name itself is durable only after this.
+    #[cfg(unix)]
+    if let Some(Ok(folder)) = target.parent().map(File::open) {
+        let _ = folder.sync_all();
+    }
+    Ok(())
 }
 
 fn read_state(file: &Path) -> Result<Option<Persisted>, String> {
@@ -144,7 +160,18 @@ mod tests {
     }
 
     fn with_task(title: &str) -> Persisted {
-        let task = Task { id: "1".into(), title: title.into(), active: true, done: false, created_at: 0 };
+        let task = Task {
+            id: "1".into(),
+            title: title.into(),
+            active: true,
+            done: false,
+            check: Default::default(),
+            created_at: 0,
+            summary: String::new(),
+            sessions: 0,
+            last_used: None,
+            exceptions: Vec::new(),
+        };
         Persisted { tasks: vec![task], ..Default::default() }
     }
 
@@ -170,6 +197,37 @@ mod tests {
             .unwrap()
             .any(|entry| entry.unwrap().file_name().to_string_lossy().starts_with("state.unreadable"));
         assert!(kept);
+    }
+
+    #[test]
+    fn failed_writes_are_reported_and_change_nothing() {
+        let (directory, store) = store();
+        store.save(&with_task("Old")).unwrap();
+        // A folder in the place of the temporary file makes writing fail on every system.
+        fs::create_dir(directory.path().join("state.tmp")).unwrap();
+        assert!(store.save(&with_task("New")).is_err());
+        assert_eq!(store.load().state.tasks[0].title, "Old");
+        fs::remove_dir(directory.path().join("state.tmp")).unwrap();
+        store.save(&with_task("New")).unwrap();
+        assert_eq!(store.load().state.tasks[0].title, "New");
+    }
+
+    #[test]
+    fn deleted_data_also_leaves_the_backup() {
+        let (directory, store) = store();
+        store.save(&with_task("Secret plan")).unwrap();
+        let empty = Persisted::default();
+        store.save(&empty).unwrap();
+        let backup = directory.path().join("state.backup.json");
+        assert!(fs::read_to_string(&backup).unwrap().contains("Secret plan"));
+        store.erase_previous(&empty).unwrap();
+        assert!(!fs::read_to_string(&backup).unwrap().contains("Secret plan"));
+        // If it cannot be replaced, it is removed.
+        store.save(&with_task("Secret plan")).unwrap();
+        store.save(&empty).unwrap();
+        fs::create_dir(directory.path().join("state.backup.tmp")).unwrap();
+        store.erase_previous(&empty).unwrap();
+        assert!(!backup.exists());
     }
 
     #[test]
