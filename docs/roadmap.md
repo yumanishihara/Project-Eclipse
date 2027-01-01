@@ -17,7 +17,7 @@ The [Phase II validation record](../tests/manual/phase-ii-validation.md) and [re
 | Browser integration | Sessions, rules, local inference, disputes, tray and installer; the defects of Stage 1 are corrected with regression tests |
 | Sessions | Declared and checked task, chosen duration, schedules that wait for a task |
 | Browsers | Chromium browsers and Firefox; a browser without the extension can be kept minimized during sessions. Safari open |
-| Models | Five models with historical evaluation can be downloaded; fit is estimated, not guaranteed native compatibility |
+| Models | Seven evaluated models can be downloaded, two of them small and clearly weaker; fit is estimated, not guaranteed native compatibility |
 | Task history | Search, summary and exceptions per task |
 | Applications and limits | Implemented mechanisms on Windows and macOS; owner manually confirms reliable enforcement against unrelated desktop applications during focus sessions. Application classification is less accurate than website classification; broader native acceptance and limit checks remain open |
 | Background operation | Rust logic runs without a window or web view; no separate system service |

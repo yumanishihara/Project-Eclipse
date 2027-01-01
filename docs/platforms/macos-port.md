@@ -53,9 +53,18 @@ The CPU and the GPU of a Mac use the same RAM, so the model is counted once. Thr
 
 - macOS keeps little memory free on purpose. Eclipse asks it for its memory pressure, which Activity Monitor shows in green, yellow and red. The configured reserve counts only on yellow. On red for several seconds, the model is unloaded, and loading stops.
 - Available memory is free memory, files that macOS may drop, and, on green, half of the memory that programs have not used for a while.
+- llama.cpp reports an amount of GPU memory, for example 5460 MB on an M1 with 8 GB. This is `recommendedMaxWorkingSetSize` of Metal less `currentAllocatedSize`, which counts only llama.cpp itself (`ggml_metal_device_get_memory` in b13735). It is a recommended limit for one program, **not free memory**, and hardly changes when the RAM is full. Eclipse calls it a limit and compares the model with it and, separately, with the available RAM.
 - On an Apple GPU, all layers are used if they fit. Dividing the model between GPU and CPU would hold a part of it twice.
 
 A model that does not fit is not loaded. Eclipse says so and tries again later; the blocklist and limits continue.
+
+| With context 2048 | For the model | With the reserve of 768 MB on yellow |
+| --- | --- | --- |
+| Qwen3.5-4B | 3061 MB | 3829 MB |
+| Qwen3.5-2B | 1536 MB | 2304 MB |
+| Qwen3.5-0.8B | 822 MB | 1590 MB |
+
+**The first report from a physical Mac**, a MacBook Air M1 with 8 GB: 6.80 GB were used, 1.12 GB were cached files and the pressure was yellow, which leaves about 1.2 GB. Refusing Qwen3.5-4B was right, also without the reserve. Calling the 5460 MB "free GPU memory" was wrong and is corrected.
 
 ## Tests
 
@@ -94,7 +103,21 @@ With other programs holding 2.5 GB, 2258 MB were available. Eclipse refused to l
 
 
 - The virtual GPU is not the GPU of a Mac: llama.cpp kept most of the weights on the CPU there. Its time and memory say nothing about a physical one. Whether the estimate is too low there too is open.
+- llama.cpp reported "33 of 33 layers on the GPU" there, although the GPU held 498 of 2603 MB. Eclipse now says how much of the model is on the GPU. The same line in the settings shows on a physical Mac whether Metal is really used.
 - No browser was open. That 8 GB are enough for daily work is a target, **not a result**. With many tabs, a refusal is likely.
+
+### Little memory
+
+`tests/integration/macos-model.sh` measures each model alone, and then while another program holds so much that macOS shows yellow. Measured on virtual Macs, 30 cases each, in the job for the models in `ci.yml`. The reserve of 256 MB is the smallest that the settings allow.
+
+| Model and memory of the Mac | Reserve | Result on yellow |
+| --- | --- | --- |
+| Qwen3.5-0.8B, 7 GB | 768 MB | Loaded, 970 MB, 86 MB in swap |
+| Qwen3.5-2B, 7 GB | 768 MB | Refused: 1697 MB available, 2304 MB needed |
+| Qwen3.5-2B, 7 GB | 256 MB | Loaded, 1885 MB, **796 MB in swap**, red for about a second |
+| Qwen3.5-4B, 14 GB | 768 MB | Started on green, then yellow: 3540 MB, **975 MB in swap** |
+
+So the reserve prevents real swapping and stays as it is. It applies only on yellow: a start on green can still cause swapping, as the last row shows.
 
 ## Limits
 
