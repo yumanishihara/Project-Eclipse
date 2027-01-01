@@ -10,7 +10,7 @@ use crate::activity;
 use crate::cache::{DecisionCache, POLICY_VERSION};
 use crate::inference::manager::{AiPhase, InferenceManager};
 use crate::inference::prompt::{check_tasks, PROMPT_VERSION};
-use crate::inference::{ClassificationInput, DeviceReport, InferenceError, PageContent, Subject};
+use crate::inference::{ClassificationInput, Device, DeviceReport, InferenceError, PageContent, Subject};
 use crate::library::Library;
 use crate::model::*;
 use crate::protocol::PageRef;
@@ -826,6 +826,7 @@ impl Engine {
             settings: state.settings.clone(),
             ai: self.manager.status(),
             memory: self.manager.memory(),
+            gpus: inner.hardware.iter().flat_map(|report| &report.devices).map(Device::describe).collect(),
             runtime_memory: self.manager.runtime_memory(),
             models: self.catalog(&state.settings, inner.hardware.as_ref()),
             download: self.library.progress(),

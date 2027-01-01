@@ -59,6 +59,7 @@ impl Engine {
                     megabytes: model.megabytes,
                     correct: model.correct,
                     decisions: TEST_DECISIONS,
+                    tested_in_eclipse: model.tested_in_eclipse,
                     recommended: model.key == RECOMMENDED,
                     alternative: false,
                     fit: report.map(|report| fit(settings, model, &memory, report)),

@@ -270,7 +270,7 @@ function modelList() {
     const label = model.recommended ? "Recommended" : model.alternative ? "The best one for this computer" : null;
     return h("li", {}, h("div", {},
       h("p", {}, h("strong", {}, model.name), ` ${model.quantization}, about ${gigabytes(model.megabytes * 1e6)}, ${model.license} `, label && h("span", { class: "chip", "data-tone": "good" }, label)),
-      hint(`${model.correct} of ${model.decisions} decisions were right in an earlier test outside Eclipse. ${model.fit ? `${FITS[model.fit]}.` : "Checking your hardware…"}`),
+      hint(`${model.correct} of ${model.decisions} decisions were right in ${model.testedInEclipse ? "a test with Eclipse" : "an earlier test outside Eclipse"}. ${model.fit ? `${FITS[model.fit]}.` : "Checking your hardware…"}`),
       own && progress(own)),
       h("span", { class: "row" },
         own && running ? button(`stop-${model.key}`, "Stop", () => act("stopDownload"))
@@ -281,7 +281,7 @@ function modelList() {
   };
   return card("Download a model",
     hint("Eclipse downloads a model only when you choose it here, from Hugging Face, and checks that the file is complete. This is the only time Eclipse uses the internet. Hugging Face sees your internet address, but nothing about you, your tasks or your pages. Afterwards everything works offline."),
-    hint("The numbers come from tests of the same models with another program (Ollama). Not every file was tried with this version of Eclipse."),
+    hint("Smaller models need less memory and make more mistakes. Most numbers come from tests of the same models with another program (Ollama). Not every file was tried with this version of Eclipse."),
     h("ul", { class: "list" }, ...models.map(entry)));
 }
 
@@ -310,7 +310,8 @@ function ai() {
       number("cache", "Reuse decisions within a session for hours", settings.cacheHours, 0, 168, (value) => update({ cacheHours: value })),
       number("override", "Allow explained pages for minutes", settings.overrideMinutes, 5, 480, (value) => update({ overrideMinutes: value }))),
     card("Hardware",
-      hint(`Free system RAM: ${gib(memory.ramAvailableMib)} of ${gib(memory.ramTotalMib)}.${memory.vramFreeMib === null ? "" : ` Free dedicated GPU memory: ${gib(memory.vramFreeMib)} of ${gib(memory.vramTotalMib ?? 0)}.`}`),
+      hint(`Available system RAM: ${gib(memory.ramAvailableMib)} of ${gib(memory.ramTotalMib)}.${memory.pressure ? ` Memory pressure reported by macOS: ${memory.pressure}.` : ""}${memory.vramFreeMib === null ? "" : ` Free dedicated GPU memory: ${gib(memory.vramFreeMib)} of ${gib(memory.vramTotalMib ?? 0)}.`}`),
+      ...state.gpus.map((gpu) => hint(`GPU: ${gpu}.`)),
       status.runtime && hint(`Expected: ${status.runtime.estimate}.${state.runtimeMemory ? ` Measured: llama.cpp uses ${gib(state.runtimeMemory.currentMib)} of system RAM, ${gib(state.runtimeMemory.peakMib)} at most.` : ""}`),
       choice("backend", "Run the model on", model.backend, [["auto", "Automatic"], ["gpu", "GPU only"], ["cpu", "CPU only"]], (value) => setModel({ backend: value }), `Automatic prefers the GPU and uses the CPU if that is not possible. With “GPU only”, Eclipse shows an error instead. Both share the work with the CPU if the model does not fit into ${onMac() ? "the memory that the GPU may use" : "GPU memory"}.`),
       h("details", { id: "advanced" }, h("summary", {}, "Advanced"),

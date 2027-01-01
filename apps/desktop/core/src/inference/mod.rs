@@ -134,6 +134,8 @@ pub struct Layout {
     pub layers: u32,
     /// Memory of the context for each token, or 0 if unknown.
     pub kv_bytes_per_token: u64,
+    /// One copy of the state that layers without ordinary attention keep, or 0 if unknown.
+    pub state_mib: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -145,7 +147,36 @@ pub struct Device {
     pub free_mib: u64,
 }
 
+/// Where the memory of a GPU is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuMemory {
+    /// Its own, besides the RAM.
+    Dedicated,
+    /// Ordinary RAM, which an integrated GPU uses.
+    Shared,
+    /// The RAM of a Mac. The GPU uses the weights where they are.
+    Unified,
+}
+
 impl Device {
+    /// What the numbers of llama.cpp mean. Only for a dedicated GPU are they memory of its own.
+    /// Metal reports the amount that Apple recommends for one program, less what llama.cpp itself
+    /// has taken, however full the RAM is.
+    pub fn describe_memory(&self) -> String {
+        let Self { free_mib, total_mib, .. } = self;
+        match self.memory() {
+            GpuMemory::Dedicated => format!("{free_mib} of {total_mib} MB of its own memory are free"),
+            GpuMemory::Shared => format!("it uses system RAM, at most {free_mib} MB of it"),
+            GpuMemory::Unified => {
+                format!("it uses system RAM, and Metal recommends at most {free_mib} MB for one program")
+            }
+        }
+    }
+
+    pub fn describe(&self) -> String {
+        format!("{}: {}", self.label(), self.describe_memory())
+    }
+
     /// For example "NVIDIA GeForce RTX 5050 (CUDA)".
     pub fn label(&self) -> String {
         format!("{} ({})", self.name, self.id.trim_end_matches(|c: char| c.is_ascii_digit()))

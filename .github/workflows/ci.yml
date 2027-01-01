@@ -125,10 +125,23 @@ jobs:
   # Only when started by hand, because of the size of the model. Shows the memory and the speed of
   # the recommended model on a virtual Mac. Nothing is compared with the results in `evaluations`.
   macos-model:
-    name: Recommended model on macOS
+    name: ${{ matrix.model }} on macOS
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - model: Qwen3.5-4B
+            file: 2740937888 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+            revision: e87f176479d0855a907a41277aca2f8ee7a09523
+          - model: Qwen3.5-2B
+            file: 1280835840 aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223
+            revision: f6d5376be1edb4d416d56da11e5397a961aca8ae
+          - model: Qwen3.5-0.8B
+            file: 532517120 bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517
+            revision: 6ab461498e2023f6e3c1baea90a8f0fe38ab64d0
     defaults:
       run:
         working-directory: apps/desktop
@@ -141,36 +154,18 @@ jobs:
           workspaces: "apps/desktop -> build"
       - run: npm run prepare:bundle
       - run: cargo build --locked --release -p eclipse-core --example pipeline
-      - run: curl -sSfL -o build/model.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
-      - name: Measure
+      - name: Download the model
+        env:
+          URL: https://huggingface.co/unsloth/${{ matrix.model }}-GGUF/resolve/${{ matrix.revision }}/${{ matrix.model }}-Q4_K_M.gguf
+          FILE: ${{ matrix.file }}
         run: |
-          system_profiler SPHardwareDataType | grep -E "Model|Chip|Cores|Memory"
-          shasum -a 256 build/model.gguf
-          mkdir -p build/measured
-          for run in auto cpu busy; do
-            backend=${run/busy/cpu}
-            echo "--- $run"
-            if [ $run = busy ]; then
-              # Other programs hold 2.5 GB that they do not use, half of it impossible to compress.
-              python3 -c 'import os,time; kept=[os.urandom(1<<19)+b"text"*(1<<17) for _ in range(2560)]; print("held",flush=True); time.sleep(1200)' & holder=$!
-              sleep 60
-              vm_stat
-            fi
-            (while sleep 1; do
-              process=$(pgrep -x llama-server) || continue
-              echo "$(date +%T) pressure $(sysctl -n kern.memorystatus_vm_pressure_level) $(sysctl -n vm.swapusage) $(footprint -p "$process" 2>/dev/null | grep -m1 -o 'Footprint: .*')"
-            done) > "build/measured/$run.txt" & sampler=$!
-            build/release/examples/pipeline --runtime "$PWD/build/bundle/runtime/llama-server" --model "$PWD/build/model.gguf" \
-              --backend $backend --limit 30 --output "build/measured/$run.json" ../../evaluations/production_test_cases.json || echo "NOT READY: $run"
-            kill $sampler
-            grep -v "pressure 1" "build/measured/$run.txt" | tail -n 8 || true
-            tail -n 4 "build/measured/$run.txt"
-            [ $run != busy ] || kill $holder
-          done
+          curl -sSfL -o build/model.gguf "$URL"
+          test "$(stat -f %z build/model.gguf) $(shasum -a 256 build/model.gguf | cut -d ' ' -f 1)" = "$FILE"
+      - run: ../../tests/integration/macos-model.sh "$PWD/build/bundle/runtime" "$PWD/build/model.gguf" build/release/examples/pipeline build/measured
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: macos-model
+          name: macos-model-${{ matrix.model }}
           path: apps/desktop/build/measured
           retention-days: 14
 

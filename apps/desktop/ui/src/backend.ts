@@ -42,7 +42,7 @@ export interface Browser {
 /** A model that Eclipse can download. `fit` is unknown until the hardware was checked. */
 export interface CatalogModel {
   key: string; name: string; parameters: string; quantization: string; license: string; megabytes: number;
-  correct: number; decisions: number; recommended: boolean; alternative: boolean;
+  correct: number; decisions: number; testedInEclipse: boolean; recommended: boolean; alternative: boolean;
   fit: "gpu" | "shared" | "cpu" | "no" | null; installed: boolean; selected: boolean; partialBytes: number;
 }
 export interface Download { key: string; phase: "preparing" | "downloading" | "waiting" | "verifying" | "failed"; received: number; total: number; message: string | null }
@@ -51,7 +51,8 @@ export interface Snapshot {
   gate: Gate | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; models: CatalogModel[]; download: Download | null; restriction: Restriction | null; applicationCheck: { name: string; text: string } | null;
   schedules: Schedule[]; nextSchedule: number | null; overrides: Override[]; blocked: BlockedPage[]; settings: Settings;
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
-  memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null };
+  memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null; pressure: "normal" | "warning" | "critical" | null };
+  gpus: string[];
   runtimeMemory: { currentMib: number; peakMib: number } | null;
   cachedDecisions: number; browserConnections: number; incognitoAccess: boolean | null; browsers: Browser[]; extensionId: string; runtimeRelease: string;
 }

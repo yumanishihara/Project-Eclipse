@@ -53,6 +53,8 @@ const MAX_STARVATION: Duration = Duration::from_secs(3);
 const ALLOCATION_FAILED: &str = "Close programs you do not need, then choose Try again.";
 /// Added when too little memory is free. The next attempt follows without the user.
 const FREE_MEMORY: &str = "Closing programs or browser tabs you do not need helps. Eclipse tries again on its own.";
+/// Only a hint. Eclipse never changes the model by itself.
+const SMALLER_MODEL: &str = "You can also choose a smaller model, which makes more mistakes.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -619,7 +621,12 @@ impl InferenceManager {
         // "Suspended" and "Failed" end only with a real attempt, which avoids a flickering status.
         let plan = match plan(&request, &memory, &report) {
             Ok(plan) => plan,
-            Err(Refusal::Memory(reason)) => return self.suspend(life, demand, format!("{reason} {FREE_MEMORY}")),
+            Err(Refusal::Memory(reason)) => {
+                // With a dedicated GPU, every model needs the same RAM.
+                let helps = report.devices.iter().all(Device::is_integrated) && has_smaller_model(model.size_mib);
+                let smaller = if helps { format!(" {SMALLER_MODEL}") } else { String::new() };
+                return self.suspend(life, demand, format!("{reason} {FREE_MEMORY}{smaller}"));
+            }
             Err(Refusal::Hardware(reason)) => return self.fail(life, reason).await,
         };
         let mut note = plan.note;
@@ -761,14 +768,7 @@ impl InferenceManager {
             return;
         }
         for device in &report.devices {
-            self.log.write(&format!(
-                "GPU {}: {}, {} of {} MB free ({}).",
-                device.id,
-                device.name,
-                device.free_mib,
-                device.total_mib,
-                if device.is_integrated() { "shared with the CPU" } else { "its own memory" }
-            ));
+            self.log.write(&format!("GPU {}: {}; {}.", device.id, device.name, device.describe_memory(),));
         }
         if report.devices.is_empty() || report.problem.is_some() {
             self.log.write(&format!("GPU: {}", report.problem.as_deref().unwrap_or("none found")));
@@ -790,12 +790,16 @@ fn megabytes(value: Option<u64>) -> String {
     value.map_or("unknown".into(), |value| value.to_string())
 }
 
-/// llama.cpp's own report decides, not the plan.
+fn has_smaller_model(size_mib: u64) -> bool {
+    crate::library::MODELS.iter().any(|model| model.megabytes * 1_000_000 / (1024 * 1024) + 100 < size_mib)
+}
+
 /// Whether llama.cpp was refused memory, see `memory_problem` in `llama.rs`.
 fn is_memory_problem(message: &str) -> bool {
     ["ran out of memory", "Not enough system RAM", "could not get the memory"].iter().any(|text| message.contains(text))
 }
 
+/// llama.cpp's own report decides, not the plan.
 fn usage(attempt: &Attempt, backend: &str) -> Usage {
     match &attempt.device {
         None => Usage::Cpu,
@@ -973,7 +977,7 @@ mod tests {
             for text in [
                 "2891 MB",
                 "Free RAM 1708 of",
-                "GPU Mock0: Mock GPU, 8192",
+                "GPU Mock0: Mock GPU; 8192 of 8192 MB of its own memory",
                 "about 600 MB of RAM",
                 "(estimated)",
                 "Ready. GPU",
