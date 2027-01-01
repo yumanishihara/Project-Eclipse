@@ -76,6 +76,7 @@ required-features = ["mock-provider"]
 [[test]]
 name = "macos"
 harness = false
+required-features = ["mock-provider"]
 
 [[test]]
 name = "library"

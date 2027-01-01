@@ -60,7 +60,11 @@ pub fn normalize_app(raw: &str) -> Result<String, String> {
     if valid {
         Ok(name)
     } else {
-        Err(format!("\"{}\" is not the name of a program. Example: discord.exe", clean_text(raw, 60)))
+        Err(format!(
+            "\"{}\" is not the name of a program. Example: {}",
+            clean_text(raw, 60),
+            if cfg!(target_os = "macos") { "Discord" } else { "discord.exe" }
+        ))
     }
 }
 
