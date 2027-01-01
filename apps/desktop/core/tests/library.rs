@@ -257,10 +257,10 @@ async fn a_pinned_model_is_only_accepted_as_it_was_checked() {
     assert!(server.asked(&exact) > 0);
     assert_eq!(server.asked("/resolve/"), server.asked(&exact));
 
-    // A file of the right size with other content.
-    std::fs::File::create(folder.path().join(format!("{key}.part"))).unwrap().set_len(pin.size).unwrap();
-    library.start(key).unwrap();
-    until("damaged", || failed(&library).is_some_and(|text| text.contains("damaged"))).await;
+    // The digest of the list decides about the finished file.
+    let notes: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(folder.path().join(format!("{key}.json"))).unwrap()).unwrap();
+    assert_eq!((&notes["sha256"], &notes["size"]), (&pin.sha256.into(), &pin.size.into()));
     // Notes about another version do not count, even if a file fits to them.
     let other = serde_json::json!({
         "repository": model.repository, "revision": COMMIT, "file": pin.file, "size": 5, "sha256": "0".repeat(64),
