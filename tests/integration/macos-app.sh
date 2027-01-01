@@ -134,6 +134,21 @@ until_true runs 20
 sleep 8
 echo "While a schedule waits: $(kind), windows: $(windows)"
 picture covered
+# The chatbar has the focus. The box in the middle of the screen shows the check and its result.
+box() { osascript -e "tell application \"System Events\" to get {position, size} of every window of (first process whose bundle identifier is \"com.project-eclipse.desktop\") whose size is {260, 300}" 2>/dev/null | tr -d ' '; }
+shown() { local now; now=$(box); [ -n "$now" ] && [[ "$now" != *-20000* ]]; }
+if osascript -e 'tell application "System Events" to keystroke "Write a report about volcanoes"' -e 'tell application "System Events" to key code 36' >/dev/null 2>&1; then
+  until_true shown 40
+  echo "With a message: $(box)"
+  picture message
+  # Checking takes up to 30 seconds, and the result stays for 3 seconds.
+  until_true '! shown' 90
+  echo "Afterwards: $(box), $(python3 -c 'import json, sys; print([task.get("check") for task in json.load(open(sys.argv[1]))["tasks"]])' "$state")"
+  picture after-message
+  echo "TESTED: a message disappeared."
+else
+  echo "NOT TESTED: this computer does not allow to press keys."
+fi
 osascript -e "quit app id \"com.project-eclipse.desktop\""
 until_true '! runs' 20
 mv "$state.session" "$state"
