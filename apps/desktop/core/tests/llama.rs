@@ -143,7 +143,6 @@ async fn damaged_models_are_reported() {
         whole: false,
         host_weights: true,
         compact: false,
-        mapped: false,
         separate: false,
         ram_mib: 0,
         vram_mib: 0,

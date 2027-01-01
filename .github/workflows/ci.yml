@@ -161,7 +161,7 @@ jobs:
               echo "$(date +%T) pressure $(sysctl -n kern.memorystatus_vm_pressure_level) $(sysctl -n vm.swapusage) $(footprint -p "$process" 2>/dev/null | grep -m1 -o 'Footprint: .*')"
             done) > "build/measured/$run.txt" & sampler=$!
             build/release/examples/pipeline --runtime "$PWD/build/bundle/runtime/llama-server" --model "$PWD/build/model.gguf" \
-              --backend $backend --limit 30 --output "build/measured/$run.json" ../../evaluations/production_test_cases.json || echo "FAILED: $run"
+              --backend $backend --limit 30 --output "build/measured/$run.json" ../../evaluations/production_test_cases.json || echo "NOT READY: $run"
             kill $sampler
             grep -v "pressure 1" "build/measured/$run.txt" | tail -n 8 || true
             tail -n 4 "build/measured/$run.txt"

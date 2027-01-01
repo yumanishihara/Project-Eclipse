@@ -352,12 +352,7 @@ fn arguments(
         // Other versions may not know these options. By default llama.cpp maps the file, and then
         // a second copy of the model occupies RAM besides the one in use. "dio" also keeps it out
         // of the file cache but needs 256 MiB for transfers to a GPU, where "none" needs 4 MiB.
-        let mode = match attempt.device {
-            Some(_) => "none",
-            None if attempt.mapped => "mmap",
-            None => "dio",
-        };
-        option("--load-mode", mode.into());
+        option("--load-mode", if attempt.device.is_some() { "none" } else { "dio" }.into());
         // Copies of the model state in RAM, 50 MiB each with Qwen3.5-4B. Two are enough to reuse
         // the instructions, which are the same for every page.
         option("--ctx-checkpoints", "2".into());
@@ -775,7 +770,6 @@ mod tests {
                 whole,
                 host_weights: !whole,
                 compact: false,
-                mapped: false,
                 separate: false,
                 ram_mib: 0,
                 vram_mib: 0,
@@ -801,7 +795,6 @@ mod tests {
             whole: false,
             host_weights: true,
             compact: true,
-            mapped: false,
             separate: true,
             ram_mib: 0,
             vram_mib: 0,

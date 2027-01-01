@@ -171,8 +171,6 @@ pub struct Attempt {
     pub host_weights: bool,
     /// On the CPU: without a faster but larger arrangement of the weights.
     pub compact: bool,
-    /// On the CPU: uses the weights in the model file, which the system may drop and read again.
-    pub mapped: bool,
     /// On the CPU: keeps the instructions for pages while the model answers other questions.
     pub separate: bool,
     pub ram_mib: u64,
@@ -198,7 +196,6 @@ impl Attempt {
 
     pub fn label(&self) -> String {
         match &self.device {
-            None if self.mapped => "CPU, with the weights in the file".into(),
             None if self.compact => "CPU, saving memory".into(),
             None => "CPU".into(),
             Some(device) if self.whole => format!("{}, whole model", device.label()),
