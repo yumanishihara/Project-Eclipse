@@ -3,7 +3,7 @@
 //! It is compiled only for tests or with the `mock-provider` feature, which the
 //! desktop application does not enable.
 
-use super::resources::{MemorySample, ResourceMonitor};
+use super::resources::{MemorySample, Pressure, ResourceMonitor};
 use super::{
     Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError, ModelInfo,
     PageContent, RuntimeFactory, Subject,
@@ -49,6 +49,7 @@ pub struct MockFactory {
     failure: Mutex<String>,
     gpus: Mutex<Vec<Device>>,
     discovery_time: Mutex<Duration>,
+    searches: AtomicUsize,
     checks: AtomicUsize,
     gpu_problem: Mutex<Option<String>>,
     model_mib: AtomicU64,
@@ -66,6 +67,7 @@ impl Default for MockFactory {
             failure: Mutex::new("Simulated start failure.".into()),
             gpus: Default::default(),
             discovery_time: Default::default(),
+            searches: Default::default(),
             checks: Default::default(),
             gpu_problem: Default::default(),
             model_mib: AtomicU64::new(1000),
@@ -104,6 +106,10 @@ impl MockFactory {
     }
     pub fn set_discovery_time(&self, time: Duration) {
         *self.discovery_time.lock().unwrap() = time;
+    }
+    /// How often GPUs were looked for.
+    pub fn searches(&self) -> usize {
+        self.searches.load(Ordering::SeqCst)
     }
     /// How often the model file was looked at.
     pub fn checks(&self) -> usize {
@@ -179,6 +185,7 @@ impl RuntimeFactory for MockFactory {
     }
 
     async fn devices(&self, _: &ModelConfig) -> DeviceReport {
+        self.searches.fetch_add(1, Ordering::SeqCst);
         let time = *self.discovery_time.lock().unwrap();
         tokio::time::sleep(time).await;
         let devices = self.gpus.lock().unwrap().clone();
@@ -310,11 +317,12 @@ pub struct MockMonitor {
     available: AtomicU64,
     /// Free memory for each GPU, by its identifier.
     gpus: Mutex<Vec<(String, u64)>>,
+    pressure: Mutex<Option<Pressure>>,
 }
 
 impl Default for MockMonitor {
     fn default() -> Self {
-        Self { available: AtomicU64::new(12000), gpus: Default::default() }
+        Self { available: AtomicU64::new(12000), gpus: Default::default(), pressure: Default::default() }
     }
 }
 
@@ -327,6 +335,10 @@ impl MockMonitor {
     pub fn set_available(&self, mib: u64) {
         self.available.store(mib, Ordering::SeqCst);
     }
+    /// What macOS would report.
+    pub fn set_pressure(&self, pressure: Pressure) {
+        *self.pressure.lock().unwrap() = Some(pressure);
+    }
 }
 
 impl ResourceMonitor for MockMonitor {
@@ -335,7 +347,7 @@ impl ResourceMonitor for MockMonitor {
         let free = gpu.and_then(|gpu| gpus.iter().find(|(id, _)| *id == gpu.id)).map(|(_, free)| *free);
         MemorySample {
             ram_total_mib: 16000,
-            pressure: None,
+            pressure: *self.pressure.lock().unwrap(),
             ram_available_mib: self.available.load(Ordering::SeqCst),
             vram_free_mib: free,
             ..Default::default()

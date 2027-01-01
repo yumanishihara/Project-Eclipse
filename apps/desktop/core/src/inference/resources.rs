@@ -90,6 +90,10 @@ const MIN_USEFUL_VRAM_MIB: u64 = 512;
 /// Usually CUDA and Vulkan on the same GPU, and a share with the CPU.
 const MAX_GPU_ATTEMPTS: usize = 3;
 
+/// RAM that must be left when a model is loaded while macOS reports that memory is getting short
+/// (yellow). It takes the place of the reserve of the settings there.
+const WARNING_RESERVE_MIB: u64 = 256;
+
 /// The ways to start the model that are worth trying at the moment, best first.
 #[derive(Debug, PartialEq)]
 pub struct Plan {
@@ -424,14 +428,15 @@ pub enum Usage {
     Gpu,
 }
 
-/// RAM that stays free for other programs. A model that is completely on the GPU needs none:
-/// unloading it would free little, so Windows manages the rest. Nor does a system need it that says
-/// itself that memory is not short.
+/// RAM that stays free for other programs when a model is loaded. A model that is completely on the
+/// GPU needs none: unloading it would free little, so Windows manages the rest. Nor does a system
+/// need it that says itself that memory is not short. Nothing is loaded while it is critical.
 pub fn ram_floor(config: &ResourceConfig, usage: Usage, memory: &MemorySample) -> u64 {
-    if usage == Usage::Gpu || memory.pressure == Some(Pressure::Normal) {
-        0
-    } else {
-        config.ram_floor_mib
+    match memory.pressure {
+        _ if usage == Usage::Gpu => 0,
+        Some(Pressure::Normal) => 0,
+        Some(_) => WARNING_RESERVE_MIB,
+        None => config.ram_floor_mib,
     }
 }
 
@@ -476,8 +481,12 @@ impl PressureGauge {
         usage: Usage,
         now: Instant,
     ) -> Option<String> {
-        let critical = usage != Usage::Gpu && memory.pressure == Some(Pressure::Critical);
-        let reason = if critical || memory.ram_available_mib < ram_floor(config, usage, memory) {
+        // A system that reports its pressure decides alone. Little free RAM is normal there.
+        let short = match memory.pressure {
+            Some(pressure) => usage != Usage::Gpu && pressure == Pressure::Critical,
+            None => memory.ram_available_mib < ram_floor(config, usage, memory),
+        };
+        let reason = if short {
             Some("Your computer is low on system RAM.")
         } else if usage != Usage::Cpu && memory.vram_free_mib.is_some_and(|free| free < config.vram_floor_mib) {
             Some("Another application needs the GPU memory.")
@@ -837,7 +846,7 @@ mod tests {
         // The reserve is asked for only if macOS says that memory is short.
         let need = whole.ram_mib;
         assert!(with(need, Pressure::Normal).is_ok() && with(need - 1, Pressure::Normal).is_err());
-        assert!(with(need + 768, Pressure::Warning).is_ok() && with(need + 767, Pressure::Warning).is_err());
+        assert!(with(need + 256, Pressure::Warning).is_ok() && with(need + 255, Pressure::Warning).is_err());
         // Other integrated GPUs are used as before.
         let other = device("Vulkan0", "AMD Radeon(TM) 860M Graphics", 7000);
         assert!(!gpu_attempts(&request, &other, 3062).unwrap()[0].whole);
@@ -866,7 +875,7 @@ mod tests {
             let refused = plan(&request, &sample(1229, Pressure::Warning), &found(std::slice::from_ref(&mac)));
             let text = refused.unwrap_err().message().to_string();
             for part in [
-                "about 3829 MB of system RAM must be available (3061 MB for the model and 768 MB reserve, because macOS",
+                "about 3317 MB of system RAM must be available (3061 MB for the model and 256 MB reserve, because macOS",
                 "1229 MB are",
                 "The GPU has no memory of its own",
                 "Metal recommends at most 5460 MB for one program",
@@ -877,6 +886,9 @@ mod tests {
             // Without a reserve there would not be enough either, and the limit of the GPU adds nothing.
             assert!(plan(&request, &sample(3060, Pressure::Normal), &found(std::slice::from_ref(&mac))).is_err());
             assert!(plan(&request, &sample(3061, Pressure::Normal), &found(std::slice::from_ref(&mac))).is_ok());
+            // On yellow, 256 MB have to be left.
+            assert!(plan(&request, &sample(3316, Pressure::Warning), &found(std::slice::from_ref(&mac))).is_err());
+            assert!(plan(&request, &sample(3317, Pressure::Warning), &found(std::slice::from_ref(&mac))).is_ok());
         }
         // The limit itself can be the reason, and is then explained as one.
         let small = Device { free_mib: 1000, ..mac };
@@ -924,7 +936,7 @@ mod tests {
         let config = ResourceConfig::default();
         for (ram, pressure, pauses) in [
             (100, Pressure::Normal, false),
-            (100, Pressure::Warning, true),
+            (100, Pressure::Warning, false),
             (3000, Pressure::Warning, false),
             (3000, Pressure::Critical, true),
         ] {

@@ -16,14 +16,14 @@ state() {
       END {m=p/1048576; printf "free %d, files %d, purgeable %d, inactive %d, compressed %d MB", f*m, b*m, u*m, i*m, c*m}')"
 }
 
-measure() { # name, backend, reserve
-  echo "--- $1: $2, reserve $3 MB"
+measure() { # name, backend
+  echo "--- $1: $2"
   state
   (while sleep 1; do
     process=$(pgrep -x llama-server) || continue
     echo "$(state) $(footprint -p "$process" 2>/dev/null | grep -m1 -o 'Footprint: [0-9]* .B')"
   done) > "$results/$1.txt" & sampler=$!
-  "$pipeline" --runtime "$runtime" --model "$model" --backend "$2" --reserve "$3" --limit "$limit" \
+  "$pipeline" --runtime "$runtime" --model "$model" --backend "$2" --limit "$limit" \
     --output "$results/$1.json" "$cases" 2>&1 | grep -vE "RUST_BACKTRACE|^ (left|right)" || true
   kill $sampler; wait $sampler 2>/dev/null
   echo "Most memory: $(grep -o 'Footprint: .*' "$results/$1.txt" | sort -k2 -n | tail -n 1)"
@@ -34,8 +34,8 @@ measure() { # name, backend, reserve
 
 system_profiler SPHardwareDataType | grep -E "Model|Chip|Cores|Memory"
 shasum -a 256 "$model"
-measure gpu auto 768
-measure cpu cpu 768
+measure gpu auto
+measure cpu cpu
 
 # Half of it cannot be compressed. It stops growing as soon as macOS reports a shortage.
 python3 -c '
@@ -53,6 +53,5 @@ print("held", len(kept), "MB", flush=True)
 time.sleep(3000)' > "$results/held.txt" & holder=$!
 for _ in $(seq 120); do grep -q held "$results/held.txt" && break; sleep 1; done
 cat "$results/held.txt"
-measure short-768 auto 768
-measure short-256 auto 256
+measure short auto
 kill $holder

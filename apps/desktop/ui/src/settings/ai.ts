@@ -89,7 +89,7 @@ export function advanced() {
       number("context", "Context size in tokens", model.contextTokens, 1024, 32768, (value) => setModel({ contextTokens: value }), { disabled })),
     card("",
       number("load-timeout", "Maximum model startup time in seconds", model.loadTimeoutSeconds, 30, 900, (value) => setModel({ loadTimeoutSeconds: value }), { disabled }),
-      number("cooldown", "Wait before reloading the model in seconds", resources.cooldownSeconds, 30, 120, (value) => setResources({ cooldownSeconds: value }), { disabled, note: "After Eclipse had to unload it because memory was short." }),
+      number("cooldown", "Wait before reloading the model in seconds", resources.cooldownSeconds, 30, 120, (value) => setResources({ cooldownSeconds: value }), { disabled, note: onMac() ? "Counts from when the memory pressure is not red any more. Doubles each time it turns red again in the same session." : "After Eclipse had to unload it because memory was short." }),
       number("unload", "Model unload delay after a focus session in seconds", resources.releaseDelaySeconds, 10, 3600, (value) => setResources({ releaseDelaySeconds: value }),
         { disabled: evaluateOutsideSessions, note: evaluateOutsideSessions ? "Not used while AI evaluation stays active outside focus sessions." : "" })),
     card("llama-server", hint(model.runtimePath ?? `Bundled runtime, llama.cpp ${runtimeRelease}`), ai.runtime && hint(`It reports: ${ai.runtime.reported}`),

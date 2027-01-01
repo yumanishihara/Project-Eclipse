@@ -6,8 +6,8 @@
 
 use super::diagnostics::Diagnostics;
 use super::resources::{
-    describe_launch, plan, required_ram, starves, MemorySample, PressureGauge, ProcessMemory, Refusal, Request,
-    ResourceMonitor, Usage,
+    describe_launch, plan, ram_floor, required_ram, starves, MemorySample, Pressure, PressureGauge, ProcessMemory,
+    Refusal, Request, ResourceMonitor, Usage,
 };
 use super::{
     parse_output, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError,
@@ -53,6 +53,10 @@ const MAX_STARVATION: Duration = Duration::from_secs(3);
 const ALLOCATION_FAILED: &str = "Close programs you do not need, then choose Try again.";
 /// Added when too little memory is free. The next attempt follows without the user.
 const FREE_MEMORY: &str = "Closing programs or browser tabs you do not need helps. Eclipse tries again on its own.";
+/// The same where the system reports its memory pressure, so Eclipse notices when memory recovers.
+const RESUMES: &str = "Blocklists and daily limits still work. AI resumes when memory recovers. Closing programs or \
+                       browser tabs you do not need helps.";
+const LOW_MEMORY: &str = "Your computer is low on system RAM.";
 /// Only a hint. Eclipse never changes the model by itself.
 const SMALLER_MODEL: &str = "You can also choose a smaller model, which makes more mistakes.";
 
@@ -128,6 +132,13 @@ struct Lifecycle {
     /// When the model file was checked, and whether it can be used.
     checked: Option<(Instant, bool)>,
     not_before: Option<Instant>,
+    /// Since when the pressure is not critical any more, while a model waits for that.
+    calm_since: Option<Instant>,
+    /// How often critical pressure ended the model or a start in this session.
+    critical: u32,
+    /// The GPUs that were found, while the model waits for memory. Only GPUs without memory of their
+    /// own, whose limit does not depend on other programs.
+    devices: Option<DeviceReport>,
     unwanted_since: Option<Instant>,
 }
 
@@ -152,6 +163,30 @@ pub struct InferenceManager {
     worked: AtomicBool,
     ticket: AtomicU64,
     contexts: Mutex<HashMap<String, (u64, CancellationToken)>>,
+}
+
+impl Lifecycle {
+    /// A new session, another model or "Try again". After critical pressure, the usual wait remains.
+    fn forget_memory(&mut self) {
+        self.not_before = None;
+        self.critical = 0;
+        self.devices = None;
+    }
+
+    /// Whether critical pressure is over for long enough. Each time it came back because of the
+    /// model, that takes twice as long.
+    fn has_recovered(&self, resources: &ResourceConfig) -> bool {
+        let factor = 1u64.checked_shl(self.critical.saturating_sub(1)).unwrap_or(u64::MAX);
+        let wait = Duration::from_secs(u64::from(resources.cooldown_seconds).saturating_mul(factor));
+        self.calm_since.is_none_or(|since| since.elapsed() >= wait)
+    }
+
+    fn mode(&self, demand: &Demand) -> BackendMode {
+        match demand.model.backend {
+            _ if self.gpu_failures >= MAX_GPU_FAILURES || demand.model.gpu_layers == Some(0) => BackendMode::Cpu,
+            mode => mode,
+        }
+    }
 }
 
 impl InferenceManager {
@@ -470,14 +505,14 @@ impl InferenceManager {
             self.unload().await;
             life.failures = 0;
             life.gpu_failures = 0;
-            life.not_before = None;
+            life.forget_memory();
             life.checked = None;
             life.gauge.reset();
         }
         if begins {
             // What failed in an earlier session must not leave this one without protection.
             life.failures = 0;
-            life.not_before = None;
+            life.forget_memory();
         }
         if !demand.enabled {
             return self.report(AiPhase::Off, None);
@@ -489,7 +524,13 @@ impl InferenceManager {
 
         let must_wait =
             life.failures >= MAX_START_FAILURES || life.not_before.is_some_and(|time| Instant::now() < time);
-        if !self.check(&mut life, &demand, demand.needed() && !must_wait).await {
+        let memory = self.monitor.sample(None);
+        let critical = memory.pressure == Some(Pressure::Critical);
+        if critical && life.calm_since.is_some() {
+            life.calm_since = Some(Instant::now());
+        }
+        let memory_is_short = critical || !life.has_recovered(&demand.resources) || !self.fits(&life, &demand, &memory);
+        if !self.check(&mut life, &demand, demand.needed() && !must_wait && !memory_is_short).await {
             return;
         }
         if !demand.needed() {
@@ -500,6 +541,12 @@ impl InferenceManager {
             return;
         }
         if must_wait {
+            return;
+        }
+        if critical {
+            return self.hold(&mut life);
+        }
+        if memory_is_short {
             return;
         }
         self.load(&mut life, &demand).await;
@@ -547,7 +594,11 @@ impl InferenceManager {
         let memory = self.memory();
         if let Some(reason) = life.gauge.update(&demand.resources, &memory, life.usage, Instant::now()) {
             self.unload().await;
-            self.suspend(life, demand, reason);
+            if memory.pressure == Some(Pressure::Critical) {
+                self.retreat(life, &reason);
+            } else {
+                self.suspend(life, demand, reason);
+            }
         }
     }
 
@@ -572,10 +623,62 @@ impl InferenceManager {
         self.report(AiPhase::Suspended, Some(reason));
     }
 
+    /// Critical pressure ended the model or its start.
+    fn retreat(&self, life: &mut Lifecycle, reason: &str) {
+        life.critical = life.critical.saturating_add(1);
+        life.gauge.reset();
+        life.calm_since = Some(Instant::now());
+        self.pause(format!("{reason} {RESUMES}"));
+    }
+
+    /// Nothing is started while the pressure is critical.
+    fn hold(&self, life: &mut Lifecycle) {
+        life.calm_since = Some(Instant::now());
+        if self.status.borrow().phase != AiPhase::Suspended {
+            self.pause(format!("{LOW_MEMORY} {RESUMES}"));
+        }
+    }
+
+    fn pause(&self, reason: String) {
+        self.log.write(&format!("Paused: {reason}"));
+        self.report(AiPhase::Suspended, Some(reason));
+    }
+
+    /// The model does not fit at the moment. With known GPUs, the memory is compared again every
+    /// second. Otherwise the next attempt has to look for them, so it waits.
+    fn postpone(&self, life: &mut Lifecycle, demand: &Demand, reason: String) {
+        if life.devices.is_some() {
+            self.pause(reason);
+        } else {
+            self.suspend(life, demand, reason);
+        }
+    }
+
+    /// Whether the model that waits for memory fits now. Starts nothing.
+    fn fits(&self, life: &Lifecycle, demand: &Demand, memory: &MemorySample) -> bool {
+        let model = self.status.borrow().model.clone();
+        let (Some(devices), Some(model)) = (&life.devices, model) else { return true };
+        let request = self.request(demand, &model, life.mode(demand));
+        !matches!(plan(&request, memory, devices), Err(Refusal::Memory(_)))
+    }
+
+    fn request<'a>(&self, demand: &'a Demand, model: &ModelInfo, mode: BackendMode) -> Request<'a> {
+        Request {
+            mode,
+            resources: &demand.resources,
+            model_mib: model.size_mib,
+            layout: model.layout,
+            context_tokens: demand.model.context_tokens,
+            gpu_layers: demand.model.gpu_layers,
+            pinned_runtime: self.factory.is_pinned(&demand.model),
+        }
+    }
+
     async fn fail(&self, life: &mut Lifecycle, reason: String) {
         self.log.write(&format!("Failed: {reason}"));
         self.unload().await;
         life.failures += 1;
+        life.devices = None;
         // 15 s, 30 s, 60 s: a crashing runtime must not keep the computer busy.
         life.not_before = Some(Instant::now() + Duration::from_secs(15 << (life.failures - 1).min(4)));
         self.report(AiPhase::Failed, Some(reason));
@@ -601,12 +704,10 @@ impl InferenceManager {
                           empty, or choose Automatic or CPU only.";
             return self.fail(life, reason.into()).await;
         }
-        let mode = match chosen {
-            _ if gpu_is_unstable || demand.model.gpu_layers == Some(0) => BackendMode::Cpu,
-            mode => mode,
-        };
-        let report = match mode {
-            BackendMode::Cpu => DeviceReport::default(),
+        let mode = life.mode(demand);
+        let report = match (mode, life.devices.take()) {
+            (BackendMode::Cpu, _) => DeviceReport::default(),
+            (_, Some(known)) => known,
             _ => {
                 let phase = self.status.borrow().phase;
                 if !matches!(phase, AiPhase::Suspended | AiPhase::Failed) {
@@ -623,15 +724,14 @@ impl InferenceManager {
         };
         let memory = self.monitor.sample(None);
         self.describe_situation(demand, &model, mode, &memory, &report);
-        let request = Request {
-            mode,
-            resources: &demand.resources,
-            model_mib: model.size_mib,
-            layout: model.layout,
-            context_tokens: demand.model.context_tokens,
-            gpu_layers: demand.model.gpu_layers,
-            pinned_runtime: self.factory.is_pinned(&demand.model),
-        };
+        if memory.pressure.is_some() && report.problem.is_none() && report.devices.iter().all(Device::is_integrated) {
+            life.devices = Some(report.clone());
+        }
+        if memory.pressure == Some(Pressure::Critical) {
+            return self.hold(life);
+        }
+        let advice = if memory.pressure.is_some() { RESUMES } else { FREE_MEMORY };
+        let request = self.request(demand, &model, mode);
         // "Suspended" and "Failed" end only with a real attempt, which avoids a flickering status.
         let plan = match plan(&request, &memory, &report) {
             Ok(plan) => plan,
@@ -639,7 +739,7 @@ impl InferenceManager {
                 // With a dedicated GPU, every model needs the same RAM.
                 let helps = report.devices.iter().all(Device::is_integrated) && has_smaller_model(model.size_mib);
                 let smaller = if helps { format!(" {SMALLER_MODEL}") } else { String::new() };
-                return self.suspend(life, demand, format!("{reason} {FREE_MEMORY}{smaller}"));
+                return self.postpone(life, demand, format!("{reason} {advice}{smaller}"));
             }
             Err(Refusal::Hardware(reason)) => return self.fail(life, reason).await,
         };
@@ -652,14 +752,17 @@ impl InferenceManager {
         for attempt in plan.attempts {
             // Other programs may have taken memory during an earlier attempt.
             let before = self.monitor.sample(attempt.device.as_ref());
+            if before.pressure == Some(Pressure::Critical) {
+                return self.hold(life);
+            }
             let needed = required_ram(&demand.resources, &attempt, &before);
             if before.ram_available_mib < needed {
                 self.log.write(&format!("Skipped {}: {} MB of RAM left.", attempt.label(), before.ram_available_mib));
                 if problem.is_empty() {
                     let available = before.ram_available_mib;
                     let reason =
-                        format!("Not enough system RAM: {needed} MB must be free, {available} MB are. {FREE_MEMORY}");
-                    return self.suspend(life, demand, reason);
+                        format!("Not enough system RAM: {needed} MB must be free, {available} MB are. {advice}");
+                    return self.postpone(life, demand, reason);
                 }
                 continue;
             }
@@ -674,6 +777,9 @@ impl InferenceManager {
                 }
                 _ = self.starvation(demand, &attempt) => {
                     let reason = "System RAM ran out while the model was loading.";
+                    if memory.pressure.is_some() {
+                        return self.retreat(life, reason);
+                    }
                     return self.suspend(life, demand, reason.into());
                 }
             };
@@ -695,6 +801,7 @@ impl InferenceManager {
                     *self.runtime.lock().unwrap() = Some(runtime);
                     life.unwanted_since = None;
                     life.gauge.reset();
+                    life.calm_since = None;
                     (life.loaded, life.note) = (Some(Instant::now()), note.clone());
                     self.request_failures.store(0, Ordering::Relaxed);
                     self.timeouts.store(0, Ordering::Relaxed);
@@ -772,10 +879,10 @@ impl InferenceManager {
             "Free RAM {} of {} MB, reserve {} MB, or none {}.",
             memory.ram_available_mib,
             memory.ram_total_mib,
-            demand.resources.ram_floor_mib,
+            ram_floor(&demand.resources, Usage::Cpu, memory),
             match memory.pressure {
                 None => "with the whole model on a dedicated GPU".into(),
-                Some(pressure) => format!("while the memory pressure is normal, and it is {pressure:?}"),
+                Some(pressure) => format!("for a dedicated GPU. The memory pressure is {pressure:?}"),
             },
         ));
         if mode == BackendMode::Cpu {
@@ -1266,6 +1373,224 @@ mod tests {
         manager.step().await;
         assert_eq!(manager.status().phase, AiPhase::Ready);
         assert_eq!(factory.starts(), 2);
+    }
+
+    /// A Mac with unified memory. The simulated model needs 1640 MB on the GPU and on the CPU.
+    const NEED: u64 = 1640;
+
+    fn mac(available: u64, pressure: Pressure) -> (Arc<MockFactory>, Arc<MockMonitor>, Arc<InferenceManager>) {
+        let (factory, monitor) = (Arc::new(MockFactory::default()), Arc::new(MockMonitor::default()));
+        factory.add_device("MTL0", "Apple M1", 5460);
+        monitor.set_available(available);
+        monitor.set_pressure(pressure);
+        let manager = manager(&factory, &monitor);
+        (factory, monitor, manager)
+    }
+
+    /// The supervisor without waiting for real time: one step each second.
+    async fn run(manager: &InferenceManager, seconds: u64) {
+        for _ in 0..seconds {
+            manager.step().await;
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        manager.step().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mac_loads_by_color_and_by_what_fits() {
+        for (pressure, available, phase) in [
+            (Pressure::Normal, NEED, AiPhase::Ready),
+            (Pressure::Normal, NEED - 1, AiPhase::Suspended),
+            (Pressure::Warning, NEED + 256, AiPhase::Ready),
+            (Pressure::Warning, NEED + 255, AiPhase::Suspended),
+            (Pressure::Critical, 12000, AiPhase::Suspended),
+        ] {
+            let (factory, _, manager) = mac(available, pressure);
+            manager.step().await;
+            assert_eq!(manager.status().phase, phase, "{pressure:?} {available}");
+            assert_eq!(factory.starts(), usize::from(phase == AiPhase::Ready));
+            if phase == AiPhase::Suspended {
+                let message = manager.status().message.unwrap();
+                assert!(message.contains("Blocklists and daily limits still work. AI resumes"), "{message}");
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_lasting_red_unloads_on_a_mac() {
+        let (factory, monitor, manager) = mac(12000, Pressure::Normal);
+        manager.step().await;
+        for pressure in [Pressure::Normal, Pressure::Warning] {
+            monitor.set_pressure(pressure);
+            monitor.set_available(10);
+            run(&manager, 300).await;
+            assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 1), "{pressure:?}");
+        }
+        // Short peaks, also several.
+        for _ in 0..3 {
+            monitor.set_pressure(Pressure::Critical);
+            run(&manager, 5).await;
+            monitor.set_pressure(Pressure::Warning);
+            run(&manager, 1).await;
+        }
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 1));
+        monitor.set_pressure(Pressure::Critical);
+        run(&manager, 6).await;
+        assert_eq!((manager.status().phase, factory.running()), (AiPhase::Suspended, 0));
+        let message = manager.status().message.unwrap();
+        assert!(message.contains("low on system RAM") && message.contains("AI resumes"), "{message}");
+    }
+
+    /// Brings the model down with red pressure.
+    async fn red(monitor: &MockMonitor, manager: &InferenceManager) {
+        monitor.set_pressure(Pressure::Critical);
+        run(manager, 6).await;
+        assert_eq!(manager.status().phase, AiPhase::Suspended);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_red_a_mac_loads_again_on_yellow_and_red_restarts_the_wait() {
+        let (factory, monitor, manager) = mac(12000, Pressure::Normal);
+        manager.step().await;
+        red(&monitor, &manager).await;
+        monitor.set_pressure(Pressure::Warning);
+        run(&manager, 100).await;
+        monitor.set_pressure(Pressure::Critical);
+        manager.step().await;
+        // Changing between green and yellow does not matter.
+        for pressure in [Pressure::Normal, Pressure::Warning] {
+            monitor.set_pressure(pressure);
+            run(&manager, 59).await;
+        }
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Suspended, 1));
+        run(&manager, 2).await;
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_wait_doubles_each_time_red_comes_back() {
+        let (factory, monitor, manager) = mac(12000, Pressure::Normal);
+        manager.step().await;
+        for (round, wait) in [(1, 120), (2, 240), (3, 480)] {
+            red(&monitor, &manager).await;
+            monitor.set_pressure(Pressure::Warning);
+            run(&manager, wait - 1).await;
+            assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Suspended, round), "{wait} s");
+            run(&manager, 1).await;
+            assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, round + 1), "{wait} s");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_start_that_red_stops_doubles_the_wait_too() {
+        let (factory, monitor, manager) = mac(12000, Pressure::Normal);
+        factory.set_load_time(Duration::from_secs(60));
+        for (round, wait) in [(1, 120), (2, 240)] {
+            let loading = tokio::spawn({
+                let manager = manager.clone();
+                async move { manager.step().await }
+            });
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(manager.status().phase, AiPhase::Loading);
+            // A short peak does not stop it.
+            monitor.set_pressure(Pressure::Critical);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            monitor.set_pressure(Pressure::Warning);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert_eq!(manager.status().phase, AiPhase::Loading);
+            monitor.set_pressure(Pressure::Critical);
+            loading.await.unwrap();
+            assert_eq!((manager.status().phase, factory.running()), (AiPhase::Suspended, 0));
+            monitor.set_pressure(Pressure::Warning);
+            run(&manager, wait - 2).await;
+            assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Suspended, round), "{wait} s");
+            tokio::time::advance(Duration::from_secs(2)).await;
+        }
+        factory.set_load_time(Duration::ZERO);
+        manager.step().await;
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 3));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_the_wait_the_model_is_loaded_as_soon_as_it_fits() {
+        let (factory, monitor, manager) = mac(12000, Pressure::Normal);
+        manager.step().await;
+        red(&monitor, &manager).await;
+        monitor.set_pressure(Pressure::Warning);
+        monitor.set_available(NEED + 255);
+        let checks = factory.checks();
+        run(&manager, 1000).await;
+        // Nothing is started or looked for meanwhile, and the file is not read every second.
+        assert_eq!((manager.status().phase, factory.starts(), factory.searches()), (AiPhase::Suspended, 1, 1));
+        assert!(factory.checks() - checks <= 35, "{}", factory.checks() - checks);
+        monitor.set_available(NEED + 256);
+        run(&manager, 1).await;
+        assert_eq!((manager.status().phase, factory.starts(), factory.searches()), (AiPhase::Ready, 2, 1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reset_shortens_the_wait_but_never_loads_on_red() {
+        for (name, reset) in [
+            ("try again", (|demand| demand.retry += 1) as fn(&mut Demand)),
+            ("another model", |demand| demand.model.model_path = Some("other.gguf".into())),
+            ("new session", |demand| demand.wanted = true),
+            ("nothing", |_| {}),
+        ] {
+            let (factory, monitor, manager) = mac(12000, Pressure::Normal);
+            manager.step().await;
+            // Twice, so the next wait is 240 seconds.
+            red(&monitor, &manager).await;
+            monitor.set_pressure(Pressure::Warning);
+            run(&manager, 121).await;
+            red(&monitor, &manager).await;
+            assert_eq!(factory.starts(), 2);
+            if name == "new session" {
+                manager.set_demand(|demand| demand.wanted = false);
+                manager.step().await;
+            }
+            manager.set_demand(reset);
+            run(&manager, 300).await;
+            assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Suspended, 2), "{name}: red");
+            monitor.set_pressure(Pressure::Warning);
+            run(&manager, 119).await;
+            assert_eq!(factory.starts(), 2, "{name}: the usual wait remains");
+            run(&manager, 2).await;
+            assert_eq!(factory.starts(), if name == "nothing" { 2 } else { 3 }, "{name}");
+        }
+        // Without red before, they start at once, as on other systems.
+        let (factory, monitor, manager) = mac(100, Pressure::Normal);
+        run(&manager, 1).await;
+        monitor.set_available(12000);
+        manager.set_demand(|demand| demand.retry += 1);
+        manager.step().await;
+        assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, 1));
+    }
+
+    /// The pressure is unknown on Windows and Linux. There, the reserve and the fixed wait remain.
+    #[tokio::test(start_paused = true)]
+    async fn without_a_reported_pressure_nothing_changes() {
+        let (factory, monitor) = (Arc::new(MockFactory::default()), Arc::new(MockMonitor::default()));
+        factory.add_device("Vulkan0", "AMD Radeon(TM) Graphics", 8000);
+        monitor.set_available(767);
+        let manager = manager(&factory, &monitor);
+        manager.step().await;
+        let message = manager.status().message.unwrap();
+        assert!(message.contains("768 MB reserve") && message.contains("tries again on its own"), "{message}");
+        // Free memory alone does not shorten the wait, and each attempt looks for GPUs again.
+        monitor.set_available(12000);
+        run(&manager, 119).await;
+        assert_eq!((manager.status().phase, factory.searches()), (AiPhase::Suspended, 1));
+        run(&manager, 1).await;
+        assert_eq!((manager.status().phase, factory.searches()), (AiPhase::Ready, 2));
+        // Little RAM alone ends the model, each time with the same wait.
+        for starts in [1, 2] {
+            monitor.set_available(767);
+            run(&manager, 6).await;
+            assert_eq!(manager.status().phase, AiPhase::Suspended);
+            monitor.set_available(12000);
+            run(&manager, 120).await;
+            assert_eq!((manager.status().phase, factory.starts()), (AiPhase::Ready, starts + 1));
+        }
     }
 
     #[tokio::test(start_paused = true)]

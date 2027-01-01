@@ -187,7 +187,7 @@ Build it as described in the [guide](../../docs/desktop-guide.md#build-it-yourse
 
 ### MacBook Air M1 with 8 GB
 
-Do this once with Qwen3.5-2B, then with 4B and 0.8B if there is time. Keep **Activity Monitor → Memory** open and note, at each step marked **M**, the used memory, cached files, compressed memory, swap used, color of the memory pressure, and the memory of `llama-server`. The time limit and the reserve stay at their defaults.
+Do this once with Qwen3.5-2B, then with 4B and 0.8B if there is time. Keep **Activity Monitor → Memory** open and note, at each step marked **M**, the used memory, cached files, compressed memory, swap used, color of the memory pressure, and the memory of `llama-server`. The time limit stays at its default.
 
 1. Restart the Mac. Open Chrome with ten ordinary tabs and one productivity application, such as Pages or Word. Wait two minutes. **M**
 2. Start Eclipse. Under **Settings → Local AI**, download and choose the model. Eclipse must not call the 2B or 0.8B the best one for this computer.
@@ -203,3 +203,18 @@ Do this once with Qwen3.5-2B, then with 4B and 0.8B if there is time. Keep **Act
 10. Quit Eclipse. No `llama-server` may be left.
 
 Passed for a model means: loaded without red pressure, swap grew by less than about 500 MB, no check without an answer, and the Mac stayed usable. A refusal with a correct message is safe, but means that the model does not fit this use.
+
+#### With a heavy application
+
+Use the model that worked best above. Have a stopwatch ready and note the time of each event.
+
+1. Restart the Mac. Open Chrome with 10 ordinary tabs, start Eclipse and begin a session of 60 minutes. Wait until AI is ready. **M**
+2. Open Autodesk Fusion with a real design. Note when the pressure turns yellow or red. **M**
+3. Leave Fusion open for 15 to 20 minutes. Use it and Chrome in turns. Every 5 minutes: **M**
+   - On yellow, AI must stay. After red for about 6 seconds, it must pause, and the status must say that blocklists and daily limits still work. Open a page of the blocklist to check that.
+   - Note each time when AI pauses and resumes, and the color at that moment. It must never load on red, and at the earliest 60 seconds after red ended. After the second pause, 120 seconds, then 240.
+   - While AI is paused on red, choose **Try again** once. Nothing may be loaded.
+4. Close Fusion. Note how long it takes until AI works again, and whether the pressure was yellow or green. **M**
+5. Copy `ai.log` from `~/Library/Application Support/ProjectEclipse`. It contains each start, pause and the free RAM, and nothing about pages.
+
+Passed means: the Mac stayed usable, AI followed the rules above and came back by itself. Whether AI is there often enough next to Fusion is a result to write down, not a condition. One Mac does not show that 8 GB are enough in general.

@@ -28,7 +28,7 @@ The application is the same Tauri 2 and Rust program as on Windows. Sessions, de
 | Protected programs | By name | By name, and everything in `/System/Library/`, such as Finder, Dock and sign-in dialogs |
 | Application that does not react | Message in the chatbar | The same, with a hint about the permission if it is missing |
 | GPU | CUDA, Vulkan | Metal |
-| Memory | RAM and GPU memory separately | One number. The reserve applies only if macOS reports memory pressure |
+| Memory | RAM and GPU memory separately | One number. On yellow memory pressure, 256 MB have to be left when a model is loaded |
 | llama.cpp after a crash of Eclipse | Ends (job object) | Ends (a small watching process) |
 | Start at sign-in | Registry | `~/Library/LaunchAgents/Eclipse.plist` |
 | Chrome extension | Folder opens | Folder is selected in Finder, to be dragged onto the page of the browser |
@@ -49,20 +49,30 @@ macOS ties the permission to the signature. Without an Apple developer certifica
 
 ### Memory
 
-The CPU and the GPU of a Mac use the same RAM, so the model is counted once. Three things differ from Windows:
+The CPU and the GPU of a Mac use the same RAM, so the model is counted once. This differs from Windows:
 
-- macOS keeps little memory free on purpose. Eclipse asks it for its memory pressure, which Activity Monitor shows in green, yellow and red. The configured reserve counts only on yellow. On red for several seconds, the model is unloaded, and loading stops.
+- macOS keeps little memory free on purpose. Eclipse asks it for its memory pressure, which Activity Monitor shows in green, yellow and red. That color decides:
+
+  | Pressure | Load a model | Model already loaded |
+  | --- | --- | --- |
+  | Green | If it fits | Stays |
+  | Yellow | If it fits and 256 MB are left | Stays, however little memory is free |
+  | Red | Never, also not after "Try again" | Unloaded after 6 seconds (`sustained_seconds`) |
+
+  The reserve of other systems (`ram_floor_mib`) is not used. Red for 3 seconds stops a start that is already running.
+- After red, Eclipse waits until the pressure was not red for the time in the settings (`cooldown_seconds`, 60 seconds), and only red starts this again. Then the same rules apply, so yellow is enough. Each time red ends the model or a start again in the same session, the wait doubles. A new session, "Try again" and another model set it back to the usual time, but do not skip it.
+- While a model does not fit, Eclipse compares the memory every second with the GPUs that it already knows. It starts llama.cpp only when the model fits, and does not look for GPUs again.
 - Available memory is free memory, files that macOS may drop, and, on green, half of the memory that programs have not used for a while.
 - llama.cpp reports an amount of GPU memory, for example 5460 MB on an M1 with 8 GB. This is `recommendedMaxWorkingSetSize` of Metal less `currentAllocatedSize`, which counts only llama.cpp itself (`ggml_metal_device_get_memory` in b13735). It is a recommended limit for one program, **not free memory**, and hardly changes when the RAM is full. Eclipse calls it a limit and compares the model with it and, separately, with the available RAM.
 - On an Apple GPU, all layers are used if they fit. Dividing the model between GPU and CPU would hold a part of it twice.
 
 A model that does not fit is not loaded. Eclipse says so and tries again later; the blocklist and limits continue.
 
-| With context 2048 | For the model | With the reserve of 768 MB on yellow |
+| With context 2048 | For the model, on green | With 256 MB left, on yellow |
 | --- | --- | --- |
-| Qwen3.5-4B | 3061 MB | 3829 MB |
-| Qwen3.5-2B | 1536 MB | 2304 MB |
-| Qwen3.5-0.8B | 822 MB | 1590 MB |
+| Qwen3.5-4B | 3061 MB | 3317 MB |
+| Qwen3.5-2B | 1536 MB | 1792 MB |
+| Qwen3.5-0.8B | 822 MB | 1078 MB |
 
 **The first report from a physical Mac**, a MacBook Air M1 with 8 GB: 6.80 GB were used, 1.12 GB were cached files and the pressure was yellow, which leaves about 1.2 GB. In a second reading, 6.84 GB were used and 1.10 to 1.28 GB cached, and Eclipse showed 1261 MB as free, so it counts the cached files as it should. Refusing Qwen3.5-4B was right, also without the reserve. Calling the 5460 MB "free GPU memory" was wrong and is corrected.
 
@@ -118,7 +128,7 @@ With other programs holding 2.5 GB, 2258 MB were available. Eclipse refused to l
 | Qwen3.5-4B, 7 GB | 768 MB | Refused: 1281 MB available, 3829 MB needed |
 | Qwen3.5-4B, 14 GB | 768 MB | Started on green, then yellow: 3540 MB, **975 MB in swap** |
 
-So the reserve probably prevents swapping, and it stays as it is. One run with the smaller reserve is little evidence. It applies only on yellow: a start on green can still cause swapping, as the last row shows.
+These runs are from the time when the reserve of the settings also applied on yellow. They show that 768 MB probably prevented swapping. The owner decided for 256 MB on 2027-01-01, so that AI stays usable with 8 GB. More swapping is the price, and how much a physical Mac bears has to be measured with the [manual check](../../tests/manual/desktop-acceptance.md#with-a-heavy-application). A start on green can cause swapping too, as the last row shows.
 
 ## Limits
 
