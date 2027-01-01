@@ -190,9 +190,9 @@ Chrome lets only the user allow an extension in Incognito windows. Eclipse expla
 | Browser | Extension | Evidence |
 | --- | --- | --- |
 | Chrome | Same folder | Automated tests with the open-source Chromium on Linux. Google Chrome itself: not run |
-| Edge | Same folder | Automated tests with Microsoft Edge 159 on Linux, including InPrivate |
+| Edge | Same folder | Automated tests with Microsoft Edge 159 on Linux, including InPrivate, repeated in Phase III |
 | Brave, Opera, Vivaldi | Same folder | Not run. The place where Opera looks for the messaging host is not documented by a source we found |
-| Firefox | Generated manifest, from version 128 | Automated tests with Firefox 162 on Linux, including private windows |
+| Firefox | Generated manifest, from version 128 | Automated tests with Firefox 162 on Linux, including private windows, repeated in Phase III |
 | Safari | None | Blocked, see below |
 
 **Finding and connecting.** Eclipse looks for installed browsers in the registry on Windows and among the applications on macOS. It registers the messaging host for each of them, in the place that browser reads. The registration names the one extension that may start the host. When a browser starts the host, Eclipse goes through the parent processes to find out which browser it is.

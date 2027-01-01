@@ -8,28 +8,28 @@ Baseline: `32f4c5d` (Phase II merge `cad9266`, macOS port and memory work `813a7
 
 | Requirement | Source | Stage | Main components | Status |
 | --- | --- | --- | --- | --- |
-| ECL-070 Name and appearance | §7 | 1 | ui/src/theme.css, icons, tauri.conf.json, hooks.nsh, extension | planned |
-| ECL-071 Settings window | §8, Setting Notes, UI Notes 7 | 2 | ui/src/settings/* | planned |
-| ECL-072 General settings | Setting Notes 1 | 2 | model.rs, settings | planned |
-| ECL-073 Schedules | Setting Notes 2 | 2 | engine.rs, schedule.rs | planned |
-| ECL-074 Blocklist | Setting Notes 3 | 2 | engine.rs, rules.rs, platform | planned |
-| ECL-075 Blocking | Setting Notes 4 | 2 | engine.rs | planned |
-| ECL-076 AI outside focus sessions | Setting Notes 4b | 2 | engine/start.rs | planned |
-| ECL-077 Local AI settings | Setting Notes 6 | 2 | engine/models.rs, manager.rs | planned |
-| ECL-078 Advanced settings | Setting Notes 7 | 2 | model.rs, settings | planned |
-| ECL-079 Locks during a session | Setting Notes 8 | 2 | engine.rs | planned |
-| ECL-080 Migration | §8 | 2 | store.rs | planned |
-| ECL-081 Browsers | Issues 2c, 3; §9 | 3 | browsers.rs, chrome-extension | planned |
-| ECL-082 Connection states | Setting Notes 5 | 3 | engine/browsers.rs | planned |
-| ECL-083 Restriction of uncovered browsers | Setting Notes 5a; Issues 4 | 3 | engine/browsers.rs, engine/desktop.rs | planned |
-| ECL-084 Chevron | UI Notes 3 | 4 | ui/src/bar.ts, src-tauri | planned |
-| ECL-085 Chatbar | UI Notes 4 | 4 | ui/src/bar.ts | planned |
-| ECL-086 Answers | UI Notes 4b viii, ix | 4 | ui/src/message.ts, engine | planned |
-| ECL-087 Mandatory task | UI Notes 4a | 4 | engine/start.rs, src-tauri | planned |
-| ECL-088 Session indicator | UI Notes 5 | 4 | ui/src/session.ts, src-tauri | planned |
-| ECL-089 Screening box | UI Notes 6 | 4 | engine/desktop.rs, platform | planned |
-| ECL-090 Updates | Issues 5; §11 | 5 | src-tauri/src/updates.rs | planned |
-| ECL-091 First start | §9, §12 | 2 | ui, engine | planned |
+| ECL-070 Name and appearance | §7 | 1 | ui/src/theme.css, icons, tauri.conf.json, hooks.nsh, extension | implemented and verified |
+| ECL-071 Settings window | §8, Setting Notes, UI Notes 7 | 2 | ui/src/settings/* | implemented and verified |
+| ECL-072 General settings | Setting Notes 1 | 2 | model.rs, settings | implemented and verified |
+| ECL-073 Schedules | Setting Notes 2 | 2 | engine.rs, schedule.rs | implemented and verified |
+| ECL-074 Blocklist | Setting Notes 3 | 2 | engine.rs, rules.rs, platform | implemented and verified |
+| ECL-075 Blocking | Setting Notes 4 | 2 | engine.rs | implemented and verified |
+| ECL-076 AI outside focus sessions | Setting Notes 4b | 2 | engine/start.rs | implemented and verified |
+| ECL-077 Local AI settings | Setting Notes 6 | 2 | engine/models.rs, manager.rs | implemented and verified |
+| ECL-078 Advanced settings | Setting Notes 7 | 2 | model.rs, settings | implemented and verified |
+| ECL-079 Locks during a session | Setting Notes 8 | 2 | engine.rs | implemented and verified |
+| ECL-080 Migration | §8 | 2 | store.rs | implemented and verified |
+| ECL-081 Browsers | Issues 2c, 3; §9 | 3 | browsers.rs, chrome-extension | partially implemented |
+| ECL-082 Connection states | Setting Notes 5 | 3 | engine/browsers.rs | implemented and verified |
+| ECL-083 Restriction of uncovered browsers | Setting Notes 5a; Issues 4 | 3 | engine/browsers.rs, engine/desktop.rs | implemented, not fully verified |
+| ECL-084 Chevron | UI Notes 3 | 4 | ui/src/bar.ts, src-tauri | implemented and verified |
+| ECL-085 Chatbar | UI Notes 4 | 4 | ui/src/bar.ts | implemented and verified |
+| ECL-086 Answers | UI Notes 4b viii, ix | 4 | ui/src/message.ts, engine | implemented and verified |
+| ECL-087 Mandatory task | UI Notes 4a | 4 | engine/start.rs, src-tauri | implemented, not fully verified |
+| ECL-088 Session indicator | UI Notes 5 | 4 | ui/src/session.ts, src-tauri | implemented, not fully verified |
+| ECL-089 Screening box | UI Notes 6 | 4 | engine/desktop.rs, platform | implemented, not fully verified |
+| ECL-090 Updates | Issues 5; §11 | 5 | src-tauri/src/updates.rs | partially implemented |
+| ECL-091 First start | §9, §12 | 2 | ui, engine | implemented and verified |
 
 Every "Resolved" item of the notes is a regression requirement and stays covered by the existing tests: background operation without a window, monitoring of applications, tab changes and single-page navigation, private windows, no AI outside sessions by default, task history, connection monitor.
 

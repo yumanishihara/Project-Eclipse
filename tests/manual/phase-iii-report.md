@@ -19,7 +19,7 @@ What was built on the branch `phase-iii`, how it was tested, and what is open. T
 | ECL-078 Advanced settings | Implemented and verified | Engine and window tests; [smallest context](#smallest-context) |
 | ECL-079 Locks during a session | Implemented and verified | Engine tests, and browser tests that try it |
 | ECL-080 Migration | Implemented and verified | Tests with files of earlier versions |
-| ECL-081 Browsers | Partially implemented | Six browsers are implemented, Chromium is tested here and in CI on three systems. Firefox, Edge, Brave, Opera and Vivaldi were not run with this version. **Safari is blocked**: it needs Xcode and an Apple developer account. **Stores are blocked**: they need accounts of the owner |
+| ECL-081 Browsers | Partially implemented | Six browsers are implemented. Tested: Chromium on three systems, Edge 159 and Firefox 162 on Linux. Google Chrome itself, Brave, Opera and Vivaldi were not run. **Safari is blocked**: it needs Xcode and an Apple developer account. **Stores are blocked**: they need accounts of the owner |
 | ECL-082 Connection states | Implemented and verified | State tests with a controlled clock |
 | ECL-083 Restriction of uncovered browsers | Implemented, not fully verified | The same. Minimizing a real browser on Windows or macOS was not seen |
 | ECL-084 Chevron, ECL-085 Chatbar | Implemented and verified | Window tests, real application on Linux. The place above a real taskbar and Dock needs a look |
@@ -34,7 +34,27 @@ Corrected on the way: AUD-01, 02, 05, 06, 08 and 09 in the [register](../../docs
 
 ## Automated tests
 
-RESULTS
+| Command | Where | Result |
+| --- | --- | --- |
+| `npm test` | Linux | 191 passed |
+| `cargo test --workspace --features eclipse-core/mock-provider` | Linux | 258 passed. CI also runs the core on Windows and macOS |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Linux, Windows, macOS | No findings |
+| `npm run test:browser`, Chromium | Linux, Windows, macOS | 90 passed on Linux: 25 for the windows of Eclipse, 65 for the extension. CI runs the same suites |
+| The 65 for the extension in Microsoft Edge 159, with InPrivate | Linux | 65 passed |
+| `firefox.test.mjs` in Firefox 162, with private windows | Linux | 6 passed |
+| `tests/integration/macos-app.sh`: start, Dock, chatbar, schedule, quitting, crash, removal | macOS (virtual, Apple Silicon) | Passed |
+| Installer test: install, replace "Project Eclipse" with its start at sign-in, start, close, install again, uninstall | Windows (virtual) | Passed |
+| Tests of the runtime with a random model | Windows, macOS | Passed |
+
+All of them use a simulated model, except the last row. Tests were changed where Phase III changed a rule: sessions need a task, locked settings are changed between sessions, windows have other names. Each of these tests still checks what it checked before. The browser tests of the old main window were replaced by tests of the new windows.
+
+One step of the macOS test failed once on an Intel Mac, which Eclipse does not support: it waited for the model, which did not start. The likely reason is that the random model had rejected the task of the test. On Linux, a session with a rejected task loads no model, as intended, and one with an unchecked or confirmed task does. The test now uses a confirmed task.
+
+The installer test checks that the programs of Eclipse do not need the Visual C++ runtime. It had searched for the names of its files anywhere, and found them in the licenses that are now inside the program. It now looks for names that end like an import.
+
+## Screenshots
+
+In [`phase-iii/`](phase-iii/): the settings, the chatbar, the answers, the cover and the indicator from the window tests, and `real-application-session.png` from the real application. They were compared with the sketches of the owner.
 
 ## The real application
 
@@ -55,19 +75,48 @@ Found and corrected there: the indicator was partly outside the screen at first,
 
 ## Benchmarks
 
-BENCH
+With the real model, on the same kind of computer as before. Details and single answers are in [the evaluation](../../evaluations/eclipse/2027-01-01-phase-iii/README.md).
+
+| Cases | Before | Now |
+| --- | ---: | ---: |
+| 166 websites, right decisions | 164 | 164 |
+| 46 tasks, applications and pages with text | 46 | 46 |
+| 99 applications | 98 | 98 |
+
+Every answer is the same as before, so nothing got worse. No expected answer was changed. The cases are invented, so this is no promise for real pages.
 
 ### Smallest context
 
-The smallest allowed context is 1024 tokens. The prompts of all 212 cases were built for several sizes. Every prompt fits at 1024; tasks, address and title are never shortened. In 6 cases a part of the page text is left out compared with 2048, and in none from 1280 on. CONTEXT
+The smallest allowed context is 1024 tokens. The prompts of all 212 cases were built for several sizes. Every prompt fits at 1024; tasks, address and title are never shortened. In 6 cases a part of the page text is left out compared with 2048, and in none from 1280 on. With the real model and 1024 tokens, all 46 cases with page text were decided right.
 
 ## Memory and speed
 
-MEMORY
+The installed application on Windows, in the same test on the same kind of virtual computer, with a random test model of 24 MB and no GPU. Working set, median in MiB:
+
+| State | Before | Now |
+| --- | ---: | ---: |
+| Eclipse and its windows, model unloaded | 301 | 370 |
+| Of that, not shared with other programs | 59 | 76 |
+| The same while checking, with the small test model | 565 | 625 |
+
+- **Eclipse needs more memory than before**: about 70 MiB with its windows open. The chatbar, settings and indicator are separate web pages. In the background, Eclipse had no web page at all before, and now always keeps the one of the chatbar.
+- On Linux in the background (release build, 20 seconds): about 170 MB and 0.3% of a processor core without a session, about 200 MB and 1.2% during one, without the model. There is no earlier value to compare.
+- The model itself needs the same as before: 3.7 GB for Qwen3.5-4B on a processor, loaded in 2 to 3 s here, with the first answer 7 to 13 s later. It is unloaded 30 s after a session.
+- A website took 4.7 s (median) on 4 processor cores without a GPU, before 5.3 s. That is no improvement by Phase III, but the computer.
+- On virtual Macs with 7 GB and a GPU that cannot calculate everything, Qwen3.5-4B exceeded the limit of 20 s in 1 and in 5 of 30 checks (two runs, median 7.9 and 10.0 s). Such a page stays open. On the processor of the same computers it was 1 and 0 of 30 (2.6 and 3.0 s). Real Macs were not measured.
 
 ## Packages
 
-PACKAGES
+Built by [this run](https://github.com/yumanishihara/project-eclipse/actions/runs/53110237234) from `d9cbac0`; later commits change only tests and documents. Downloading needs a GitHub account, and GitHub deletes the files on 2027-01-15.
+
+| Package | Artifact |
+| --- | --- |
+| Windows installer, x64, unsigned, with CUDA and Vulkan | `eclipse-windows-installer` (527 MB) |
+| macOS disk image, Apple Silicon, not signed by Apple | `eclipse-macos-unsigned` (38 MB) |
+| Extension for Chrome, Edge, Brave, Opera, Vivaldi | `eclipse-chrome-extension` |
+| Extension for Firefox | `eclipse-firefox-extension` |
+
+Both installers contain the extensions. `npm run tauri build` and the steps in the [developer documentation](../../docs/architecture/desktop.md) build them again.
 
 ## Limits and what the owner has to do
 
@@ -83,4 +132,4 @@ PACKAGES
 
 ## Readiness
 
-READY
+**Ready for acceptance by the owner on real computers. Not ready for a public beta.** For that, the checklist has to pass on a Windows computer and a Mac, and the owner has to decide about signing, the key for updates and the stores.
