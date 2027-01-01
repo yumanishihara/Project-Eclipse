@@ -150,10 +150,12 @@ pub fn process_memory(id: u32) -> super::Measured {
     })
 }
 
-/// RAM that programs can get without compressing or saving the memory of others: free memory, and
-/// copies of files and data that macOS may drop. Activity Monitor calculates "Memory Used" the
-/// same way. The general calculation would count idle memory of programs and, on a Mac that
-/// compresses memory, subtract that again and more.
+/// RAM that programs can get: free memory, and copies of files and data that macOS may drop.
+/// Activity Monitor calculates "Memory Used" the same way. While macOS reports no shortage, half of
+/// the memory that programs have not used for a while counts too, because macOS compresses it as
+/// soon as others need room. Otherwise a Mac with 8 GB and an open browser would hardly ever have
+/// room for a model. The general calculation would count all of it and, on a Mac that compresses
+/// memory, subtract that again and more.
 #[cfg(target_os = "macos")]
 pub fn available_memory() -> Option<u64> {
     static HOST: std::sync::OnceLock<libc::mach_port_t> = std::sync::OnceLock::new();
@@ -171,7 +173,12 @@ pub fn available_memory() -> Option<u64> {
     let memory = unsafe { memory.assume_init() };
     // "Free" contains pages that were read ahead from files.
     let free = memory.free_count.saturating_sub(memory.speculative_count);
-    let pages = u64::from(free) + u64::from(memory.external_page_count) + u64::from(memory.purgeable_count);
+    let files = u64::from(memory.external_page_count);
+    let mut pages = u64::from(free) + files + u64::from(memory.purgeable_count);
+    if memory_pressure() == Some(Pressure::Normal) {
+        // Inactive memory also contains copies of files, which are counted above.
+        pages += u64::from(memory.inactive_count).saturating_sub(files) / 2;
+    }
     // SAFETY: no pointers.
     let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
     Some(pages * page)

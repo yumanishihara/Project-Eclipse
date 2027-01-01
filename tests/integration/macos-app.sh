@@ -61,6 +61,19 @@ mkdir -p "$support/Google/Chrome"
 until_true '[ -f "$chrome" ]' 140
 grep -q "$app/Contents/MacOS/eclipse-native-host" "$chrome"
 
+echo "--- The menu"
+keys() { osascript -e "tell application \"System Events\" to keystroke \"$1\" using command down" >/dev/null 2>&1; }
+if [ "$(windows)" = 1 ] && keys ,; then
+  until_true '[ "$(windows)" = 2 ]' 20
+  sleep 2
+  picture settings
+  keys w
+  until_true '[ "$(windows)" = 1 ]' 20
+  echo "TESTED: the keys of the menu opened and closed the settings."
+else
+  echo "NOT TESTED: this computer does not allow to press keys."
+fi
+
 echo "--- Closing the window"
 if osascript -e "tell application \"System Events\" to click button 1 of window 1 of (first process whose bundle identifier is \"com.project-eclipse.desktop\")" >/dev/null; then
   until_true '[ "$(kind)" = UIElement ]' 20
@@ -97,6 +110,9 @@ osascript -e "quit app id \"com.project-eclipse.desktop\""
 until_true '! runs' 20
 sleep 1
 if pgrep -f "$app/Contents/Resources/runtime/llama-server"; then fail "The model still runs after quitting."; fi
+open "$app"
+until_true '[ "$(windows)" = 1 ]' 30
+if keys q; then until_true '! runs' 20; else osascript -e "quit app id \"com.project-eclipse.desktop\""; until_true '! runs' 20; fi
 echo "TESTED: quitting ended the model too."
 
 echo "--- After a crash"
