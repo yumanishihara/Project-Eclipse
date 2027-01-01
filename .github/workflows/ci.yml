@@ -140,8 +140,8 @@ jobs:
         working-directory: apps/desktop
       - run: cargo build --locked -p eclipse-desktop --features tauri/custom-protocol
         working-directory: apps/desktop
-      - run: npm install --no-save --no-package-lock playwright@1.63.0
-      - run: node tests/integration/windows-app.mjs apps/desktop/build/debug/eclipse-desktop.exe
+      - run: pip install --quiet pillow
+      - run: python tests/integration/windows-app.py apps/desktop/build/debug/eclipse-desktop.exe
 
   # Only when started by hand, because of the size of the model. Shows the memory and the speed of
   # the recommended model on a virtual Mac. Nothing is compared with the results in `evaluations`.
