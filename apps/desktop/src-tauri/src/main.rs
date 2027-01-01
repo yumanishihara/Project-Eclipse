@@ -428,6 +428,12 @@ fn main() {
             // The last window was closed. Eclipse keeps running in the notification area or menu
             // bar until the user quits it there, in the menu of the window or by signing out.
             RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+            // Alt+F4 in the chatbar. Only Eclipse itself removes its windows, except for the settings.
+            RunEvent::WindowEvent { label, event: tauri::WindowEvent::CloseRequested { api, .. }, .. }
+                if label != "settings" =>
+            {
+                api.prevent_close();
+            }
             _ => on_mac_event(app, event),
         }),
         Err(error) => {

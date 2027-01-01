@@ -190,6 +190,8 @@ def only_by_force():
         time.sleep(4)
         if process.poll() is not None:
             sys.exit("FAILED: closing the windows ended Eclipse.")
+        if not any(bottom - top > 50 for _, top, _, bottom in windows(process)):
+            sys.exit("FAILED: the chatbar is gone.")
         print(f"Afterwards, {len(handles)} windows were asked to close: {windows(process)}", flush=True)
     finally:
         process.kill()  # As "End task" in Task Manager.
