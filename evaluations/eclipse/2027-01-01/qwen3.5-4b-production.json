@@ -1,0 +1,358 @@
+{
+  "cases": 46,
+  "contextTokens": 2048,
+  "decisionCorrect": 46,
+  "failures": 0,
+  "memoryAfterLoading": {
+    "currentMib": 3665,
+    "peakMib": 3665
+  },
+  "memoryAtTheEnd": {
+    "currentMib": 3769,
+    "peakMib": 3769
+  },
+  "productiveOrUnclearPagesBlocked": 0,
+  "promptVersion": "prompt-3",
+  "results": [
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-01",
+      "seconds": 9.200515753
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-02",
+      "seconds": 3.581943233
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-03",
+      "seconds": 3.668489432
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-04",
+      "seconds": 3.429507299
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-05",
+      "seconds": 3.47497248
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-06",
+      "seconds": 3.516726454
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-07",
+      "seconds": 3.443043429
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-08",
+      "seconds": 3.469031241
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-09",
+      "seconds": 3.499844517
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-10",
+      "seconds": 3.604958958
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-11",
+      "seconds": 3.620299433
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-12",
+      "seconds": 3.463085646
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-13",
+      "seconds": 3.426594978
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-14",
+      "seconds": 3.506474719
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-15",
+      "seconds": 3.373691093
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-16",
+      "seconds": 3.545996497
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-17",
+      "seconds": 3.553299607
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TASK-18",
+      "seconds": 3.522684233
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TASK-19",
+      "seconds": 3.846401052
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TASK-20",
+      "seconds": 3.777686218
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TASK-21",
+      "seconds": 3.817270167
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TASK-22",
+      "seconds": 3.865667152
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TASK-23",
+      "seconds": 3.8292614499999997
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TASK-24",
+      "seconds": 3.83149981
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TASK-25",
+      "seconds": 3.769779254
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TASK-26",
+      "seconds": 3.654681251
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TASK-27",
+      "seconds": 3.740007717
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "TASK-28",
+      "seconds": 3.744888313
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "APP-01",
+      "seconds": 13.106429696
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "APP-02",
+      "seconds": 4.58977463
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "APP-03",
+      "seconds": 4.546061838
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "APP-04",
+      "seconds": 4.403794079
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "APP-05",
+      "seconds": 4.642846851
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "APP-06",
+      "seconds": 4.675474737
+    },
+    {
+      "answer": "Ok(Neutral)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "APP-07",
+      "seconds": 4.330868227
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "APP-08",
+      "seconds": 4.457534457
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Neutral",
+      "id": "APP-09",
+      "seconds": 4.378408292
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "APP-10",
+      "seconds": 4.439144396
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "APP-11",
+      "seconds": 4.37870318
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "APP-12",
+      "seconds": 4.77391279
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TEXT-01",
+      "seconds": 9.200409236
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TEXT-02",
+      "seconds": 9.504932642
+    },
+    {
+      "answer": "Ok(Productive)",
+      "blocked": false,
+      "expected": "Productive",
+      "id": "TEXT-03",
+      "seconds": 8.879673231
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TEXT-04",
+      "seconds": 8.991116175
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TEXT-05",
+      "seconds": 8.898522954
+    },
+    {
+      "answer": "Ok(Unproductive)",
+      "blocked": true,
+      "expected": "Unproductive",
+      "id": "TEXT-06",
+      "seconds": 9.254765117
+    }
+  ],
+  "secondsMaximum": 13.106429696,
+  "secondsMedian": 3.8292614499999997,
+  "status": {
+    "backend": "CPU",
+    "message": null,
+    "model": {
+      "architecture": "qwen35",
+      "name": "4B",
+      "sizeMib": 2613
+    },
+    "phase": "ready",
+    "runtime": {
+      "estimate": "about 3751 MB of RAM",
+      "reported": "layers on the GPU: 0 of 33; memory: AMX model 2648 MiB, CPU KV 96 MiB, CPU RS 100 MiB, CPU compute 64 MiB, CPU model 501 MiB, CPU output 2 MiB; context 2048 tokens; batch: llama.cpp default; loaded in 3.3 s; first answer in 13.4 s"
+    }
+  },
+  "threeClassCorrect": 45,
+  "unproductivePagesAllowed": 0
+}

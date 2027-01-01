@@ -64,7 +64,7 @@ A model that does not fit is not loaded. Eclipse says so and tries again later; 
 | Qwen3.5-2B | 1536 MB | 2304 MB |
 | Qwen3.5-0.8B | 822 MB | 1590 MB |
 
-**The first report from a physical Mac**, a MacBook Air M1 with 8 GB: 6.80 GB were used, 1.12 GB were cached files and the pressure was yellow, which leaves about 1.2 GB. Refusing Qwen3.5-4B was right, also without the reserve. Calling the 5460 MB "free GPU memory" was wrong and is corrected.
+**The first report from a physical Mac**, a MacBook Air M1 with 8 GB: 6.80 GB were used, 1.12 GB were cached files and the pressure was yellow, which leaves about 1.2 GB. In a second reading, 6.84 GB were used and 1.10 to 1.28 GB cached, and Eclipse showed 1261 MB as free, so it counts the cached files as it should. Refusing Qwen3.5-4B was right, also without the reserve. Calling the 5460 MB "free GPU memory" was wrong and is corrected.
 
 ## Tests
 
