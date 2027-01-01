@@ -1,11 +1,11 @@
 # Third-party components
 
-The Project Eclipse installer and the macOS application contain these components. CUDA and Visual C++ are for Windows only. Their licenses apply to them.
+This is a summary of principal third-party components in the stabilized source baseline, not an exhaustive license-compliance inventory. Actual contents depend on the target and build: Windows normally uses the pinned Vulkan/CPU runtime, macOS uses Metal/CPU, and CUDA is an optional Windows build. Build tools are not necessarily redistributed. Each component retains its own license; the project's MIT license does not replace it.
 
 | Component | License | Use |
 | --- | --- | --- |
-| [llama.cpp](https://github.com/ggml-org/llama.cpp), including ggml | MIT, Copyright (c) 2023-2026 The ggml authors | `runtime/llama-server` and its libraries, unmodified. `ggml-cuda.dll` is compiled from the same source |
-| [NVIDIA CUDA Toolkit](https://docs.nvidia.com/cuda/eula/index.html) 13.1: `cudart64_13.dll`, `cublas64_13.dll`, `cublasLt64_13.dll` | NVIDIA CUDA Toolkit EULA; redistributable with an application under its Attachment A. Text in `runtime/LICENSE-NVIDIA-CUDA.txt` | GPU inference on NVIDIA GPUs, unmodified |
+| [llama.cpp](https://github.com/ggml-org/llama.cpp), including ggml | MIT, Copyright (c) 2023-2026 The ggml authors | Pinned b13735 `runtime/llama-server` and its libraries. Optional `ggml-cuda.dll` is compiled from the same source |
+| [NVIDIA CUDA Toolkit](https://docs.nvidia.com/cuda/eula/index.html) 13.1.0: `cudart64_13.dll`, `cublas64_13.dll`, `cublasLt64_13.dll` | NVIDIA CUDA Toolkit EULA and applicable component terms; redistribution conditions must be checked against the exact shipped packages. The build copies a package license to `runtime/LICENSE-NVIDIA-CUDA.txt` | Optional GPU inference on NVIDIA GPUs |
 | [Microsoft Visual C++ runtime](https://learn.microsoft.com/visualstudio/releases/2026/redistribution): `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | Microsoft Software License Terms for Visual Studio; redistributable with an application | Needed by llama.cpp, unmodified |
 | [Tauri](https://github.com/tauri-apps/tauri) and its official plugins | MIT or Apache-2.0 | Desktop shell |
 | [Tokio](https://github.com/tokio-rs/tokio) | MIT | Asynchronous runtime |
@@ -16,5 +16,6 @@ The Project Eclipse installer and the macOS application contain these components
 `Cargo.lock` lists all Rust dependencies with their exact versions, and
 `package-lock.json` lists all npm dependencies.
 
-No AI model is included. The models that Eclipse offers to download are published under
-Apache-2.0; check the license of a file you choose yourself.
+No AI model is bundled. The five offered models are declared Apache-2.0 in the catalogue, based on earlier recorded license checks. Download-time code rejects contradictory license tags but accepts missing tags; it does not retrieve or retain complete license/NOTICE texts. This is not fresh independent license verification. Check the exact publisher, GGUF artifact, license and notices before redistribution, including for a file selected by the user.
+
+Before publication, review the exact built artifact and target-specific dependency closure, preserve applicable copyright/license/NOTICE texts, and establish Microsoft/NVIDIA redistribution rights and conditions. The current scripts copy selected runtime license files, this summary and the root license; lockfiles and acknowledgements alone do not prove that all obligations are met. This audit neither certifies compliance nor establishes a license violation. See the [open audit findings](../../docs/requirements.md#open-audit-findings).

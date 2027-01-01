@@ -156,7 +156,11 @@ Change them under `resource_limits` in `models.json`.
 
 The licenses were checked in the original repositories. Apache 2.0 requires you to include the license text, keep existing notices and state changes such as quantization. Phi-3.5 needs the MIT license text and Microsoft's `NOTICE.md`.
 
-llama.cpp lists the architecture of every model, and a Q4_K_M GGUF file exists for each. This is **documented** compatibility only. Ollama runs its own llama.cpp-based server, so its results do not prove the same behavior, speed or memory use in Eclipse. Nothing has been tested in llama.cpp directly.
+For the historical Ollama comparison, llama.cpp architecture listings and available Q4_K_M GGUF files establish documented compatibility, not direct runtime verification of every model. Ollama runs its own llama.cpp-based server, so those results do not establish behavior, speed or memory use in Eclipse.
+
+Later [Phase II production-pipeline checks](../tests/manual/phase-ii-validation.md#production-pipeline) used real Qwen3.5-4B Q4_K_M with llama.cpp b13735 on one CPU, context 2048 and `prompt-2`. The merged source now identifies its prompt as `prompt-3`; the earlier results must not be relabeled as a current prompt guarantee. The separate [five-model loading checks](../tests/manual/phase-ii-validation.md#models) used real headers/tokenizers with empty weights: memory/architecture evidence, not accuracy evidence. Neither is native acceptance of every backend.
+
+The model table above describes historical Ollama packages, not the desktop download catalogue. For example, its Qwen3.5-4B package is about 3.3 GB and includes image components, while the text GGUF offered by Eclipse is about 2.7 GB. They are not byte-identical artifacts. This framework uses context 4096, temperature/seed 0 and up to 64 output tokens; production uses different prompt, grammar and runtime options. Preserve recorded sizes, digests, settings and scores rather than replacing them with desktop values.
 
 ### Add a model
 
@@ -210,7 +214,7 @@ The program runs the real engine and model with a simulated desktop and also cou
 cargo run --release -p eclipse-core --features mock-provider --example desktop -- --runtime <llama-server> --model <file.gguf> --cache yes ../../evaluations/desktop_test_cases.json
 ```
 
-The models answer with the three original labels, which are then converted to a blocking decision:
+The historical Ollama web-page evaluations use the following labels. The production desktop example instead uses `PRODUCTIVE`, `NEUTRAL` and `UNPRODUCTIVE`, with policy-controlled enforcement; these interfaces are not interchangeable.
 
 | Label | Decision |
 | --- | --- |

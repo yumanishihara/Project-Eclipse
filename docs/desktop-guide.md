@@ -1,6 +1,6 @@
 # Desktop Guide
 
-For Windows 11 x64, and as an early version for macOS on Apple Silicon. Browsers: Chrome 116 or newer, Edge, Brave, Opera, Vivaldi and Firefox 128 or newer. Acceptance on real computers is incomplete; this is a setup guide, not a compatibility certificate. [What was tested in which browser](architecture/desktop.md#browsers) Eclipse is unsigned prototype software; only proceed through a SmartScreen warning after verifying the installer source.
+For the stabilized `main` baseline (`cad9266`): Windows 11 x64, and an early version for macOS on Apple Silicon. Browsers: Chrome 116 or newer, Edge, Brave, Opera, Vivaldi and Firefox 128 or newer. Acceptance on real computers is incomplete; this is a setup guide, not a compatibility certificate. See [browser evidence](architecture/desktop.md#browsers) and [current status](requirements.md#post-stabilization-baseline). The concurrent macOS port is outside this guide until reviewed. Eclipse is unsigned prototype software; only proceed through a SmartScreen warning after verifying the installer source.
 
 ## Install
 
@@ -25,10 +25,10 @@ If you already loaded the extension from a repository folder, remove that copy f
 
 Eclipse does not include a model. Open **Settings → AI**:
 
-- **Download a model** lists five models that were tested for this purpose. Eclipse shows which of them run on your GPU, on the CPU or not at all. Qwen3.5-4B is recommended (2.7 GB). The download comes from Hugging Face, can be stopped and continued, and is checked before use. This is the only time Eclipse uses the internet.
+- **Download a model** lists five models with historical evaluation results. Eclipse estimates which fit on your GPU, shared with the CPU, or on the CPU; this is not measured compatibility. Qwen3.5-4B Q4_K_M is recommended (about 2.7 GB for the offered GGUF). The user-requested download contacts Hugging Face for public metadata and model bytes, can be stopped and continued, and is checked before use. There is no telemetry or remote assessment. Build/install dependencies, including WebView2 when absent, may require separate downloads.
 - **Choose GGUF file** takes a chat model you already have. Check its publisher and license. Its quality is unknown to Eclipse.
 
-As a rough guide, at the default context: Qwen3.5-4B needs about 3.6 GB of free RAM on the CPU, the 8B and 9B models about 6 GB. On a dedicated GPU that holds the whole model, most of this is GPU memory instead, and 600 MB of free RAM are enough to load it while Eclipse runs, or 850 MB before Eclipse is started. These are estimates and results without a GPU, not guarantees.
+As a rough guide, at the default context: Qwen3.5-4B needs about 3.6 GB of free RAM on the CPU, the 8B and 9B models about 6 GB. When a dedicated GPU holds the whole model, the runtime admission threshold is 600 MB of free RAM while Eclipse runs. About 850 MB before starting Eclipse combines that threshold with one owner's roughly 250 MB application observation. These are configuration-dependent estimates and limited measurements, not guaranteed requirements for every model or driver; see [memory evidence](../tests/manual/phase-ii-validation.md#memory-with-a-dedicated-gpu).
 
 Memory and performance depend on model, quantization, runtime/backend, context and other applications. Eclipse estimates system RAM and dedicated VRAM separately; integrated/unified/shared memory is not an additional VRAM budget. No verified minimum memory or GPU-family guarantee is established here. CPU-only and GPU/split mechanisms exist but require native validation. Keep drivers compatible with the pinned runtime. Without a model, deterministic blocklists still work. **GPU only** never runs on the CPU alone; it shows an error instead.
 
@@ -41,6 +41,8 @@ Memory and performance depend on model, quantization, runtime/backend, context a
 **Schedules** start sessions at fixed times. If no task is declared then, Eclipse opens its window and asks for one, and ordinary websites and applications wait. **Skip this session** is always possible. Turn on **Start Eclipse when you sign in** for schedules.
 
 **Applications**: under **Settings → Applications** you can allow Eclipse to see which program is in front, and separately to read window titles. During sessions, Eclipse then minimizes programs that do not fit. It never closes them. A small label such as "Checking Steam…" shows when an application is checked. Known applications show none. The window of Eclipse says why the last application stayed open. Chats, assistants and notes can only be judged with their window title. Email programs and password managers are never read or judged; add them to **Blocked applications** if they distract you. On macOS, titles also need the Accessibility permission of the system; without it, Eclipse hides the whole application.
+
+The owner confirms reliable enforcement during focus sessions, but application classification is less accurate than website classification because there is less context. A program remaining open can reflect an uncertain or failed assessment, not failure of the minimizing mechanism. The [open privacy findings](requirements.md#open-audit-findings) also qualify heading visibility and private runtime-state cleanup; this guide is not a claim that every intended guarantee has passed acceptance.
 
 **Browsers without the extension**: with the permission for applications, Eclipse minimizes such a browser during a session after 20 seconds. Choose **Set up** to use it for 5 minutes and add the extension, or add the browser to **Allowed applications**.
 
@@ -64,13 +66,13 @@ npm ci
 npm run bundle
 ```
 
-For the optional CUDA backend, run `scripts/build-cuda.ps1` with PowerShell 7 first. It needs Visual Studio 2022, CMake, network access and substantial build disk/time; inspect the script and `runtime.json` for pinned toolchain/download details. Without this build, the bundle collector warns that CUDA is absent and includes the official Vulkan/CPU runtime. Actual device execution still needs verification.
+For the optional CUDA backend, run `scripts/build-cuda.ps1` with PowerShell 7 first. It needs Visual Studio 2022, CMake, Git, Ninja, network access and substantial build disk/time; inspect the script and `runtime.json` for pinned toolchain/download details. Without this build, the bundle collector warns that CUDA is absent and includes the official Vulkan/CPU runtime. Actual device execution still needs verification.
 
 On a Mac with Apple Silicon, install Rust, Node.js and the Xcode command line tools, and use `npm run bundle:mac` instead. The application is in `apps/desktop/build/release/bundle/macos`.
 
 `npm run build:firefox` writes the extension for Firefox to `apps/desktop/build/firefox-extension`.
 
-The installer is in `apps/desktop/build/release/bundle/nsis`. Bundling downloads the runtime named in `runtime.json`, verifies its SHA-256 and collects native-host, extension and runtime resources; it does not download a model. It also locates the redistributable Visual C++ runtime in Visual Studio. To use your own runtime folder, run `npm run prepare:bundle -- --runtime "<folder with llama-server.exe>"`, then `npm run tauri -- build --config src-tauri/tauri.bundle.conf.json`. Building/installing requires dependencies/network access and is not part of documentation-only Stage 1.
+The installer is in `apps/desktop/build/release/bundle/nsis`. Default bundling downloads the pinned runtime archive named in `runtime.json`, verifies its SHA-256 and collects native-host, extension and runtime resources; it does not download a model. It also locates the redistributable Visual C++ runtime in Visual Studio. To use your own runtime folder, run `npm run prepare:bundle -- --runtime "<folder with llama-server.exe>"`, then `npm run tauri -- build --config src-tauri/tauri.bundle.conf.json`. The override bypasses the pinned archive download/check and needs independently verified provenance. Building/installing requires dependencies/network access and is outside this documentation-only audit. See [third-party redistribution caveats](../apps/desktop/THIRD-PARTY.md).
 
 For development, `npm run dev` builds the host and launches Tauri/Vite. Load the canonical extension and verify/repair native registration; development startup alone does not prove a connection or supply a selected model/runtime.
 
@@ -85,9 +87,10 @@ For development, `npm run dev` builds the host and launches Tauri/Vite. Load the
 | `npm run ui:check` / `npm run ui:build` | `apps/desktop` | TypeScript checking / desktop frontend build, after `npm ci` |
 | `npm run test:browser` | root | Chromium extension/host/headless-engine/UI workflows; requires Rust, separately installed Playwright/Chromium and built desktop UI |
 | the same with `ECLIPSE_CHROMIUM=<program>` | root | The same in Edge or another Chromium browser |
-| the same with `ECLIPSE_FIREFOX` and `ECLIPSE_GECKODRIVER` | root | Also the tests in Firefox (Linux), which are skipped without both programs |
+| the same with `ECLIPSE_FIREFOX` and `ECLIPSE_GECKODRIVER`, or both programs on PATH | root | Also the tests in Firefox (Linux only); skipped without the required programs |
 | `ECLIPSE_TEST_HUGGING_FACE=1 cargo test --locked -p eclipse-core --features mock-provider --test library` | `apps/desktop` | Also receives the first megabytes of each model from Hugging Face |
 | `python evaluations/test_evaluate_models.py` | root | Evaluation-tool regression tests, not model accuracy or production inference |
+| `python evaluations/test_measure_app_memory.py` | root | Simulated memory-measurement-tool regressions, not real desktop memory acceptance |
 | `python evaluations/cpu-only/test_evaluate_cpu.py` | root | CPU evaluation-tool regressions; see its README for platform/dependency prerequisites |
 
 To provision browser tests when explicitly authorized, use the CI-pinned Playwright version from the repository root:
@@ -117,7 +120,7 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 | AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, or choose a smaller model. The limits under **Advanced** can be lowered; the one for RAM does not apply while a dedicated GPU holds the whole model. |
 | Websites stay open during a session | Look at the button of the extension: "!" means that Eclipse cannot check pages now, "…" that the model is loading. The page, the popup and the main window of Eclipse say why. |
 | Page checks take too long | Use the GPU, a smaller model, or a longer limit. |
-| A page is not checked | A check needs a session, a clear task and the permission to read pages. Private sites, the whitelist and pages with a password field are skipped. Reload pages that were open before the extension was installed. The popup shows the reason. |
+| A page is not checked | A check needs a session, a clear task and page-reading permission. Private sites, the whitelist and visible password/OTP fields skip collection; unavailable visibility APIs also skip it. Reload pages open before installation. The popup shows the reason. |
 | A website stays blocked without a session | Check the older blocking switch in the extension popup if it is shown, and **Also block outside sessions** and **Limits** in Eclipse. |
 | A program is minimized again and again | It is on your list, its limit is used up, or it does not fit your task. The window of Eclipse says which. Add it to **Allowed applications**, or explain it there. |
 | A limit says **Not tracked** | Connect the browser, or allow Eclipse to see the program in front. Time before that is not counted. |
