@@ -166,7 +166,7 @@ function statusPanel() {
       button("stop", gate.scheduleId ? "Skip this session" : "Cancel", () => act("stopSession"))),
     !session && (!gate || gate.open) && h("p", { class: "hint" }, state.nextSchedule
       ? `Next focus session: ${new Date(state.nextSchedule).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}.` : "No focus session is running."),
-    h("div", { class: "row between" }, h("span", { class: "hint" }, `Eclipse ${state.version}`), h("button", { type: "button", class: "link", id: "quit", onclick: backend.quit }, "Quit Eclipse")));
+    h("div", { class: "row between" }, h("span", { class: "hint" }, `Eclipse ${state.version}`), h("button", { type: "button", class: "link", id: "quit", disabled: !state.canQuit, onclick: backend.quit }, state.canQuit ? "Quit Eclipse" : "Quit Eclipse (after the focus session)")));
 }
 
 function restrictionBox() {

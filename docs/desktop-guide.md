@@ -53,7 +53,7 @@ A small arrow above the middle of the taskbar or Dock opens the **chatbar**.
 
 **Without a focus session** nothing is checked by AI. If you turn on **Keep AI evaluation active outside focus sessions** under **Blocking**, you always declare what you do, also something recreational, and what does not belong to it is blocked.
 
-Closing the settings keeps Eclipse running. **Quit Eclipse** in the menu of the tray icon ends every restriction and the AI runtime. If you used the blocking switch of an earlier version, the extension popup still shows it and offers **Move to Eclipse**. After a redirect to the block page, enter the address again.
+Closing the settings keeps Eclipse running. **Quit Eclipse** in the menu of the tray icon ends every restriction and the AI runtime. During a focus session, it is not available: end or skip the session first. Task Manager, Force Quit, signing out and shutting down always work. If you used the blocking switch of an earlier version, the extension popup still shows it and offers **Move to Eclipse**. After a redirect to the block page, enter the address again.
 
 Use synthetic pages for tests, and never send real page content to external AI services.
 

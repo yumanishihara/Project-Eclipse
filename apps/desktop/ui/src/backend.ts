@@ -49,7 +49,7 @@ export interface CatalogModel {
 export interface Download { key: string; phase: "preparing" | "downloading" | "waiting" | "verifying" | "failed"; received: number; total: number; message: string | null }
 export interface Snapshot {
   version: string; platform: string; now: number; onboarded: boolean; notice: string | null; tasks: Task[]; session: Session | null;
-  gate: Gate | null; checkingTask: boolean; verdict: Verdict | null; news: { number: number; text: string } | null; locked: boolean; problem: string | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; models: CatalogModel[]; download: Download | null; restriction: Restriction | null; applicationCheck: { name: string; text: string } | null;
+  gate: Gate | null; checkingTask: boolean; canQuit: boolean; verdict: Verdict | null; news: { number: number; text: string } | null; locked: boolean; problem: string | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; models: CatalogModel[]; download: Download | null; restriction: Restriction | null; applicationCheck: { name: string; text: string } | null;
   schedules: Schedule[]; nextSchedule: number | null; overrides: Override[]; blocked: BlockedPage[]; settings: Settings;
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
   memory: { ramTotalMib: number; ramAvailableMib: number; vramFreeMib: number | null; vramTotalMib: number | null; pressure: "normal" | "warning" | "critical" | null };
@@ -88,7 +88,7 @@ export const installUpdate = () => invoke<void>("install_update");
 /** The window around the chevron or the chatbar takes the size of its content. */
 export const resizeBar = (width: number, height: number, focus: boolean) => invoke<void>("resize_bar", { width, height, focus });
 export const resizeSession = (width: number, height: number) => invoke<void>("resize_session", { width, height });
-export interface Message { kind: "loading" | "accepted" | "rejected"; text: string }
+export interface Message { kind: "loading" | "accepted" | "rejected" | "quit"; text: string }
 export const showMessage = (message: Message | null) => invoke<void>("show_message", { message });
 export const message = () => invoke<Message | null>("message");
 

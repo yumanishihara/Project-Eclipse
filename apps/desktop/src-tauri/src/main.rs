@@ -240,7 +240,13 @@ async fn release(app: &AppHandle) {
     tokio::time::sleep(Duration::from_millis(250)).await;
 }
 
+/// Every ordinary way to quit leads here: the menus, Command-Q, the chatbar and the Dock. Updates
+/// have the same condition. Nothing holds up the system or the end of the process by force.
 fn close(app: AppHandle) {
+    if !app.state::<Arc<Engine>>().can_quit() {
+        windows::explain(&app, "quit", "Eclipse can be quit when the focus session is over.");
+        return;
+    }
     if CLOSING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -328,6 +334,20 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     });
 
     windows::tray(&handle)?;
+    #[cfg(target_os = "macos")]
+    {
+        let (app, engine) = (handle.clone(), engine.clone());
+        let asked = platform::ask_before_quitting(move || {
+            let allowed = CLOSING.load(Ordering::SeqCst) || engine.can_quit();
+            if !allowed {
+                close(app.clone());
+            }
+            allowed
+        });
+        if !asked {
+            eprintln!("macOS does not ask Eclipse before quitting it.");
+        }
+    }
     let hidden = std::env::args().any(|argument| argument == HIDDEN) && engine.snapshot().onboarded;
     #[cfg(target_os = "macos")]
     windows::show_in_dock(&handle, false);
@@ -350,7 +370,7 @@ fn on_mac_event(app: &AppHandle, event: RunEvent) {
         RunEvent::WindowEvent { event: tauri::WindowEvent::Destroyed, label, .. } if label == "settings" => {
             windows::show_in_dock(app, false);
         }
-        // "Quit" in the Dock and signing out do not ask before. Restrictions must end there too.
+        // "Quit" in the Dock outside of a session, and signing out. Restrictions must end there too.
         RunEvent::Exit if !CLOSING.swap(true, Ordering::SeqCst) => {
             let limit = Duration::from_secs(3);
             let _ = tauri::async_runtime::block_on(async { tokio::time::timeout(limit, release(app)).await });

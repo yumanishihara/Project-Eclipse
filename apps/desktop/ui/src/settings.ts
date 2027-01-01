@@ -32,7 +32,7 @@ function welcome() {
     h("p", {}, "You tell Eclipse what you are working on. Until you are done, it blocks the websites and applications that do not belong to it. For that, Eclipse has to see what you use."),
     h("h2", {}, "What you agree to"),
     h("ul", {}, ...PRIVACY.map((text) => h("li", {}, text))),
-    h("p", {}, "Eclipse starts when you sign in and keeps browsers minimized that do not have its extension. You can change the start in the settings, end a session or quit Eclipse at any time."),
+    h("p", {}, "Eclipse starts when you sign in and keeps browsers minimized that do not have its extension. You can change the start in the settings, end a session at any time and then quit Eclipse."),
     h("div", { class: "row" },
       button("agree", "Agree and continue", async () => { if (await act("finishOnboarding", { consent: true })) { await load(); await view.refresh(true); } }, { primary: true }),
       button("decline", "Quit Eclipse", backend.quit)));

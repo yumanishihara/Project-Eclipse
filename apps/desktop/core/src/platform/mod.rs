@@ -5,6 +5,8 @@
 
 #[cfg(target_os = "macos")]
 mod macos_desktop;
+#[cfg(target_os = "macos")]
+mod macos_quit;
 #[cfg(unix)]
 #[path = "unix.rs"]
 mod system;
@@ -18,6 +20,9 @@ mod windows_indicator;
 
 #[cfg(windows)]
 pub use windows_indicator::{set_dark, show_indicator};
+
+#[cfg(target_os = "macos")]
+pub use macos_quit::ask_before_quitting;
 
 /// Tests with real windows run one after the other, because there is only one foreground.
 #[cfg(all(test, windows))]

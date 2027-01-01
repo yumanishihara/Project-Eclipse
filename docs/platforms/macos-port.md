@@ -11,6 +11,7 @@ The application is the same Tauri 2 and Rust program as on Windows. Sessions, de
 | Place | Content |
 | --- | --- |
 | `core/src/platform/macos_desktop.rs` | Application in front, titles, minimizing and hiding, permission |
+| `core/src/platform/macos_quit.rs` | The question of macOS before quitting, for example from the Dock |
 | `core/src/platform/unix.rs` | Messaging between processes, memory, llama.cpp as a child process, browser folders |
 | `core/src/inference/resources.rs` | Rules for a GPU that shares its memory (`is_unified`, `Pressure`) |
 | `src-tauri/src/main.rs` | Dock, menu, quitting, disk image |
@@ -215,7 +216,9 @@ Note the model, chip, memory and version of macOS. Use tasks and pages without p
 - [ ] An unsaved document is unchanged after this.
 - [ ] Finder, Dock, System Settings, Activity Monitor, VoiceOver and the window to force applications to quit are never hidden.
 - [ ] Taking the permission away during a session causes no error.
-- [ ] Ending the session, quitting with Command-Q, quitting from the Dock and signing out end every restriction at once.
+- [ ] During a session, and while a schedule waits for a task: **Quit Eclipse** in the menu of the icon is disabled and says why. Command-Q with the settings open, and **Quit** in the Dock, show an explanation, and Eclipse goes on.
+- [ ] Directly after the session, all three work and end every restriction at once.
+- [ ] During a session, signing out, restarting and shutting down are not held up. Force Quit ends Eclipse, `llama-server` and every cover, and it does not start again by itself.
 
 **Model**
 

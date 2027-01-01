@@ -1125,6 +1125,40 @@ async fn a_schedule_without_a_task_waits_and_can_always_be_skipped() {
 }
 
 #[tokio::test]
+async fn eclipse_can_be_quit_only_outside_of_sessions() {
+    let fixture = Fixture::empty();
+    let can_quit = || {
+        assert_eq!(fixture.engine.can_quit(), fixture.engine.snapshot().can_quit);
+        fixture.engine.can_quit()
+    };
+    assert!(can_quit());
+    // Started by hand, ended by the user and by its time.
+    for by_time in [false, true] {
+        fixture.act(UiAction::AddTask { title: format!("Study biology {by_time}") });
+        fixture.act(UiAction::StartSession { minutes: 25 });
+        let session = fixture.engine.snapshot().session.unwrap();
+        assert!(!can_quit());
+        if by_time {
+            fixture.engine.tick_at(session.ends_at.unwrap() + 1000);
+        } else {
+            fixture.act(UiAction::StopSession {});
+        }
+        assert!(can_quit());
+    }
+    if all_day_is_over() {
+        return;
+    }
+    // By a schedule: also while it waits for a task, which can be skipped.
+    fixture.act(UiAction::RemoveAllTasks {});
+    fixture.act(UiAction::SaveSchedule { schedule: all_day() });
+    assert!(fixture.engine.snapshot().session.is_none() && !can_quit());
+    fixture.act(UiAction::AddTask { title: "Study biology".into() });
+    assert!(fixture.engine.snapshot().session.unwrap().schedule_id.is_some() && !can_quit());
+    fixture.act(UiAction::StopSession {});
+    assert!(can_quit());
+}
+
+#[tokio::test]
 async fn a_schedule_continues_with_a_task_and_after_a_restart() {
     if all_day_is_over() {
         return;

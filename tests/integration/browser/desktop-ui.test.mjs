@@ -213,6 +213,19 @@ test("a task is checked, can be cancelled, and is accepted or rejected", async (
   await until(async () => await message.locator("button").count() === 0, "gone after a second");
 });
 
+test("a refused request to quit is explained", async () => {
+  const box = await open("message", { width: 260, height: 300 });
+  message = { kind: "quit", text: "Eclipse can be quit when the focus session is over." };
+  await emit("message-changed");
+  await box.getByRole("alert").getByText("Session active").waitFor();
+  await shot(box, "message-quit");
+  await box.getByRole("alert").click();
+  await until(() => message === null, "dismissed");
+  await emit("message-changed"); // The one of the click is through then too.
+  await box.close();
+  delete windows.message;
+});
+
 test("a rejected task can be used anyway", async () => {
   await backend.action("stopSession");
   await changed();
@@ -259,12 +272,18 @@ test("the panel shows the state and ends the session", async () => {
   await panel.getByText("No browser connected").waitFor();
   await eventually(() => panel.getByText("AI model is ready").isVisible(), "the model is loaded");
   await shot(bar, "panel");
+  const quit = bar.locator("#quit");
+  assert.deepEqual([await quit.isDisabled(), await quit.textContent()], [true, "Quit Eclipse (after the focus session)"]);
   const before = (await state()).session.endsAt;
   await bar.locator("#extend").click();
   await until(async () => (await state()).session.endsAt === before + 15 * 60000, "extended");
   await bar.locator("#stop").click();
   await until(async () => (await state()).session === null, "ended");
   await changed();
+  await eventually(() => quit.isEnabled(), "quitting works again");
+  assert.equal(await quit.textContent(), "Quit Eclipse");
+  await quit.click();
+  await until(() => calls.some(({ command }) => command === "quit"), "the request to quit");
   await bar.locator("#light").click();
   assert.equal(await panel.count(), 0);
 });

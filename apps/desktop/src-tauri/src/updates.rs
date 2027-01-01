@@ -169,8 +169,7 @@ pub async fn install_update(
     engine: State<'_, Arc<Engine>>,
     state: State<'_, Updates>,
 ) -> Result<(), String> {
-    let snapshot = engine.snapshot();
-    if snapshot.session.is_some() || snapshot.gate.is_some_and(|gate| !gate.open) {
+    if !engine.can_quit() {
         return Err("Eclipse can be updated after the focus session.".into());
     }
     let ready = {

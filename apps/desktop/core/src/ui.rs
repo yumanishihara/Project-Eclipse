@@ -329,6 +329,8 @@ pub struct Snapshot {
     pub gate: Option<Gate>,
     /// A task from the chatbar is being checked.
     pub checking_task: bool,
+    /// No session is running, and none of a schedule waits for its task.
+    pub can_quit: bool,
     pub verdict: Option<Verdict>,
     pub news: Option<News>,
     /// Settings that would weaken the running focus session cannot be changed.

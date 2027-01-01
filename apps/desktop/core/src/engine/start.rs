@@ -132,6 +132,11 @@ impl Inner {
         Some(Gate { state: self.gate_state(), minutes, schedule_id, ends_at, open, covered: pending.covered })
     }
 
+    pub(super) fn can_quit(&self) -> bool {
+        let scheduled = self.pending.as_ref().is_some_and(|pending| matches!(pending.start, Start::Scheduled { .. }));
+        self.state.session.is_none() && !scheduled
+    }
+
     /// AI is only asked about tasks while a session starts or runs.
     pub(super) fn task_to_check(&self) -> Option<&Task> {
         if self.closing || (self.pending.is_none() && self.state.session.is_none()) {

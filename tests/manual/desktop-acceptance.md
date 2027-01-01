@@ -28,9 +28,11 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] With no window open, a page is still checked, a schedule still starts, and a limit still counts.
 - [ ] Clicking the tray icon opens the chatbar. Starting Eclipse a second time does too.
 - [ ] **Quit Eclipse** ends `eclipse-desktop.exe` and `llama-server.exe` and releases rules and overlays. Popup blocking stays as it was.
-- [ ] Ending `eclipse-desktop.exe` in Task Manager also ends `llama-server.exe`.
+- [ ] During a session started by hand, one of a schedule, and while a schedule waits for its task: **Quit Eclipse** in the menu of the tray icon and in the status panel is disabled and says why. It works again directly after the session ended, was skipped or ran out.
+- [ ] During a session, closing the settings and Alt+F4 in the chatbar end neither Eclipse nor the blocking.
+- [ ] Ending `eclipse-desktop.exe` in Task Manager works during a session, also ends `llama-server.exe` and every cover, and Eclipse does not start again by itself. In the browser, overlays disappear, and the blocklist ends with the session, at most 30 minutes later.
 - [ ] Autostart starts Eclipse in the tray after signing in, without the settings.
-- [ ] Shutting down and signing out are not delayed. After the next start, a session that has not ended continues.
+- [ ] Shutting down, restarting and signing out are not delayed, also not during a session. After the next start, a session that has not ended continues.
 - [ ] The chatbar and the settings are usable at 100% and 200% scaling, in light and dark mode, with the keyboard and with Narrator.
 
 ### 3. Browser

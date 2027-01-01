@@ -25,6 +25,20 @@ picture() { screencapture -x "$shots/$1.png" 2>/dev/null || echo "NOT TESTED: no
 process() { pgrep -f "$1/Contents/MacOS/eclipse-desktop" || true; }
 runs() { [ -n "$(process "$app")" ]; }
 until_true() { for _ in $(seq 1 "$2"); do if eval "$1"; then return 0; fi; sleep 0.5; done; fail "timed out: $1"; }
+# As "Quit" in the Dock. During a session, macOS reports that Eclipse refused.
+quit() { osascript -e "quit app id \"com.project-eclipse.desktop\"" 2>&1 || true; }
+# The same request with the reason that macOS adds when the user signs out. Nobody is signed out.
+sign_out() {
+  osascript -l JavaScript >/dev/null <<'JAVASCRIPT'
+ObjC.import("Foundation");
+const code = (text) => [...text].reduce((number, letter) => number * 256 + letter.charCodeAt(0), 0);
+const kind = $.NSAppleEventDescriptor;
+const event = kind.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
+  code("aevt"), code("quit"), kind.descriptorWithBundleIdentifier("com.project-eclipse.desktop"), -1, 0);
+event.setAttributeDescriptorForKeyword(kind.descriptorWithTypeCode(code("logo")), code("why?"));
+event.sendEventWithOptionsTimeoutError(1, 10, null);
+JAVASCRIPT
+}
 # "Foreground" has a place in the Dock, "UIElement" has not.
 kind() { lsappinfo info -only ApplicationType "$(lsappinfo find bundleid=com.project-eclipse.desktop | head -1)" | tr -d '"' | cut -d= -f2; }
 windows() { osascript -e "tell application \"System Events\" to count windows of (first process whose bundle identifier is \"com.project-eclipse.desktop\")" 2>/dev/null || echo unknown; }
@@ -87,7 +101,7 @@ else
 fi
 
 echo "--- Quitting during a session"
-osascript -e "quit app id \"com.project-eclipse.desktop\""
+quit
 until_true '! runs' 20
 python3 - "$state" "${ECLIPSE_TEST_MODEL:-}" <<'PYTHON'
 import json, sys, time
@@ -107,11 +121,17 @@ sleep 2
 echo "Hidden start: $(kind), windows: $(windows)"
 if [ -n "${ECLIPSE_TEST_MODEL:-}" ]; then until_true 'pgrep -f "$app/Contents/Resources/runtime/llama-server" >/dev/null' 60; fi
 picture hidden-start
-osascript -e "quit app id \"com.project-eclipse.desktop\""
+quit
+sleep 1
+picture quit-refused
+sleep 3
+runs || fail "An ordinary request ended Eclipse during a session."
+echo "TESTED: quitting during a session is refused."
+sign_out
 until_true '! runs' 20
 sleep 1
 if pgrep -f "$app/Contents/Resources/runtime/llama-server"; then fail "The model still runs after quitting."; fi
-echo "TESTED: quitting ended the model too."
+echo "TESTED: signing out ends Eclipse during a session, and the model too."
 
 echo "--- The chatbar and a schedule without a task"
 open "$app"
@@ -119,7 +139,7 @@ until_true runs 20
 sleep 8
 echo "With the chatbar: $(kind), windows: $(windows)"
 picture chatbar
-osascript -e "quit app id \"com.project-eclipse.desktop\""
+sign_out
 until_true '! runs' 20
 cp "$state" "$state.session"
 python3 - "$state" <<'PYTHON'
@@ -149,8 +169,27 @@ if osascript -e 'tell application "System Events" to keystroke "Write a report a
 else
   echo "NOT TESTED: this computer does not allow to press keys."
 fi
-osascript -e "quit app id \"com.project-eclipse.desktop\""
+sign_out
 until_true '! runs' 20
+cp "$state.session" "$state"
+
+echo "--- The end of a session"
+python3 - "$state" <<'PYTHON'
+import json, sys, time
+state = json.load(open(sys.argv[1]))
+state["session"]["endsAt"] = int(time.time() * 1000) + 20000
+json.dump(state, open(sys.argv[1], "w"))
+PYTHON
+open "$app" --args --hidden
+until_true runs 20
+sleep 5
+quit
+sleep 3
+runs || fail "An ordinary request ended Eclipse during a session."
+sleep 15
+quit
+until_true '! runs' 20
+echo "TESTED: after a session, quitting works again."
 mv "$state.session" "$state"
 
 echo "--- After a crash"

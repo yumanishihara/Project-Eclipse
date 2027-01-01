@@ -26,7 +26,7 @@ const MARGIN: f64 = 16.0;
 const NOTICE_HEIGHT: f64 = 84.0;
 const MESSAGE: (f64, f64) = (260.0, 300.0);
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     kind: String,
     text: String,
@@ -49,7 +49,8 @@ struct Inner {
     page: String,
     state: Option<Snapshot>,
     theme: Option<eclipse_core::model::Appearance>,
-    stop: Option<MenuItem<Wry>>,
+    /// Of the tray icon: the session and quitting.
+    items: Option<(MenuItem<Wry>, MenuItem<Wry>)>,
 }
 
 #[derive(Default)]
@@ -141,7 +142,30 @@ pub fn open(app: &AppHandle) {
 // ----- Result of a check -----
 
 #[tauri::command]
-pub async fn show_message(app: AppHandle, stage: State<'_, Stage>, message: Option<Message>) -> Result<(), String> {
+pub async fn show_message(app: AppHandle, message: Option<Message>) -> Result<(), String> {
+    present(&app, message)
+}
+
+/// Says for a few seconds why something did not happen. A check that is running is shown again.
+pub fn explain(app: &AppHandle, kind: &str, text: &str) {
+    let notice = Some(Message { kind: kind.into(), text: text.into() });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let current = || app.state::<Stage>().lock().message.clone();
+        let before = current();
+        if before == notice {
+            return;
+        }
+        let _ = present(&app, notice.clone());
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        if current() == notice {
+            let _ = present(&app, before.filter(|message| message.kind == "loading"));
+        }
+    });
+}
+
+fn present(app: &AppHandle, message: Option<Message>) -> Result<(), String> {
+    let stage = app.state::<Stage>();
     let shown = message.is_some();
     {
         let mut inner = stage.lock();
@@ -151,10 +175,12 @@ pub async fn show_message(app: AppHandle, stage: State<'_, Stage>, message: Opti
     let show = || {
         let window = match app.get_webview_window("message") {
             Some(window) => window,
-            None if shown => surface(&app, "message", "message.html").focusable(false).build()?,
+            None if shown => surface(app, "message", "message.html").focusable(false).build()?,
             None => return Ok(()),
         };
-        let Some(screen) = screen(&app).filter(|_| shown) else { return window.set_position(AWAY) };
+        // It may be over already, because creating the window takes a moment.
+        let shown = stage.lock().message.is_some();
+        let Some(screen) = screen(app).filter(|_| shown) else { return window.set_position(AWAY) };
         let (area, size) = (screen.work_area(), pixels(MESSAGE, screen.scale_factor()));
         window.set_size(size)?;
         window.set_position(PhysicalPosition::new(
@@ -319,6 +345,15 @@ fn is_covered(state: &Snapshot) -> bool {
 
 fn arrange(app: &AppHandle, state: &Snapshot) -> tauri::Result<()> {
     let stage = app.state::<Stage>();
+    // First, so that a problem with a window never leaves a wrong menu.
+    let items = stage.lock().items.clone();
+    if let Some((stop, quit)) = items {
+        let scheduled = state.gate.as_ref().is_some_and(|gate| !gate.open);
+        stop.set_enabled(state.session.is_some() || scheduled)?;
+        stop.set_text(if scheduled { "Skip this session" } else { "End session" })?;
+        quit.set_enabled(state.can_quit)?;
+        quit.set_text(if state.can_quit { "Quit Eclipse" } else { "Quit Eclipse (after the focus session)" })?;
+    }
     paint(app, &stage, state);
     let bar = app.get_webview_window("bar").is_some();
     if state.onboarded && !bar {
@@ -342,12 +377,6 @@ fn arrange(app: &AppHandle, state: &Snapshot) -> tauri::Result<()> {
             window.destroy()?;
         }
         _ => {}
-    }
-    let stop = stage.lock().stop.clone();
-    if let Some(stop) = stop {
-        let scheduled = state.gate.as_ref().is_some_and(|gate| !gate.open);
-        stop.set_enabled(state.session.is_some() || scheduled)?;
-        stop.set_text(if scheduled { "Skip this session" } else { "End session" })?;
     }
     Ok(())
 }
@@ -488,14 +517,15 @@ pub fn follow(app: &AppHandle, engine: &Arc<Engine>) {
 /// The way to everything important that works even if a window does not.
 pub fn tray(app: &AppHandle) -> tauri::Result<()> {
     let stop = MenuItemBuilder::with_id("stop", "End session").enabled(false).build(app)?;
+    let quit = MenuItemBuilder::with_id("quit", "Quit Eclipse").build(app)?;
     let menu = MenuBuilder::new(app)
         .item(&MenuItemBuilder::with_id("open", "Open Eclipse").build(app)?)
         .item(&MenuItemBuilder::with_id("settings", "Settings").build(app)?)
         .item(&stop)
         .separator()
-        .item(&MenuItemBuilder::with_id("quit", "Quit Eclipse").build(app)?)
+        .item(&quit)
         .build()?;
-    app.state::<Stage>().lock().stop = Some(stop);
+    app.state::<Stage>().lock().items = Some((stop, quit));
     let mut tray = TrayIconBuilder::with_id("eclipse")
         .tooltip("Eclipse")
         .menu(&menu)

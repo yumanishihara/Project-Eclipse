@@ -861,6 +861,7 @@ impl Engine {
             session: state.session.clone(),
             gate: inner.gate(),
             checking_task: inner.declared.is_some(),
+            can_quit: inner.can_quit(),
             verdict: inner.verdict.clone(),
             news: inner.news.clone(),
             locked: inner.locked(),
@@ -1376,6 +1377,11 @@ impl Engine {
     pub fn set_notice(&self, notice: String) {
         self.lock().notice = Some(notice);
         self.changes.send_modify(|count| *count += 1);
+    }
+
+    /// Whether an ordinary request may quit Eclipse. The session can always be ended or skipped.
+    pub fn can_quit(&self) -> bool {
+        self.lock().can_quit()
     }
 
     /// Tells the browser to stop enforcing and ends the AI runtime. A running session

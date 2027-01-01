@@ -98,8 +98,8 @@ def start(folder, **settings):
 def click(process):
     """The chevron or the chatbar is the lowest window in the middle."""
     places = [place for place in windows(process) if abs(place[0] + place[2] - WIDTH) < 60]
-    left, _, right, bottom = max(places, key=lambda place: place[3])
-    user.SetCursorPos((left + right) // 2, bottom - 14)
+    left, top, right, bottom = max(places, key=lambda place: place[3])
+    user.SetCursorPos((left + right) // 2, bottom - min(bottom - top, 60) // 2)
     user.mouse_event(2, 0, 0, 0, 0)
     user.mouse_event(4, 0, 0, 0, 0)
     time.sleep(0.3)
@@ -156,5 +156,51 @@ def many_tasks():
     print(f"TESTED: {rounds} tasks, one after the other.")
 
 
+def only_by_force():
+    """During a session, closing every window ends nothing. Signing out and Task Manager still work."""
+    folder = tempfile.mkdtemp(prefix="eclipse-")
+    process = start(folder, alwaysShowChatbar=True)
+    try:
+        click(process)
+        write("write a report")
+        press(ENTER)
+        time.sleep(3)
+        with open(os.path.join(folder, "state.json"), encoding="utf-8") as file:
+            if not json.load(file)["session"]:
+                sys.exit("FAILED: the session did not begin.")
+        handles = []
+        owner = ctypes.c_ulong()
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def add(handle, _):
+            user.GetWindowThreadProcessId(ctypes.c_void_p(handle), ctypes.byref(owner))
+            if owner.value == process.pid:
+                handles.append(handle)
+            return True
+
+        user.EnumWindows(add, None)
+        answer = ctypes.c_size_t()
+        for handle in handles:
+            # WM_QUERYENDSESSION: Windows asks whether it may sign out.
+            sent = user.SendMessageTimeoutW(ctypes.c_void_p(handle), 0x11, None, None, 2, 5000, ctypes.byref(answer))
+            if not sent or not answer.value:
+                sys.exit("FAILED: a window holds up signing out.")
+        for handle in handles:
+            user.PostMessageW(ctypes.c_void_p(handle), 0x10, None, None)  # WM_CLOSE
+        time.sleep(4)
+        if process.poll() is not None:
+            sys.exit("FAILED: closing the windows ended Eclipse.")
+        print(f"Afterwards, {len(handles)} windows were asked to close: {windows(process)}", flush=True)
+    finally:
+        process.kill()  # As "End task" in Task Manager.
+    process.wait(10)
+    time.sleep(5)
+    left = subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
+    if "eclipse-desktop" in left or "llama-server" in left:
+        sys.exit("FAILED: something runs after the end by force.")
+    print("TESTED: closing windows does not end a session, and the end by force does.")
+
+
 results_disappear()
 many_tasks()
+only_by_force()

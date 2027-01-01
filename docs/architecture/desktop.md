@@ -91,9 +91,12 @@ All of this runs in Rust and does not need a window. Closing the settings destro
 | Event | Result |
 | --- | --- |
 | Settings closed | Eclipse continues |
-| **Quit Eclipse** | Releases every restriction, ends the AI runtime and the process |
-| Sign-out or shutdown | Windows ends the process. The session continues after the next start if its end has not passed |
-| Crash | Runtime termination depends on successful OS lifetime binding; startup currently permits binding failure (AUD-10). The extension releases rules after its lease. Minimized windows can be restored as usual |
+| **Quit Eclipse** outside of a session | Releases every restriction, ends the AI runtime and the process |
+| **Quit Eclipse** during a session, also while a schedule waits for a task | Nothing ends. The item of the tray icon is disabled and says why; Command-Q and the Dock show an explanation for four seconds |
+| Sign-out, restart or shutdown | Never held up, also not during a session. The session continues after the next start if its end has not passed |
+| Crash, Task Manager or Force Quit | Windows and overlays disappear with the process, and nothing starts it again before the next sign-in. Runtime termination depends on successful OS lifetime binding; startup currently permits binding failure (AUD-10). The extension releases rules after its lease. Minimized windows can be restored as usual |
+
+`Engine::can_quit` decides alone, from the same state that enforces the session, and `close` in `src-tauri/src/main.rs` is the only ordinary way out. On macOS, the Dock and scripts do not use the menu of Eclipse, so Eclipse answers the question of macOS before quitting (`core/src/platform/macos_quit.rs`). macOS adds a reason to that question when the user signs out, restarts or shuts down; then the answer is always yes.
 
 ## Decisions
 
@@ -310,7 +313,7 @@ GGUF use depends on application header validation and the selected llama.cpp run
 
 ## Loss of the Connection
 
-- Eclipse is quit: it first publishes a policy without rules, and the extension releases them. Independent popup rules remain unchanged.
+- Eclipse is quit, or the user signs out on macOS: it first publishes a policy without rules, and the extension releases them. Independent popup rules remain unchanged.
 - The connection is lost: overlays of AI and of a waiting session are cleared. The blocklist stays until the end of the session and at most 30 minutes. Used-up limits stay at most 30 minutes and not longer than the day. An alarm checks this once a minute, so the release can be up to about a minute late, or later while the computer sleeps.
 - Chrome refuses a change of its rules: the extension repeats it after 1, 5 and 15 seconds and then once a minute. The popup says so.
 - Eclipse starts again: it continues a session that has not ended.
@@ -328,7 +331,7 @@ GGUF use depends on application header validation and the selected llama.cpp run
 - The named pipe accepts only the same Windows user and no remote clients. Both sides prove that they know a key from the private data folder. Other programs of the same user are not a boundary: they could also read that key.
 - The browser starts the host only for the extension IDs in its registration, and the application checks the ID again.
 - The web view has a strict content security policy and can call only the commands in `src-tauri/src/main.rs`. File paths come from native dialogs.
-- Eclipse can be quit, uninstalled or disabled at any time. This is intentional.
+- During a session, Eclipse cannot be quit by an ordinary click, but the session can be ended or skipped at any time. Ending the process by force, uninstalling and disabling always work. This is intentional.
 
 ## Known Limits
 
