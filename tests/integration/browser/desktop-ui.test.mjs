@@ -223,6 +223,9 @@ test("a rejected task can be used anyway", async () => {
   await bar.locator("#keep").click();
   await started();
   assert.equal((await state()).tasks.find(({ active }) => active).check, "confirmed");
+  // The chatbar closes by itself after a task was accepted.
+  await bar.getByRole("button", { name: "Open Eclipse" }).click();
+  await bar.locator("#light").waitFor();
 });
 
 test("the indicator shows the task and the time", async () => {
