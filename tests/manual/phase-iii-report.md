@@ -48,7 +48,7 @@ Corrected on the way: AUD-01, 02, 05, 06, 08 and 09 in the [register](../../docs
 
 All of them use a simulated model, except the last row. Tests were changed where Phase III changed a rule: sessions need a task, locked settings are changed between sessions, windows have other names. Each of these tests still checks what it checked before. The browser tests of the old main window were replaced by tests of the new windows.
 
-One step of the macOS test failed on an Intel Mac, which Eclipse does not support: it waited for the model after a crash, which did not start. That was a mistake of the test. Its state contained no consent to read pages, so after the task was checked there was nothing left to check and Eclipse loaded no model, as intended. A first correction was wrong and made the test fail on Apple Silicon too. The test now has the consent and a confirmed task, as in real use.
+One step of the macOS test failed on an Intel Mac, which Eclipse does not support: it waited for the model after a crash, which did not start. That was a mistake of the test. Its state contained no consent to read pages, so after the task was checked there was nothing left to check and Eclipse loaded no model, as intended. A first correction was wrong and made the test fail on Apple Silicon too. The test now has the consent and a confirmed task, as in real use, and passes on Apple Silicon. The new run on Intel had not finished when this was written.
 
 The installer test checks that the programs of Eclipse do not need the Visual C++ runtime. It had searched for the names of its files anywhere, and found them in the licenses that are now inside the program. It now looks for names that end like an import.
 
@@ -103,11 +103,11 @@ The installed application on Windows, in the same test on the same kind of virtu
 - On Linux in the background (release build, 20 seconds): about 170 MB and 0.3% of a processor core without a session, about 200 MB and 1.2% during one, without the model. There is no earlier value to compare.
 - The model itself needs the same as before: 3.7 GB for Qwen3.5-4B on a processor, loaded in 2 to 3 s here, with the first answer 7 to 13 s later. It is unloaded 30 s after a session.
 - A website took 4.7 s (median) on 4 processor cores without a GPU, before 5.3 s. That is no improvement by Phase III, but the computer.
-- On virtual Macs with 7 GB and a GPU that cannot calculate everything, Qwen3.5-4B exceeded the limit of 20 s in 1 and in 5 of 30 checks (two runs, median 7.9 and 10.0 s). Such a page stays open. On the processor of the same computers it was 1 and 0 of 30 (2.6 and 3.0 s). Real Macs were not measured.
+- On virtual Macs with 7 GB and a GPU that cannot calculate everything, Qwen3.5-4B exceeded the limit of 20 s in 1, 5 and 0 of 30 checks (three runs, median 7.9, 10.0 and 3.5 s). Such a page stays open. On the processor of the same computers it was 1, 0 and 0 of 30 (2.6, 3.0 and 1.4 s). The load of these shared computers varies. Real Macs were not measured.
 
 ## Packages
 
-Built by [this run](https://github.com/yumanishihara/project-eclipse/actions/runs/53110237234) from `d9cbac0`; later commits change only tests and documents. Downloading needs a GitHub account, and GitHub deletes the files on 2027-01-15.
+Built by [this run](https://github.com/yumanishihara/project-eclipse/actions/runs/53114609652) from `a94ae1e`; later commits change only tests and documents. Downloading needs a GitHub account, and GitHub deletes the files on 2027-01-15.
 
 | Package | Artifact |
 | --- | --- |
