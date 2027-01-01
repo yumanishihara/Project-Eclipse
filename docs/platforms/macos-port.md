@@ -207,7 +207,7 @@ The audit of the documents was merged into `main` at `9f52283` and is included h
 | `docs/architecture/desktop.md` | Platform table, reaction on macOS (full screen, hiding, `/System/Library/`), bundle identifier, memory pressure and unified memory, Dock and menu, `bundle:mac` with disk image and archive, CI jobs |
 | `docs/architecture/overview.md` | Status of macOS; the sentences about a concurrent port, as in `AGENTS.md`, `docs/desktop-guide.md`, `docs/requirements.md` and the checklist |
 | `apps/desktop/THIRD-PARTY.md` | Nothing new: the port adds no dependency |
-| `docs/requirements.md` | ECL-061, ECL-062 and ECL-063: new evidence and what is open. ECL-048 and ECL-059: unified memory and memory pressure. AUD-10: on macOS, the watching process now also covers the search for a GPU; a failed binding is still possible. **D-03: the list of observed fields lacks the bundle identifier and the place of a macOS application; the owner has to approve it** |
+| `docs/requirements.md` | ECL-061, ECL-062 and ECL-063: new evidence and what is open. ECL-048 and ECL-059: unified memory and memory pressure. AUD-10: on macOS, the watching process now also covers the search for a GPU; a failed binding is still possible. D-03 is done: the owner approved the bundle identifier and the location of a macOS application on 2027-01-01 |
 | `docs/roadmap.md` | The row "macOS compatibility" and the section "macOS": disk image, virtual tests and a first measurement are done; Intel was investigated |
 | `tests/manual/desktop-acceptance.md` | Replace the section "macOS" with a link to the list above, or move the list there |
 | `AGENTS.md` | Besides the above, only if `docs/platforms/` becomes a permanent place for documents |
