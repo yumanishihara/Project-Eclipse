@@ -1,7 +1,6 @@
 //! Everything that depends on the operating system.
 //!
-//! Each platform module provides the same functions. Windows is the supported target, and
-//! macOS is prepared. Linux serves the tests of the shared logic, the messaging path and the
+//! Each platform module provides the same functions. Windows and macOS are supported. Linux serves the tests of the shared logic, the messaging path and the
 //! browser integration.
 
 #[cfg(target_os = "macos")]
@@ -25,8 +24,8 @@ pub use windows_indicator::show_indicator;
 static SCREEN: Mutex<()> = Mutex::new(());
 
 pub use system::{
-    bind_child_lifetime, connect, create_private_dir, installed_browsers, prepare_background_process, process_memory,
-    register_host, spawn_detached, unregister_host, ChildGuard, Listener,
+    bind_child_lifetime, connect, create_private_dir, fast_cores, host_folders, installed_browsers,
+    prepare_background_process, process_memory, register_host, spawn_detached, unregister_host, ChildGuard, Listener,
 };
 
 use crate::inference::resources::{MemorySample, ProcessMemory, ResourceMonitor};
@@ -93,7 +92,7 @@ pub fn desktop() -> Option<std::sync::Arc<dyn crate::activity::Desktop>> {
     #[cfg(windows)]
     return Some(std::sync::Arc::new(windows_desktop::WindowsDesktop::new()));
     #[cfg(target_os = "macos")]
-    return Some(std::sync::Arc::new(macos_desktop::MacDesktop));
+    return Some(std::sync::Arc::new(macos_desktop::MacDesktop::new()));
     #[cfg(not(any(windows, target_os = "macos")))]
     None
 }
@@ -102,6 +101,12 @@ pub fn desktop() -> Option<std::sync::Arc<dyn crate::activity::Desktop>> {
 pub fn ask_for_title_access() {
     #[cfg(target_os = "macos")]
     macos_desktop::accessibility(true);
+}
+
+/// Keeps timers running while no window is open, where the system would slow them down.
+pub fn stay_responsive() {
+    #[cfg(target_os = "macos")]
+    macos_desktop::stay_responsive();
 }
 
 pub struct SystemMonitor {
@@ -131,9 +136,12 @@ impl ResourceMonitor for SystemMonitor {
         };
         let mut system = self.system.lock().unwrap();
         system.refresh_memory();
+        // What the system itself says counts more than a calculation that fits every system.
+        let own = system::available_memory();
         MemorySample {
             ram_total_mib: system.total_memory() / MIB,
-            ram_available_mib: system.available_memory() / MIB,
+            ram_available_mib: own.unwrap_or_else(|| system.available_memory()) / MIB,
+            pressure: system::memory_pressure(),
             vram_total_mib: gpu.map(|(total, _)| total / MIB),
             vram_free_mib: gpu.map(|(total, used)| total.saturating_sub(used) / MIB),
         }
@@ -149,6 +157,8 @@ mod tests {
         let sample = SystemMonitor::default().sample(None);
         assert!(sample.ram_total_mib > 0);
         assert!(sample.ram_available_mib > 0 && sample.ram_available_mib <= sample.ram_total_mib);
+        assert_eq!(sample.pressure.is_some(), cfg!(target_os = "macos"));
+        println!("{sample:?}, fast cores: {:?}", fast_cores());
     }
 
     #[test]

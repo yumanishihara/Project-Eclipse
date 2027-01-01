@@ -45,7 +45,7 @@ pub const BROWSERS: &[Browser] = &[
         family: Family::Chromium,
         private_name: "Incognito",
         extensions_page: "chrome://extensions",
-        programs: &["chrome", "google chrome", "google-chrome", "google-chrome-stable"],
+        programs: &["chrome", "google chrome", "google-chrome", "google-chrome-stable", "google chrome for testing"],
         registry: &[CHROME_REGISTRY],
         mac_folders: &[CHROME_MAC],
         linux_folders: &[".config/google-chrome"],

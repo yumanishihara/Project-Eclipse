@@ -14,6 +14,11 @@ use std::time::{Duration, Instant};
 pub struct Foreground {
     /// The file name of the program.
     pub program: String,
+    /// The identifier that a macOS application keeps when it is renamed, such as "com.apple.mail".
+    /// Only used here, to recognize known programs. The model does not see it.
+    pub bundle: Option<String>,
+    /// A part of the system by its place. Never touched, whatever it is called.
+    pub system: bool,
     /// What the program calls itself, such as "Visual Studio Code" for `Code.exe`.
     pub name: Option<String>,
     pub window: isize,
@@ -55,7 +60,54 @@ pub fn normalize_app(raw: &str) -> Result<String, String> {
     if valid {
         Ok(name)
     } else {
-        Err(format!("\"{}\" is not the name of a program. Example: discord.exe", clean_text(raw, 60)))
+        Err(format!(
+            "\"{}\" is not the name of a program. Example: {}",
+            clean_text(raw, 60),
+            if cfg!(target_os = "macos") { "Discord" } else { "discord.exe" }
+        ))
+    }
+}
+
+/// Programs with a special treatment, under the name that the lists below and in `browsers.rs` use.
+/// A copy of an application gets another file name, such as "Google Chrome 2.app", and must not
+/// become an ordinary one by that. Above all, Eclipse must never restrict itself.
+const BUNDLES: &[(&str, &str)] = &[
+    ("com.project-eclipse.desktop", "project eclipse"),
+    ("com.apple.systempreferences", "system settings"),
+    ("com.apple.activitymonitor", "activity monitor"),
+    ("com.apple.diskutility", "disk utility"),
+    ("com.apple.migrateassistant", "migration assistant"),
+    ("com.apple.voiceoverutility", "voiceover utility"),
+    ("com.apple.mail", "mail"),
+    ("com.apple.passwords", "passwords"),
+    ("com.apple.keychainaccess", "keychain access"),
+    ("com.microsoft.outlook", "microsoft outlook"),
+    ("org.mozilla.thunderbird", "thunderbird"),
+    ("ch.protonmail.desktop", "proton mail"),
+    ("org.whispersystems.signal-desktop", "signal"),
+    ("com.1password.1password", "1password"),
+    ("com.agilebits.onepassword7", "1password"),
+    ("com.bitwarden.desktop", "bitwarden"),
+    ("org.keepassxc.keepassxc", "keepassxc"),
+    ("com.google.chrome", "google chrome"),
+    ("com.microsoft.edgemac", "microsoft edge"),
+    ("com.brave.browser", "brave browser"),
+    ("com.operasoftware.opera", "opera"),
+    ("com.operasoftware.operagx", "opera gx"),
+    ("com.vivaldi.vivaldi", "vivaldi"),
+    ("org.chromium.chromium", "chromium"),
+    ("org.mozilla.firefox", "firefox"),
+    ("com.apple.safari", "safari"),
+    ("company.thebrowser.browser", "arc"),
+];
+
+impl Foreground {
+    /// The name that lists, limits and saved decisions use.
+    pub fn app(&self) -> Option<String> {
+        let known = self.bundle.as_ref().and_then(|bundle| {
+            BUNDLES.iter().find(|(known, _)| known.eq_ignore_ascii_case(bundle)).map(|(_, app)| app.to_string())
+        });
+        known.or_else(|| normalize_app(&self.program).ok())
     }
 }
 
@@ -148,6 +200,12 @@ const ESSENTIAL: &[&str] = &[
     "voiceover utility",
     "assistivecontrol",
     "accessibility reader",
+    "siri",
+    "screenshot",
+    "mission control",
+    "launchpad",
+    "apps",
+    "time machine",
     "finder",
     "dock",
     "loginwindow",
@@ -285,6 +343,10 @@ pub struct MockDesktop {
     pub current: std::sync::Mutex<Option<(String, Option<String>)>>,
     /// What the program in front calls itself.
     pub name: std::sync::Mutex<Option<String>>,
+    pub bundle: std::sync::Mutex<Option<String>>,
+    pub system: std::sync::atomic::AtomicBool,
+    /// Minimizing has no effect.
+    pub stubborn: std::sync::atomic::AtomicBool,
     pub titles_read: std::sync::Mutex<Vec<String>>,
     pub minimized: std::sync::Mutex<Vec<String>>,
     pub process: std::sync::atomic::AtomicU32,
@@ -309,6 +371,8 @@ impl Desktop for MockDesktop {
     fn foreground(&self) -> Option<Foreground> {
         self.current.lock().unwrap().as_ref().map(|(program, _)| Foreground {
             program: program.clone(),
+            bundle: self.bundle.lock().unwrap().clone(),
+            system: self.system.load(std::sync::atomic::Ordering::Relaxed),
             name: self.name.lock().unwrap().clone(),
             window: 1,
             process: self.process.load(std::sync::atomic::Ordering::Relaxed),
@@ -320,7 +384,10 @@ impl Desktop for MockDesktop {
         current.1
     }
     fn minimize(&self, _: isize) {
-        if let Some((program, _)) = self.current.lock().unwrap().take() {
+        let mut current = self.current.lock().unwrap();
+        let shown =
+            if self.stubborn.load(std::sync::atomic::Ordering::Relaxed) { current.clone() } else { current.take() };
+        if let Some((program, _)) = shown {
             self.minimized.lock().unwrap().push(program);
         }
     }
@@ -369,6 +436,29 @@ mod tests {
         assert_eq!(app_kind("chrome"), AppKind::Browser);
         for app in ["discord", "steam", "code", "explorer2"] {
             assert_eq!(app_kind(app), AppKind::Ordinary, "{app}");
+        }
+    }
+
+    #[test]
+    fn known_applications_are_recognized_under_another_name() {
+        let app = |program: &str, bundle: Option<&str>| {
+            let bundle = bundle.map(String::from);
+            Foreground { program: program.into(), bundle, system: false, name: None, window: 1, process: 1 }.app()
+        };
+        for (program, bundle, kind) in [
+            ("Project Eclipse 2.app", "com.project-eclipse.desktop", AppKind::Essential),
+            ("Google Chrome copy.app", "com.google.Chrome", AppKind::Browser),
+            ("Passwords alt.app", "com.apple.Passwords", AppKind::Private),
+        ] {
+            assert_eq!(app_kind(&app(program, Some(bundle)).unwrap()), kind, "{program}");
+            assert_eq!(app_kind(&app(program, None).unwrap()), AppKind::Ordinary, "{program}");
+        }
+        // Every other application keeps its file name, which is what the user enters in a list.
+        assert_eq!(app("Steam.app", Some("com.valvesoftware.steam")).as_deref(), Some("steam"));
+        // The names in the table are ones that the lists know.
+        for (bundle, name) in BUNDLES {
+            assert_ne!(app_kind(name), AppKind::Ordinary, "{bundle}");
+            assert_eq!(normalize_app(name).as_deref(), Ok(*name));
         }
     }
 

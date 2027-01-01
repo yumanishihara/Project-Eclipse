@@ -6,7 +6,7 @@ use crate::inference::{DeviceReport, Layout};
 use crate::library::{Library, Model, MODELS, RECOMMENDED, TEST_DECISIONS};
 use crate::ui::{CatalogModel, Fit};
 
-/// RAM that Windows and a browser need anyway.
+/// RAM that the system and a browser need anyway.
 const SYSTEM_MIB: u64 = 3 * 1024;
 
 /// How the model would run on this computer when nothing else needs much memory. Uses the same
@@ -17,7 +17,12 @@ fn fit(settings: &Settings, model: &Model, memory: &MemorySample, report: &Devic
         // The desktop and the driver always use some of it.
         device.free_mib = device.total_mib / 10 * 9;
     }
-    let memory = MemorySample { ram_available_mib: memory.ram_total_mib.saturating_sub(SYSTEM_MIB), ..*memory };
+    let memory = MemorySample {
+        ram_available_mib: memory.ram_total_mib.saturating_sub(SYSTEM_MIB),
+        // Whether it fits does not depend on how busy the computer is now.
+        pressure: None,
+        ..*memory
+    };
     let request = Request {
         mode: settings.model.backend,
         resources: &settings.resources,

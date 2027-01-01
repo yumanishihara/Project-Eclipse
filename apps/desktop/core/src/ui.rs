@@ -253,6 +253,8 @@ pub struct CatalogModel {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub version: &'static str,
+    /// "windows", "macos" or "linux", for words that differ.
+    pub platform: &'static str,
     pub now: Millis,
     pub onboarded: bool,
     pub notice: Option<String>,

@@ -17,6 +17,18 @@ pub struct MemorySample {
     /// Never the memory of another GPU, and never shared or unified memory.
     pub vram_free_mib: Option<u64>,
     pub vram_total_mib: Option<u64>,
+    /// How short the system itself says that memory is. Only macOS does.
+    pub pressure: Option<Pressure>,
+}
+
+/// macOS keeps little memory free on purpose: it compresses what idle programs hold. The free
+/// amount alone therefore says little about a loaded model, and this says more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Pressure {
+    Normal,
+    Warning,
+    Critical,
 }
 
 /// Implemented per platform. Tests and future platforms provide their own.
@@ -129,8 +141,8 @@ fn tokens_mib(request: &Request, tokens: u32) -> u64 {
 /// Compares every way to run the model with the memory it uses: RAM for the part on the
 /// CPU, dedicated GPU memory for the part on the GPU. `Gpu` never includes the CPU alone.
 pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> Result<Plan, Refusal> {
-    let floor = request.resources.ram_floor_mib;
-    let fits_in_ram = |attempt: &Attempt| memory.ram_available_mib >= required_ram(request.resources, attempt);
+    let floor = ram_floor(request.resources, Usage::Cpu, memory);
+    let fits_in_ram = |attempt: &Attempt| memory.ram_available_mib >= required_ram(request.resources, attempt, memory);
     let cpu = |compact, separate| Attempt {
         device: None,
         whole: false,
@@ -161,7 +173,7 @@ pub fn plan(request: &Request, memory: &MemorySample, report: &DeviceReport) -> 
                 Ok(possible) => {
                     // The first one needs the least RAM.
                     let least = possible[0].ram_mib;
-                    let needed = required_ram(request.resources, &possible[0]);
+                    let needed = required_ram(request.resources, &possible[0], memory);
                     let possible_on_gpu = possible[0].only_on_gpu();
                     let fitting: Vec<Attempt> = possible.into_iter().filter(&fits_in_ram).collect();
                     if fitting.is_empty() {
@@ -263,17 +275,18 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
     let margin = resources.vram_margin_mib;
     let work = GPU_WORK_MIB + context_mib(request);
     let integrated = device.is_integrated();
+    let unified = device.is_unified();
     // Memory of an integrated GPU is ordinary RAM, so the whole model counts.
     let ram = |mib: u64| if integrated { cpu_ram_mib } else { mib.min(cpu_ram_mib) };
     let mut attempts = Vec::new();
 
     let whole_vram = whole_vram(request);
     let all_layers = request.gpu_layers.is_none_or(|layers| layout.layers > 0 && layers > layout.layers);
-    if request.pinned_runtime && !integrated && all_layers && device.free_mib >= whole_vram + margin {
+    if request.pinned_runtime && (!integrated || unified) && all_layers && device.free_mib >= whole_vram + margin {
         attempts.push(Attempt {
             device: Some(device.clone()),
             whole: true,
-            host_weights: layout.ram_only_mib > 0,
+            host_weights: integrated || layout.ram_only_mib > 0,
             compact: false,
             separate: false,
             // Weights that stay in RAM are not part of the measured need.
@@ -302,7 +315,9 @@ fn gpu_attempts(request: &Request, device: &Device, cpu_ram_mib: u64) -> Result<
             host_weights: true,
             compact: false,
             separate: false,
-            ram_mib: ram(resources.gpu_host_ram_mib + layout.embedding_mib + layout.ram_only_mib + shareable - on_gpu),
+            // With unified memory, the copy of the embeddings is in the same RAM.
+            ram_mib: ram(resources.gpu_host_ram_mib + layout.embedding_mib + layout.ram_only_mib + shareable - on_gpu)
+                + if unified { copy } else { 0 },
             vram_mib: on_gpu + work,
         });
     }
@@ -323,6 +338,12 @@ impl Device {
     /// Uses the same memory as the CPU, so its free memory must not be counted in addition.
     pub fn is_integrated(&self) -> bool {
         is_integrated(&self.name)
+    }
+
+    /// A GPU of Apple. Unlike other integrated ones, it uses the weights where they are, so the whole
+    /// model can be its own without a second copy of any part.
+    pub fn is_unified(&self) -> bool {
+        self.id.starts_with("MTL") || self.name.to_lowercase().contains("apple")
     }
 }
 
@@ -350,9 +371,10 @@ pub enum Usage {
 }
 
 /// RAM that stays free for other programs. A model that is completely on the GPU needs none:
-/// unloading it would free little, so Windows manages the rest.
-pub fn ram_floor(config: &ResourceConfig, usage: Usage) -> u64 {
-    if usage == Usage::Gpu {
+/// unloading it would free little, so Windows manages the rest. Nor does a system need it that says
+/// itself that memory is not short.
+pub fn ram_floor(config: &ResourceConfig, usage: Usage, memory: &MemorySample) -> u64 {
+    if usage == Usage::Gpu || memory.pressure == Some(Pressure::Normal) {
         0
     } else {
         config.ram_floor_mib
@@ -361,12 +383,23 @@ pub fn ram_floor(config: &ResourceConfig, usage: Usage) -> u64 {
 
 /// Free RAM needed to start an attempt. Eclipse itself is already running, so its own memory is
 /// missing from the free RAM and must not be added.
-pub fn required_ram(config: &ResourceConfig, attempt: &Attempt) -> u64 {
-    attempt.ram_mib + ram_floor(config, if attempt.only_on_gpu() { Usage::Gpu } else { Usage::Shared })
+pub fn required_ram(config: &ResourceConfig, attempt: &Attempt, memory: &MemorySample) -> u64 {
+    attempt.ram_mib + ram_floor(config, if attempt.only_on_gpu() { Usage::Gpu } else { Usage::Shared }, memory)
+}
+
+/// Whether RAM is nearly used up while a model is being loaded into it.
+pub fn starves(config: &ResourceConfig, memory: &MemorySample) -> bool {
+    match memory.pressure {
+        Some(pressure) => pressure == Pressure::Critical,
+        None => memory.ram_available_mib < config.ram_floor_mib / 2,
+    }
 }
 
 /// For the log. Too little RAM never stops Eclipse itself, because everything besides AI works.
 pub fn describe_launch(available_mib: u64) -> String {
+    if cfg!(target_os = "macos") {
+        return format!("Eclipse starts with {available_mib} MB of free RAM, which programs and the GPU share.");
+    }
     let result = if available_mib >= LAUNCH_MIB { "enough for the" } else { "less than the" };
     format!(
         "Eclipse starts with {available_mib} MB of free RAM, {result} {LAUNCH_MIB} MB for itself and a model on a \
@@ -389,7 +422,8 @@ impl PressureGauge {
         usage: Usage,
         now: Instant,
     ) -> Option<String> {
-        let reason = if memory.ram_available_mib < ram_floor(config, usage) {
+        let critical = usage != Usage::Gpu && memory.pressure == Some(Pressure::Critical);
+        let reason = if critical || memory.ram_available_mib < ram_floor(config, usage, memory) {
             Some("Your computer is low on system RAM.")
         } else if usage != Usage::Cpu && memory.vram_free_mib.is_some_and(|free| free < config.vram_floor_mib) {
             Some("Another application needs the GPU memory.")
@@ -414,7 +448,7 @@ mod tests {
     use super::*;
 
     fn memory(ram: u64) -> MemorySample {
-        MemorySample { ram_total_mib: 16000, ram_available_mib: ram, vram_free_mib: None, vram_total_mib: None }
+        MemorySample { ram_total_mib: 16000, ram_available_mib: ram, ..Default::default() }
     }
 
     fn device(id: &str, name: &str, free: u64) -> Device {
@@ -516,7 +550,7 @@ mod tests {
         let whole = try_plan(BackendMode::Gpu, 600, &found(&gpu), None).unwrap().attempts.remove(0);
         for ram_floor_mib in [256, 768, 60000] {
             let own = ResourceConfig { ram_floor_mib, ..Default::default() };
-            assert_eq!(required_ram(&own, &whole), 600);
+            assert_eq!(required_ram(&own, &whole, &memory(600)), 600);
         }
         // RAM does not replace GPU memory.
         assert_eq!(order(BackendMode::Auto, 9000, &[device("CUDA0", RTX, 1000)]), "CPU");
@@ -530,7 +564,9 @@ mod tests {
         assert_eq!(LAUNCH_MIB, 850);
         assert_eq!(order(BackendMode::Gpu, 850 - 250, &gpu), "CUDA0");
         assert_eq!(order(BackendMode::Gpu, 849 - 250, &gpu), "none");
+        #[cfg(not(target_os = "macos"))]
         assert!(describe_launch(850).contains("enough for the 850 MB"));
+        #[cfg(not(target_os = "macos"))]
         assert!(describe_launch(849).contains("849 MB of free RAM, less than the 850 MB"));
     }
 
@@ -542,7 +578,7 @@ mod tests {
             let part = try_plan(BackendMode::Gpu, 9000, &found(&devices), None).unwrap().attempts.remove(0);
             assert!(!part.only_on_gpu());
             let need = part.ram_mib + 768;
-            assert_eq!(required_ram(&config, &part), need);
+            assert_eq!(required_ram(&config, &part, &memory(9000)), need);
             assert!(order(BackendMode::Gpu, need, &devices).ends_with("/CPU"));
             assert_eq!(order(BackendMode::Gpu, need - 1, &devices), "none");
         }
@@ -561,7 +597,7 @@ mod tests {
         };
         let whole = gpu_attempts(&request, &device("CUDA0", RTX, 8192), 9000).unwrap().remove(0);
         assert!(whole.whole && !whole.only_on_gpu());
-        assert_eq!(required_ram(&config, &whole), 640 + 1000 + 768);
+        assert_eq!(required_ram(&config, &whole, &memory(9000)), 640 + 1000 + 768);
     }
 
     /// Reported by the pinned release for Qwen3.5-4B Q4_K_M with everything on a GPU: 2603 MiB of
@@ -707,6 +743,66 @@ mod tests {
         {
             assert!(!is_integrated(name), "{name}");
         }
+    }
+
+    /// A Mac with 8 GB, whose GPU may use two thirds of it.
+    #[test]
+    fn unified_memory_counts_once_and_holds_one_copy() {
+        let resources = ResourceConfig::default();
+        let request = Request {
+            mode: BackendMode::Auto,
+            resources: &resources,
+            model_mib: 2614,
+            layout: LAYOUT,
+            context_tokens: 2048,
+            gpu_layers: None,
+            pinned_runtime: true,
+        };
+        let mac = device("MTL0", "Apple M2", 5461);
+        let with = |ram, pressure| {
+            plan(
+                &request,
+                &MemorySample { pressure: Some(pressure), ..memory(ram) },
+                &found(std::slice::from_ref(&mac)),
+            )
+        };
+        let plan = with(6000, Pressure::Normal).unwrap();
+        let [whole, shared, cpu] = &plan.attempts[..] else { panic!("{plan:?}") };
+        assert!(whole.whole && !whole.only_on_gpu(), "all layers, but the weights are in RAM");
+        // The weights once, the context and room for work. Nothing is added for GPU memory.
+        assert_eq!(whole.ram_mib, 2614 + 64 + WORK_MIB);
+        assert_eq!(shared.ram_mib, whole.ram_mib + 515, "llama.cpp copies the embeddings when it shares");
+        assert!(cpu.device.is_none());
+        assert!(whole.estimate().contains("shares with the CPU"), "{}", whole.estimate());
+        // The reserve is asked for only if macOS says that memory is short.
+        let need = whole.ram_mib;
+        assert!(with(need, Pressure::Normal).is_ok() && with(need - 1, Pressure::Normal).is_err());
+        assert!(with(need + 768, Pressure::Warning).is_ok() && with(need + 767, Pressure::Warning).is_err());
+        // Other integrated GPUs are used as before.
+        let other = device("Vulkan0", "AMD Radeon(TM) 860M Graphics", 7000);
+        assert!(!gpu_attempts(&request, &other, 3062).unwrap()[0].whole);
+        // The memory that the GPU may use is a limit of its own.
+        assert!(!gpu_attempts(&request, &device("MTL0", "Apple M2", 4000), 3062).unwrap()[0].whole);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_pressure_of_the_system_counts_more_than_free_memory() {
+        let config = ResourceConfig::default();
+        for (ram, pressure, pauses) in [
+            (100, Pressure::Normal, false),
+            (100, Pressure::Warning, true),
+            (3000, Pressure::Warning, false),
+            (3000, Pressure::Critical, true),
+        ] {
+            let sample = MemorySample { pressure: Some(pressure), ..memory(ram) };
+            let mut gauge = PressureGauge::default();
+            gauge.update(&config, &sample, Usage::Shared, Instant::now());
+            tokio::time::advance(Duration::from_secs(6)).await;
+            let reason = gauge.update(&config, &sample, Usage::Shared, Instant::now());
+            assert_eq!(reason.is_some(), pauses, "{ram} {pressure:?}");
+            assert_eq!(starves(&config, &sample), pressure == Pressure::Critical);
+        }
+        assert!(starves(&config, &memory(383)) && !starves(&config, &memory(384)));
     }
 
     #[tokio::test(start_paused = true)]

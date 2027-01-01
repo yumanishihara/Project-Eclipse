@@ -803,6 +803,7 @@ impl Engine {
         let state = &inner.state;
         Snapshot {
             version: env!("CARGO_PKG_VERSION"),
+            platform: std::env::consts::OS,
             now,
             onboarded: state.onboarded,
             notice: inner.notice.clone(),

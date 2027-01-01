@@ -9,6 +9,10 @@
 // The Visual C++ runtime that llama.cpp needs is copied from the Visual Studio installation,
 // because not every computer has it.
 //
+// For macOS, the runtime is signed with the identity in APPLE_SIGNING_IDENTITY, as Tauri does with
+// the rest. Apple accepts an application only if every program in it is signed. Without an
+// identity, the files keep the signature without a name that llama.cpp gave them.
+//
 // Without --runtime the release named in runtime.json is downloaded from GitHub and its
 // SHA-256 is compared with runtime.json, or with the digest GitHub publishes for the
 // file if runtime.json has none yet. Models are never downloaded.
@@ -25,11 +29,12 @@ const out = join(root, "build/bundle");
 const { values } = parseArgs({ options: { target: { type: "string" }, runtime: { type: "string" }, "cpu-only": { type: "boolean" } } });
 const target = values.target ?? execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host: (.+)$/m)[1];
 const windows = target.includes("windows");
-const mac = target === "aarch64-apple-darwin";
+const mac = target.endsWith("-apple-darwin");
 const suffix = windows ? ".exe" : "";
 const pinned = JSON.parse(readFileSync(join(root, "runtime.json"), "utf8"));
 const { release } = pinned;
 const { asset, sha256 } = mac ? pinned.macos : pinned;
+if (target === "x86_64-apple-darwin" && !values.runtime) throw new Error("This llama.cpp release has no build for Intel Macs. Compile it and use --runtime <folder>.");
 
 async function get(url, headers = {}) {
   const response = await fetch(url, { headers: { "User-Agent": "project-eclipse-build", ...headers }, signal: AbortSignal.timeout(10 * 60 * 1000) });
@@ -104,6 +109,10 @@ if (windows && !values["cpu-only"]) {
   if (existsSync(cuda)) cpSync(cuda, join(out, "runtime"), { recursive: true });
   else console.warn("Without CUDA: scripts/build-cuda.ps1 was not run. NVIDIA GPUs will use Vulkan.");
   if (!readdirSync(join(out, "runtime")).some((name) => /^ggml-(cuda|vulkan)/.test(name))) throw new Error("The runtime has no GPU support. Use --cpu-only if that is intended.");
+}
+if (mac && process.env.APPLE_SIGNING_IDENTITY) {
+  const files = readdirSync(join(out, "runtime")).filter((name) => !/^LICENSE/i.test(name)).map((name) => join(out, "runtime", name));
+  execFileSync("codesign", ["--force", "--options", "runtime", "--timestamp", "--sign", process.env.APPLE_SIGNING_IDENTITY, ...files], { stdio: "inherit" });
 }
 if (process.platform === "win32") copyVisualCppRuntime(join(out, "runtime"));
 else if (windows) console.warn("Without the Visual C++ runtime, which is only available on Windows.");

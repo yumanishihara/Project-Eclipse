@@ -6,8 +6,8 @@
 
 use super::diagnostics::Diagnostics;
 use super::resources::{
-    describe_launch, plan, required_ram, MemorySample, PressureGauge, ProcessMemory, Refusal, Request, ResourceMonitor,
-    Usage,
+    describe_launch, plan, required_ram, starves, MemorySample, PressureGauge, ProcessMemory, Refusal, Request,
+    ResourceMonitor, Usage,
 };
 use super::{
     parse_output, Attempt, ClassificationInput, Classifier, ConfigProblem, Device, DeviceReport, InferenceError,
@@ -23,6 +23,8 @@ use tokio::sync::{watch, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+/// The driver for the GPU of a Mac is a part of macOS.
+const UPDATE_DRIVER: &str = if cfg!(target_os = "macos") { "Update macOS" } else { "Update the GPU driver" };
 const CLEAR_TIMEOUT: Duration = Duration::from_secs(20);
 /// Requests that may wait for the model, besides the running one.
 const MAX_WAITING: usize = 8;
@@ -569,9 +571,11 @@ impl InferenceManager {
         let chosen = demand.model.backend;
         if gpu_is_unstable && chosen == BackendMode::Gpu {
             life.failures = MAX_START_FAILURES;
-            let reason = "The model stopped working on the GPU several times. Update the GPU driver and try again, or \
-                          choose Automatic or CPU only.";
-            return self.fail(life, reason.into()).await;
+            let reason = format!(
+                "The model stopped working on the GPU several times. {UPDATE_DRIVER} and try again, or choose Automatic \
+                 or CPU only."
+            );
+            return self.fail(life, reason).await;
         }
         if chosen == BackendMode::Gpu && demand.model.gpu_layers == Some(0) {
             // Nothing changes until the settings do.
@@ -627,7 +631,7 @@ impl InferenceManager {
         for attempt in plan.attempts {
             // Other programs may have taken memory during an earlier attempt.
             let before = self.monitor.sample(attempt.device.as_ref());
-            let needed = required_ram(&demand.resources, &attempt);
+            let needed = required_ram(&demand.resources, &attempt, &before);
             if before.ram_available_mib < needed {
                 self.log.write(&format!("Skipped {}: {} MB of RAM left.", attempt.label(), before.ram_available_mib));
                 if problem.is_empty() {
@@ -699,7 +703,7 @@ impl InferenceManager {
         if is_memory_problem(&problem) {
             problem = format!("{problem} {ALLOCATION_FAILED}");
         } else if chosen == BackendMode::Gpu {
-            problem += " Update the GPU driver, or choose Automatic or CPU only.";
+            problem += &format!(" {UPDATE_DRIVER}, or choose Automatic or CPU only.");
         }
         self.fail(life, problem).await;
     }
@@ -711,11 +715,10 @@ impl InferenceManager {
         if attempt.only_on_gpu() {
             return std::future::pending().await;
         }
-        let limit = demand.resources.ram_floor_mib / 2;
         let mut since = None;
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            if self.monitor.sample(None).ram_available_mib >= limit {
+            if !starves(&demand.resources, &self.monitor.sample(None)) {
                 since = None;
             } else if since.get_or_insert_with(Instant::now).elapsed() >= MAX_STARVATION {
                 return;
@@ -745,8 +748,14 @@ impl InferenceManager {
             if demand.model.runtime_path.is_some() { "another" } else { "included" },
         ));
         self.log.write(&format!(
-            "Free RAM {} of {} MB, reserve {} MB, or none with the whole model on a dedicated GPU.",
-            memory.ram_available_mib, memory.ram_total_mib, demand.resources.ram_floor_mib,
+            "Free RAM {} of {} MB, reserve {} MB, or none {}.",
+            memory.ram_available_mib,
+            memory.ram_total_mib,
+            demand.resources.ram_floor_mib,
+            match memory.pressure {
+                None => "with the whole model on a dedicated GPU".into(),
+                Some(pressure) => format!("while the memory pressure is normal, and it is {pressure:?}"),
+            },
         ));
         if mode == BackendMode::Cpu {
             return;

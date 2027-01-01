@@ -35,7 +35,7 @@ use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use winreg::RegKey;
 
 use crate::browsers::{Browser, BROWSERS};
-use crate::inference::resources::{same_gpu, ProcessMemory};
+use crate::inference::resources::{same_gpu, Pressure, ProcessMemory};
 
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -220,6 +220,24 @@ pub fn unregister_host(browser: &Browser, name: &str) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The registry needs no folder of the browser, so nothing has to be repeated.
+pub fn host_folders() -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// Windows reports the available memory in the form that is used anyway.
+pub fn available_memory() -> Option<u64> {
+    None
+}
+
+pub fn memory_pressure() -> Option<Pressure> {
+    None
+}
+
+pub fn fast_cores() -> Option<u32> {
+    None
 }
 
 /// The programs that registered themselves as browsers in Windows.

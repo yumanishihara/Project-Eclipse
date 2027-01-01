@@ -12,7 +12,8 @@
     "dev": "npm run build:firefox && cargo build -p eclipse-native-host && tauri dev",
     "prepare:bundle": "node scripts/prepare-bundle.mjs",
     "bundle": "npm run prepare:bundle && tauri build --config src-tauri/tauri.bundle.conf.json",
-    "bundle:mac": "npm run prepare:bundle && tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
+    "bundle:mac": "npm run prepare:bundle && tauri build --bundles app,dmg --config src-tauri/tauri.bundle.conf.json && npm run zip:mac",
+    "zip:mac": "cd build/release/bundle/macos && ditto -c -k --keepParent \"Project Eclipse.app\" \"Project Eclipse_${npm_package_version}_$(uname -m).zip\"",
     "tauri": "tauri"
   },
   "dependencies": {

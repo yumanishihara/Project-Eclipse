@@ -213,7 +213,14 @@ impl Desktop for WindowsDesktop {
             return None;
         }
         let (path, process) = program_of(window)?;
-        Some(Foreground { program: file_name(&path)?, name: name_of(&path), window: window.0 as isize, process })
+        Some(Foreground {
+            program: file_name(&path)?,
+            bundle: None,
+            system: false,
+            name: name_of(&path),
+            window: window.0 as isize,
+            process,
+        })
     }
 
     fn title(&self, window: isize) -> Option<String> {
