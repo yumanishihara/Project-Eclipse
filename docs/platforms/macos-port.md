@@ -67,7 +67,7 @@ A model that does not fit is not loaded. Eclipse says so and tries again later; 
 | Disk image, installation, Dock, menu, closing, reopening, hidden start, quitting during a session, crash, removal | `tests/integration/macos-app.sh` | Passed |
 | Chromium with the extension and the messaging host, including Incognito windows | `npm run test:browser` | Passed; the tests for Firefox were skipped, because it was not installed |
 | llama.cpp with Metal and on the CPU, with a random test model | `core/tests/llama.rs` | Passed |
-| Recommended model | Started by hand, see below | Works within 7 GB if little else runs, and is refused if other programs hold 2.5 GB |
+| Recommended model | Started by hand, see below | Ran with 7 GB in 7 of 8 attempts while little else ran; refused when other programs held 2.5 GB |
 | Windows and Linux | The same tests as before the port | Passed |
 
 Simulated: the model in the browser and session tests. Checked only by hand in pictures: how the two windows look.
@@ -82,11 +82,13 @@ Qwen3.5-4B, Q4_K_M, SHA-256 `00fe7986ff5f6b463e62455821146049db6f9313603938a7080
 | --- | --- | --- |
 | Memory of llama.cpp | 3540 MB | 3600 to 3730 MB |
 | Estimate of Eclipse | 3061 MB | 3751 MB |
-| Time of a check, median of 30, in three runs | 6.1, 7.2 and 6.4 s | 1.6, 2.1 and 2.7 s |
+| Time of a check, median of 30, in each run | 6.1, 7.2, 6.4 and 3.6 s | 1.6, 2.1 and 2.7 s |
 | Longest check | 20 s, the limit | 15 s |
-| Checks without an answer, of 90 | 1 | 0 |
+| Checks without an answer | 1 of 120 | 0 of 90 |
 | Correct decisions | 30 of 30 in each run | 30 of 30 in each run |
 | Memory pressure | Yellow for some seconds while loading, then green | The same, with up to 206 MB in swap |
+
+In a fourth run, the model was refused on the CPU directly after the measurement on the GPU, because only 1885 MB were available at that moment. The application tries again by itself; this measurement does not. Why the memory was not free yet was not investigated, so 7 GB are **not reliably enough**.
 
 With other programs holding 2.5 GB, 2258 MB were available. Eclipse refused to load the model, because about 3061 MB are needed, and said so. An attempt to leave the weights in the model file then was given up: it used only 600 MB, but a check took 16.5 s and 14 of 30 ended without an answer.
 
