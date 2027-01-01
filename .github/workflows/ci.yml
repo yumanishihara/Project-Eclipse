@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, phase-ii, "feat/**", "claude/**"]
+    branches: [main, phase-ii, phase-iii, "feat/**", "claude/**"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -219,7 +219,7 @@ jobs:
   # Pushes to a feature branch only run the tests. Start the workflow by hand for an installer.
   cuda:
     name: CUDA backend of llama.cpp
-    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feat/')) && (github.event_name != 'workflow_dispatch' || inputs.installer) }}
+    if: ${{ !(github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/feat/') || github.ref == 'refs/heads/phase-iii')) && (github.event_name != 'workflow_dispatch' || inputs.installer) }}
     runs-on: windows-2022 # CUDA needs the compiler of Visual Studio 2022.
     timeout-minutes: 300
     steps:
