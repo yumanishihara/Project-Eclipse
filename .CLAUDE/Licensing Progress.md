@@ -8,8 +8,8 @@ Checkpoint of the order "third-party acknowledgements and licensing documentatio
 
 **Packages:** run 53243972656 built and installed both packages with all license texts.
 
-**Outstanding:** the macOS model jobs of run 53246849212 (they needed `npm ci` before the license texts); then switch off the recurring check-in.
+**Outstanding:** nothing. All jobs of run 53246849212 passed, and both final reports were given.
 
 **Unresolved:** see "For review before publishing or selling" in `apps/desktop/THIRD-PARTY.md`. Not opened, because the network of this environment does not allow them: docs.nvidia.com, learn.microsoft.com, nsis.sourceforge.io, www.rust-lang.org, boringssl.googlesource.com.
 
-**Exact next step:** look at run 53246849212. If it passed, switch off the check-in.
+**Exact next step:** none. The points for legal review are decisions of the owner.
