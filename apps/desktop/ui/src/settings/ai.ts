@@ -6,7 +6,7 @@ import { act, button, card, chip, choice, deleteAll, gib, gigabytes, hint, numbe
 
 const setModel = (values: object) => update({ model: values });
 const setResources = (values: object) => update({ resources: values });
-const FITS = { gpu: "Runs on your GPU", shared: "Runs on your GPU and CPU together", cpu: "Runs on your CPU, slowly", no: "Needs more memory than this computer has" };
+export const FITS = { gpu: "Runs on your GPU", shared: "Runs on your GPU and CPU together", cpu: "Runs on your CPU, slowly", no: "Needs more memory than this computer has" };
 
 const accuracy = ({ correct, decisions, testedInEclipse }: CatalogModel) =>
   `${Math.round((100 * correct) / decisions)} % (${correct} of ${decisions}${testedInEclipse ? "" : ", tested with another program"})`;
@@ -18,7 +18,7 @@ function facts(model: CatalogModel, status?: string) {
   return h("dl", {}, ...rows.flatMap(([name, value]) => [h("dt", {}, name), h("dd", {}, value)]));
 }
 
-function progress({ phase, received, total, message }: Download) {
+export function progress({ phase, received, total, message }: Download) {
   const done = total ? `${gigabytes(received)} of ${gigabytes(total)}` : "";
   const text = { preparing: "Preparing", downloading: "Downloading", waiting: "Trying again soon", verifying: "Checking the file", failed: "Not finished" }[phase];
   return h("div", { role: "status" }, chip(phase === "failed" ? "bad" : "wait", [text, done].filter(Boolean).join(": ")),
@@ -27,7 +27,7 @@ function progress({ phase, received, total, message }: Download) {
 
 let hardwareAsked = false;
 
-function catalog() {
+export function catalog(open = !view.state.settings.model.modelPath, title = "Change model") {
   const { models, download, locked } = view.state;
   if (!hardwareAsked && models.some((model) => model.fit === null)) {
     hardwareAsked = true;
@@ -48,7 +48,7 @@ function catalog() {
           : button(`download-${model.key}`, model.partialBytes ? "Continue" : model.fit === "no" ? "Download anyway" : "Download", () => act("downloadModel", { key: model.key }), { primary: model.recommended && model.fit !== "no", disabled: running }),
         !(own && running) && !model.selected && (model.installed || model.partialBytes > 0) && button(`delete-${model.key}`, "Delete", () => act("deleteModel", { key: model.key }, "Deleted."))));
   };
-  return h("details", { id: "change-model", open: !view.state.settings.model.modelPath }, h("summary", {}, "Change model"),
+  return h("details", { id: "change-model", open }, h("summary", {}, title),
     hint("Eclipse downloads a model from Hugging Face only when you choose it here, and checks that the file is complete. Afterwards everything works offline."),
     h("ul", { class: "list" }, ...[...models].sort((a, b) => Number(b.recommended) - Number(a.recommended)).map(entry)),
     hint("Or use another model in the GGUF format. Eclipse checks the file first."),

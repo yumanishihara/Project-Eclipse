@@ -42,7 +42,10 @@ function updateParts() {
   ];
 }
 
-export function general() {
+export const starts = () => startsAtSignIn;
+export const startToggle = () => startsAtSignIn !== null && toggle("autostart", "Launch on device sign-in", startsAtSignIn, (value) => run(async () => { startsAtSignIn = await backend.autostart(value); await view.refresh(true); }, "Saved."), { note: "Needed for schedules." });
+
+export function general(openSetup: () => void) {
   const { settings, version, build, locked } = view.state;
   const open = (place: "helpPage" | "dataFolder") => run(() => backend.openPlace(place));
   const licenseText = h("pre", {}, licenses);
@@ -51,14 +54,15 @@ export function general() {
   } }, h("summary", {}, "Licenses"), licenseText);
   return [
     card("About", h("p", {}, `Version ${version}${build ? ` (build ${build})` : ""}`), hint("Keeps you with your task: local AI compares websites and applications with what you want to do."),
-      h("div", {}, h("button", { type: "button", class: "link", id: "help", onclick: () => open("helpPage") }, "Help")), licensePart,
+      h("div", { class: "row" }, h("button", { type: "button", class: "link", id: "help", onclick: () => open("helpPage") }, "Help"),
+        h("button", { type: "button", class: "link", id: "open-setup", onclick: openSetup }, "Setup and tutorial")), licensePart,
       toggle("check-updates-automatically", "Automatically check for updates", settings.checkUpdates, (value) => update({ checkUpdates: value })),
       ...updateParts()),
     folded("privacy", "Privacy Statement", h("ul", {}, ...PRIVACY.map((text) => h("li", {}, text))),
       h("div", { class: "row" }, button("data-folder", "Open data folder", () => open("dataFolder")))),
     card("", choice("appearance", "Appearance", settings.appearance, [["system", "Match device"], ["light", "Light"], ["dark", "Dark"]], (value) => update({ appearance: value }))),
     card("",
-      startsAtSignIn !== null && toggle("autostart", "Launch on device sign-in", startsAtSignIn, (value) => run(async () => { startsAtSignIn = await backend.autostart(value); await view.refresh(true); }, "Saved."), { note: "Needed for schedules." }),
+      startToggle(),
       toggle("always-chatbar", "Always show the chatbar", settings.alwaysShowChatbar, (value) => update({ alwaysShowChatbar: value }), { note: "The chatbar then stays open instead of the chevron." }),
       toggle("session-indicator", "Show active session indicator", settings.sessionIndicator, (value) => update({ sessionIndicator: value }), { note: onMac() ? "The remaining time in the menu bar." : "The task and the remaining time in the corner of the screen." }),
       toggle("notifications", "Notifications", settings.notifications, (value) => update({ notifications: value }), { note: "Only applies to non-essential notifications." }),

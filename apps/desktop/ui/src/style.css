@@ -150,8 +150,4 @@ pre { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: .8rem
 .toast { position: fixed; right: 20px; bottom: 20px; width: auto !important; max-width: 400px; padding: 10px 16px; border-radius: 10px; background: var(--strong); color: var(--on-strong); box-shadow: var(--shadow); }
 .toast.bad { background: var(--bad); color: #fff; }
 :root[data-theme="dark"] .toast.bad { color: #171717; }
-.welcome { margin: 0 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; max-width: 640px; padding: 36px 24px 0; }
-.welcome > .row { position: sticky; bottom: 0; padding: 12px 0 20px; background: var(--page); }
-.welcome h1 { font-size: 1.7rem; }
-.welcome ul { padding-left: 20px; display: grid; gap: 6px; }
 @media (max-width: 760px) { nav { width: 168px; } .settings { padding: 16px; } .setting { gap: 10px; } }

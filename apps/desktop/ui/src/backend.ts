@@ -47,8 +47,12 @@ export interface CatalogModel {
   fit: "gpu" | "shared" | "cpu" | "no" | null; installed: boolean; selected: boolean; partialBytes: number;
 }
 export interface Download { key: string; phase: "preparing" | "downloading" | "waiting" | "verifying" | "failed"; received: number; total: number; message: string | null }
+export type SetupStep = "welcome" | "browser" | "permissions" | "model" | "tutorial" | "finish";
+export type Lesson = "chatbar" | "task" | "status" | "dispute" | "end" | "schedule";
+export interface Setup { finished: boolean; postponed: boolean; step: SetupStep; learned: Lesson[]; testedModel: string | null }
+export type ModelTest = { state: "running" | "passed" } | { state: "failed"; message: string };
 export interface Snapshot {
-  version: string; build: string | null; platform: string; now: number; onboarded: boolean; notice: string | null; tasks: Task[]; session: Session | null;
+  version: string; build: string | null; platform: string; now: number; onboarded: boolean; setup: Setup; modelTest: ModelTest | null; notice: string | null; tasks: Task[]; session: Session | null;
   gate: Gate | null; checkingTask: boolean; canQuit: boolean; verdict: Verdict | null; news: { number: number; text: string } | null; locked: boolean; problem: string | null; limits: LimitStatus[]; desktopSupported: boolean; titleAccess: boolean; models: CatalogModel[]; download: Download | null; restriction: Restriction | null; applicationCheck: { name: string; text: string } | null;
   schedules: Schedule[]; nextSchedule: number | null; overrides: Override[]; blocked: BlockedPage[]; settings: Settings;
   ai: { phase: AiPhase; message: string | null; model: { name: string; architecture: string; sizeMib: number } | null; backend: string | null; runtime: { estimate: string; reported: string } | null };
@@ -69,6 +73,12 @@ export const openPlace = (place: "modelPage" | "helpPage" | "extensionFolder" | 
 export const autostart = (enabled?: boolean) => invoke<boolean>("autostart", { enabled: enabled ?? null });
 export const repairConnection = () => invoke<void>("repair_connection");
 export const askForTitleAccess = () => invoke<void>("ask_for_title_access");
+/** The downloaded file that Eclipse was installed from, if it is known and still there. */
+export interface SetupFile { name: string; folder: string; bytes: number | null }
+export const setupFile = () => invoke<SetupFile | null>("setup_file");
+export const deleteSetupFile = () => invoke<void>("delete_setup_file");
+/** Finishes the setup, closes this window and opens the chatbar. */
+export const beginUsing = () => invoke<void>("begin_using");
 export const quit = () => invoke<void>("quit");
 export const installedApps = () => invoke<{ name: string; program: string }[]>("installed_apps");
 export const licenses = () => invoke<string>("licenses");

@@ -1,140 +1,14 @@
-// The desktop windows in Chromium, connected to the real engine through the headless
-// backend. The Tauri shell itself is not part of this test.
+// The chevron, the chatbar, the settings and the other small windows. The Tauri shell itself is not
+// part of this test.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { extname, join } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { build, startBackend, until } from "./harness.mjs";
+import { until } from "./harness.mjs";
+import { backend, begin, called, calls, changed, emit, end, eventually, models, open, problems, shell, shot, shots, state, windows } from "./windows.mjs";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
-const dist = fileURLToPath(new URL("../../../apps/desktop/ui/dist/", import.meta.url));
-const shots = process.env.ECLIPSE_SCREENSHOTS;
-let directory;
-let backend;
-let browser;
-let server;
-/** The windows of the application by name. */
-const windows = {};
-const problems = [];
-const calls = [];
-let message = null;
-let page = "";
-
-// Stands for Hugging Face, with a file that is only a header. The second half waits.
-let modelServer;
-let release;
-const modelFile = Buffer.concat(["GGUF", 3, 0n, 1n, "general.architecture", 8, "simulated"].flatMap((part, index) => {
-  if (index === 0) return [Buffer.from(part)];
-  const bytes = Buffer.alloc(typeof part === "number" ? 4 : 8);
-  if (typeof part === "number") bytes.writeUInt32LE(part);
-  else bytes.writeBigUInt64LE(typeof part === "bigint" ? part : BigInt(part.length));
-  return typeof part === "string" ? [bytes, Buffer.from(part)] : [bytes];
-}).concat(Buffer.alloc(3_000_000, 7)));
-
-async function serveModel(request, response) {
-  if (request.url.startsWith("/api/models/")) {
-    const file = { rfilename: "Test-Q4_K_M.gguf", lfs: { size: modelFile.length, sha256: createHash("sha256").update(modelFile).digest("hex") } };
-    return response.end(JSON.stringify({ sha: "a".repeat(40), tags: ["license:apache-2.0"], siblings: [file] }));
-  }
-  const from = Number(/bytes=(\d+)-/.exec(request.headers.range ?? "")?.[1] ?? 0);
-  response.writeHead(from ? 206 : 200, { "Content-Length": modelFile.length - from, ...(from && { "Content-Range": `bytes ${from}-${modelFile.length - 1}/${modelFile.length}` }) });
-  if (from === 0) {
-    response.write(modelFile.subarray(0, 1_500_000));
-    return;
-  }
-  await new Promise((resolve) => { release = resolve; });
-  response.end(modelFile.subarray(from));
-}
-
-async function invoke(command, values) {
-  calls.push({ command, ...values });
-  if (command === "snapshot") return backend.snapshot();
-  if (command === "dispatch") { await backend.send({ action: values.action }); return backend.snapshot(); }
-  if (command === "dispute") return backend.send({ dispute: values });
-  if (command === "autostart") return values.enabled ?? true;
-  if (command === "choose_file") return values.kind === "application" ? "Chosen Tool.exe" : "";
-  if (command === "message") return message;
-  if (command === "show_message") { message = values.message; void emit("message-changed"); return null; }
-  if (command === "open_settings") { page = values.page; return null; }
-  if (command === "settings_page") return page;
-  if (command === "updates") return { configured: false, phase: "idle", version: null, notes: null, received: 0, total: 0, message: null };
-  if (command === "installed_apps") return [{ name: "Synthetic Game", program: "synthetic-game" }, { name: "Notes", program: "notes" }];
-  if (command === "licenses") return "MIT License <b>synthetic</b>";
-  return null;
-}
-const called = (command) => calls.filter((call) => call.command === command);
-
-async function open(name, size, path = `${name}.html`) {
-  const page = await browser.newPage({ viewport: size, deviceScaleFactor: shots ? 2 : 1 });
-  page.setDefaultTimeout(5000);
-  page.on("pageerror", (error) => problems.push(error.message));
-  page.on("console", (line) => { if (line.type() === "error") problems.push(line.text()); });
-  await page.exposeFunction("eclipseInvoke", async (command, values) => {
-    try { return { value: await invoke(command, values) }; } catch (error) { return { error: JSON.parse(error.message) }; }
-  });
-  await page.addInitScript(() => {
-    const callbacks = new Map();
-    const listeners = [];
-    let running = 0;
-    // Also waits until the answers were drawn.
-    globalThis.emitted = async (event) => {
-      for (const listener of listeners) if (listener.event === event) callbacks.get(listener.handler)({ event, payload: null });
-      do await new Promise((resolve) => setTimeout(resolve, 5)); while (running);
-    };
-    globalThis.__TAURI_INTERNALS__ = {
-      transformCallback(callback) { callbacks.set(callbacks.size + 1, callback); return callbacks.size; },
-      async invoke(command, values) {
-        if (command === "plugin:event|listen") return listeners.push(values);
-        if (command.startsWith("plugin:event")) return 1;
-        running += 1;
-        const result = await globalThis.eclipseInvoke(command, values ?? {}).finally(() => { running -= 1; });
-        if (result.error) throw result.error;
-        return result.value;
-      }
-    };
-  });
-  await page.goto(`http://127.0.0.1:${server.address().port}/${path}`);
-  windows[name] = page;
-  return page;
-}
-const emit = (event) => Promise.all(Object.values(windows).map((page) => page.evaluate((name) => emitted(name), event)));
-const changed = () => emit("state-changed");
 const started = async () => { await until(async () => (await backend.snapshot()).session, "the task was checked"); await changed(); };
-const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`), omitBackground: true });
-/** The state changes without an event in this test, because there is no shell that sends one. */
-const eventually = (check, label, timeout) => until(async () => { await changed(); return check(); }, label, timeout);
-const state = () => backend.snapshot();
 
-before(async () => {
-  build();
-  directory = mkdtempSync(join(tmpdir(), "eclipse-ui-"));
-  modelServer = createServer(serveModel).listen(0, "127.0.0.1");
-  await until(() => modelServer.address(), "the server for models");
-  process.env.ECLIPSE_TEST_MODEL_SOURCE = `http://127.0.0.1:${modelServer.address().port}`;
-  backend = await startBackend(directory);
-  const csp = JSON.parse(readFileSync(new URL("../../../apps/desktop/src-tauri/tauri.conf.json", import.meta.url), "utf8")).app.security.csp;
-  server = createServer((request, response) => {
-    const path = new URL(request.url, "http://x").pathname;
-    const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" }[extname(path)];
-    if (!type) return response.writeHead(404).end();
-    response.writeHead(200, { "Content-Type": type, "Content-Security-Policy": csp });
-    response.end(readFileSync(join(dist, path)));
-  }).listen(0, "127.0.0.1");
-  browser = await chromium.launch();
-});
-after(async () => {
-  modelServer?.closeAllConnections();
-  modelServer?.close();
-  await browser?.close();
-  server?.close();
-  await backend?.close();
-  if (directory) rmSync(directory, { recursive: true, force: true });
-});
+before(() => begin());
+after(end);
 
 let bar;
 let settings;
@@ -149,7 +23,14 @@ test("the first start explains everything and asks once", async () => {
   assert.equal(await bar.locator("button").count(), 0, "there is no chatbar before");
   await shot(settings, "first-start");
   await settings.getByRole("button", { name: "Agree and continue" }).click();
+  // The rest of the setup has tests of its own. Here the user comes back to it later.
+  await settings.getByRole("heading", { name: "Connect your browser", level: 1 }).waitFor();
+  await settings.getByRole("button", { name: "Finish later" }).click();
   await settings.getByRole("heading", { name: "General", level: 1 }).waitFor();
+  await settings.getByRole("button", { name: "Continue the setup" }).waitFor();
+  await backend.action("finishSetup");
+  await changed();
+  assert.equal(await settings.getByRole("button", { name: "Continue the setup" }).count(), 0);
   const { onboarded, settings: values } = await state();
   assert.deepEqual([onboarded, values.pageReadingConsent, values.applicationMonitoring, values.windowTitles], [true, true, true, true]);
 });
@@ -219,12 +100,12 @@ test("a task is checked, can be cancelled, and is accepted or rejected", async (
 
 test("a refused request to quit is explained", async () => {
   const box = await open("message", { width: 260, height: 300 });
-  message = { kind: "quit", text: "Eclipse can be quit when the focus session is over." };
+  shell.message = { kind: "quit", text: "Eclipse can be quit when the focus session is over." };
   await emit("message-changed");
   await box.getByRole("alert").getByText("Session active").waitFor();
   await shot(box, "message-quit");
   await box.getByRole("alert").click();
-  await until(() => message === null, "dismissed");
+  await until(() => shell.message === null, "dismissed");
   await emit("message-changed"); // The one of the click is through then too.
   await box.close();
   delete windows.message;
@@ -336,11 +217,11 @@ test("something blocked changes the chatbar to an explanation", async () => {
   await shot(bar, "dispute");
   await bar.getByLabel("Why do you need this application?").fill("I want it");
   await send().click();
-  await until(() => message?.kind === "rejected", "rejected");
+  await until(() => shell.message?.kind === "rejected", "rejected");
   assert.equal(await field().inputValue(), "I want it");
   await field().fill("because it is a source");
   await send().click();
-  await until(() => message?.kind === "accepted", "accepted");
+  await until(() => shell.message?.kind === "accepted", "accepted");
   await until(async () => (await state()).overrides.length === 1, "allowed");
   await changed();
   assert.equal(await bar.getByLabel("Task or dispute").inputValue().catch(() => "task"), "task");
@@ -369,7 +250,7 @@ test("a session without working AI says so and offers another attempt", async ()
   await bar.locator("#problem").click();
   await shot(bar, "problem");
   await bar.getByRole("button", { name: "Open Local AI" }).click();
-  await until(() => page === "ai", "the right page opens");
+  await until(() => shell.page === "ai", "the right page opens");
   await bar.locator("#retry").click();
   await eventually(async () => (await state()).ai.phase === "ready", "it works again", 20000);
   await backend.action("stopSession");
@@ -711,7 +592,7 @@ test("a minimized browser leads to its setup", async () => {
   await emit("open-bar");
   await bar.locator("#restriction").getByText("Microsoft Edge").waitFor();
   await bar.locator("#set-up-browser").click();
-  await until(() => page === "connection", "the page opens");
+  await until(() => shell.page === "connection", "the page opens");
 });
 
 test("a model is downloaded, interrupted, continued and used", async () => {
@@ -732,8 +613,8 @@ test("a model is downloaded, interrupted, continued and used", async () => {
   await until(async () => (await state()).download === null, "stopped");
   await changed();
   await settings.getByRole("button", { name: "Continue", exact: true }).click();
-  await until(() => release, "the rest is asked for");
-  release();
+  await until(() => models.release, "the rest is asked for");
+  models.release();
   await until(async () => (await state()).models[0].selected, "it is complete and in use");
   await changed();
   await settings.locator("#change-model").getByText("In use").last().waitFor();

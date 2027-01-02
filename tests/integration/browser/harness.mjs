@@ -66,8 +66,8 @@ export async function startSite() {
   return { server, requests, port: server.address().port };
 }
 
-export async function startBackend(dataDir) {
-  const extra = realModel ? ["--runtime", process.env.ECLIPSE_LLAMA_SERVER, "--model", process.env.ECLIPSE_MODEL] : [];
+export async function startBackend(dataDir, options = []) {
+  const extra = [...options, ...(realModel ? ["--runtime", process.env.ECLIPSE_LLAMA_SERVER, "--model", process.env.ECLIPSE_MODEL] : [])];
   const child = spawn(join(desktop, "build/debug/examples", `headless${suffix}`), extra, {
     env: { ...process.env, ECLIPSE_DATA_DIR: dataDir }, stdio: ["pipe", "pipe", "inherit"]
   });

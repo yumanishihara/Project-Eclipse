@@ -118,6 +118,11 @@ async fn main() {
             let ids = installed.iter().filter_map(|id| eclipse_core::browsers::by_id(id.as_str()?));
             engine.set_installed_browsers(ids.map(|browser| browser.id).collect());
             Ok(Value::Null)
+        } else if let Some(extension) = request.get("extension") {
+            // {"extension":{"browser":"chrome","incognito":true}}, as if it connected.
+            engine.browser_connected("test", extension["browser"].as_str());
+            engine.set_incognito_access("test", extension["incognito"] == true);
+            Ok(Value::Null)
         } else if request.get("incognito").is_some() {
             // How many Incognito pages have a decision now, and what the model still holds.
             Ok(json!({ "pages": engine.incognito_pages(), "held": mock.held() }))

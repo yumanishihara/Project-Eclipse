@@ -1,20 +1,21 @@
-// The settings window with its seven pages, and what Eclipse asks when it is used for the first time.
+// The settings window with its seven pages. The setup for the first start takes its place until it is
+// finished.
 import * as backend from "./backend";
 import { h, rerender } from "./dom";
 import { advanced, localAi } from "./settings/ai";
 import { blocking } from "./settings/blocking";
 import { blocklist } from "./settings/blocklist";
 import { connection } from "./settings/connection";
-import { act, button, card, toast, view } from "./settings/controls";
+import { act, button, card, hint, toast, view } from "./settings/controls";
 import { focus } from "./settings/focus";
-import { general, load, PRIVACY } from "./settings/general";
+import { general, load } from "./settings/general";
 import { follow } from "./state";
 
 const app = document.getElementById("app")!;
 const nav = h("nav", { "aria-label": "Settings" });
 const main = h("main", { class: "settings", tabindex: "-1" });
 const pages: [string, string, () => (Node | string | false | null)[]][] = [
-  ["general", "General", general], ["focus", "Focus Sessions", focus], ["blocklist", "Blocklist", blocklist], ["blocking", "Blocking", blocking],
+  ["general", "General", () => general(openSetup)], ["focus", "Focus Sessions", focus], ["blocklist", "Blocklist", blocklist], ["blocking", "Blocking", blocking],
   ["connection", "Connection", connection], ["ai", "Local AI", localAi], ["advanced", "Advanced", advanced]
 ];
 let page = "general";
@@ -25,22 +26,21 @@ function go(next: string) {
   if (view.state) draw();
 }
 
-function welcome() {
-  return h("main", { class: "welcome" },
-    h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 56, height: 56 }), "Eclipse"),
-    h("h1", {}, "Stay with your task"),
-    h("p", {}, "You tell Eclipse what you are working on. Until you are done, it blocks the websites and applications that do not belong to it. For that, Eclipse has to see what you use."),
-    h("h2", {}, "What you agree to"),
-    h("ul", {}, ...PRIVACY.map((text) => h("li", {}, text))),
-    h("p", {}, "Eclipse starts when you sign in and keeps browsers minimized that do not have its extension. You can change the start in the settings, end a session at any time and then quit Eclipse."),
-    h("div", { class: "row" },
-      button("agree", "Agree and continue", async () => { if (await act("finishOnboarding", { consent: true })) { await load(); await view.refresh(true); } }, { primary: true }),
-      button("decline", "Quit Eclipse", backend.quit)));
+/** The setup, from its file as soon as that was loaded once. */
+let setup: typeof import("./settings/setup") | null = null;
+let guided = false;
+/** The user closed it and wants the settings. */
+let dismissed = false;
+
+function openSetup() {
+  guided = true;
+  void import("./settings/setup").then((file) => { setup = file; setup.open(app, () => { guided = false; dismissed = true; file.close(); draw(true); }); });
 }
 
 /** What is still missing before Eclipse can do its work. */
 function missing() {
-  const { browsers, browserConnections, settings } = view.state;
+  const { browsers, browserConnections, settings, setup } = view.state;
+  if (!setup.finished) return card("The setup is not finished", hint("It continues where you stopped."), h("div", { class: "row" }, button("continue-setup", "Continue the setup", openSetup, { primary: true })));
   const browser = !browserConnections && !browsers.some(({ state }) => state === "disconnected" || state === "connected");
   if (!browser && settings.model.modelPath) return null;
   return card("Two steps are left before Eclipse works".replace("Two steps are", browser && !settings.model.modelPath ? "Two steps are" : "One step is"),
@@ -50,13 +50,14 @@ function missing() {
 
 function draw(force = false) {
   const { state } = view;
+  if (!guided && (!state.onboarded || !(dismissed || state.setup.finished || state.setup.postponed))) openSetup();
+  if (guided) { setup?.draw(force); return; }
   // Memory and time change constantly. They alone do not rebuild the page.
   const { now: _now, memory: _memory, ...relevant } = state;
   const key = page + JSON.stringify(relevant);
   if (!force && key === shown) return;
   const moved = !shown.startsWith(page);
   shown = key;
-  if (!state.onboarded) { app.replaceChildren(welcome(), toast); return; }
   if (!app.contains(main)) app.replaceChildren(nav, main, toast);
   rerender(nav, h("div", { class: "brand" }, h("img", { src: "/icon.svg", alt: "", width: 34, height: 34 }), "Eclipse"),
     ...pages.map(([id, title]) => h("button", { type: "button", id: `nav-${id}`, "aria-current": id === page && "page", onclick: () => go(id) }, title)));
@@ -79,4 +80,4 @@ const reload = () => { void load().then(() => view.refresh(true)); };
 reload();
 void backend.onUpdates(reload);
 // Time used, downloads of updates and the time of a browser change without an event.
-setInterval(() => { if (page === "general" || page === "connection" || (page === "blocklist" && view.state?.limits.length)) reload(); }, 15000);
+setInterval(() => { if (guided || page === "general" || page === "connection" || (page === "blocklist" && view.state?.limits.length)) reload(); }, 15000);
