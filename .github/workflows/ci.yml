@@ -418,6 +418,9 @@ jobs:
           foreach ($file in "chrome-extension", "firefox-extension") {
             if (-not (Test-Path "$app/$file/manifest.json")) { throw "The installer contains no $file." }
           }
+          foreach ($text in @("LICENSE.txt", "MIT License"), @("THIRD-PARTY.md", "do not constitute legal advice"), @("licenses/application.txt", "^tauri \d"), @("licenses/llama.cpp.txt", "The ggml authors"), @("licenses/windows.txt", "^NSIS"), @("runtime/LICENSE-NVIDIA-CUDA.txt", "Attachment A")) {
+            if (-not (Select-String -Quiet -Pattern $text[1] "$app/$($text[0])")) { throw "The installer has no complete $($text[0])." }
+          }
           # Otherwise the extension could not notice an update.
           if (-not (Select-String -Quiet -Pattern 'BUILD = "[0-9a-f]{64}"' "$app/chrome-extension/build.js")) { throw "The extension has no build." }
           foreach ($file in "ggml-cuda.dll", "cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll", "ggml-vulkan.dll", "ggml-cpu*.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {

@@ -1,5 +1,5 @@
 // Collects everything the installer contains besides the application itself:
-// the messaging host, the extension for each kind of browser and the llama.cpp runtime.
+// the messaging host, the extension for each kind of browser, the llama.cpp runtime and the licenses.
 //
 //   node scripts/prepare-bundle.mjs [--target <triple>] [--runtime <folder>] [--cpu-only]
 //
@@ -24,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { buildFirefoxExtension } from "./firefox-extension.mjs";
 import { stampExtension } from "./stamp-extension.mjs";
+import { writeNotices } from "./third-party-notices.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = join(root, "build/bundle");
@@ -93,6 +94,8 @@ cpSync(join(root, "../chrome-extension"), join(out, "chrome-extension"), { recur
 // Not for Firefox: it forgets an extension loaded from a folder when it closes.
 stampExtension(join(out, "chrome-extension"));
 buildFirefoxExtension(join(out, "firefox-extension"));
+
+console.log(`License texts of ${writeNotices(join(out, "licenses"), target)} libraries.`);
 
 const source = values.runtime ?? await download();
 // The archive also contains other tools. Only the server and its libraries are needed.

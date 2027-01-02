@@ -67,7 +67,7 @@ ECLIPSE_TEST_SETUP_FILE="$downloads/$(basename "$image")" cargo test --quiet --l
 rmdir "$downloads"
 echo "TESTED: the disk image was recognized, closed and deleted, and nothing else."
 for file in eclipse-native-host eclipse-desktop; do [ -x "$app/Contents/MacOS/$file" ] || fail "$file is missing"; done
-for file in chrome-extension/manifest.json firefox-extension/manifest.json runtime/llama-server LICENSE.txt THIRD-PARTY.md; do
+for file in chrome-extension/manifest.json firefox-extension/manifest.json runtime/llama-server LICENSE.txt THIRD-PARTY.md licenses/application.txt licenses/llama.cpp.txt; do
   [ -e "$app/Contents/Resources/$file" ] || fail "$file is missing"
 done
 open "$app"

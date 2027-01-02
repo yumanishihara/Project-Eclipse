@@ -66,11 +66,7 @@ To apply subsequent source code changes, reload the extension from
 `chrome://extensions/` and refresh the affected webpages.
 
 ## Acknowledgements
-- Thanks to the developers and maintainers of Rust, Tauri, Tokio, TypeScript, Vite, and the browser and OS integration libraries used by Eclipse. See the [third-party component summary](apps/desktop/THIRD-PARTY.md).
-- Local inference builds on [llama.cpp and ggml](https://github.com/ggml-org/llama.cpp). Eclipse's model catalogue uses Qwen and IBM Granite models, with GGUF releases from Unsloth and IBM Granite. [Evaluation tooling](evaluations/README.md) also uses Ollama and records the other evaluated models and their provenance.
-- Development has been assisted by Claude Code, Kilo Code, and ChatGPT. These tools are not project owners or maintainers.
-
-Acknowledgement does not imply endorsement. Third-party licenses, copyright notices and redistribution obligations remain separate from this section.
+Eclipse builds on llama.cpp, Qwen, Granite, Tauri and many other open-source projects. See the [acknowledgements](ACKNOWLEDGEMENTS.md) and the [licenses of third-party components](apps/desktop/THIRD-PARTY.md).
 
 ## License
 The existing [MIT license](LICENSE) is unchanged.

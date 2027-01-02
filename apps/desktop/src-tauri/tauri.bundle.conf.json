@@ -3,6 +3,7 @@
     "externalBin": ["../build/bundle/eclipse-native-host"],
     "resources": {
       "../build/bundle/runtime/": "runtime/",
+      "../build/bundle/licenses/": "licenses/",
       "../build/bundle/chrome-extension/": "chrome-extension/",
       "../build/bundle/firefox-extension/": "firefox-extension/",
       "../../../LICENSE": "LICENSE.txt",

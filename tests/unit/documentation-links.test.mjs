@@ -3,7 +3,7 @@ import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 
 const root = new URL("../../", import.meta.url);
-const documents = ["README.md", "AGENTS.md", "docs/architecture/overview.md", "docs/architecture/chrome-extension.md",
+const documents = ["README.md", "ACKNOWLEDGEMENTS.md", "apps/desktop/THIRD-PARTY.md", "AGENTS.md", "docs/architecture/overview.md", "docs/architecture/chrome-extension.md",
   "docs/requirements.md", "docs/roadmap.md", "tests/manual/blocking.md",
   "tests/manual/extraction-test-migration.md", "tests/manual/blocking-viewer-test-migration.md",
   "tests/manual/repository-validation.md"];
