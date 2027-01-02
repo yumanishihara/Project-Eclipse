@@ -23,16 +23,16 @@ Record for resuming the work on the interactive first-launch setup wizard. The r
 
 | Stage | State |
 | --- | --- |
-| 1 Engine: progress, test of the model, cleanup | in progress |
-| 2 Wizard, illustrations, tutorial | open |
-| 3 Shell, installer, packaged tests | open |
-| 4 Documents | open |
-| 5 Packages and final report | open |
+| 1 Engine: progress, test of the model, cleanup | done |
+| 2 Wizard, illustrations, tutorial | done |
+| 3 Shell, installer, packaged tests | done, native run 53242839623 pending |
+| 4 Documents | done |
+| 5 Packages and final report | in progress |
 
 ## Tests
 
-None yet.
+Locally: 196 unit and integration tests, 27 browser tests of the windows, 13 of the setup, all Rust tests and clippy pass. Pictures of all steps were looked at in light, dark and small.
 
 ## Exact next step
 
-Engine part: `core/src/model.rs` (`Setup`), `ui.rs`, `engine/setup.rs`, `cleanup.rs`.
+Read the result of run 53242839623, correct what fails, give the links and the final report, and turn off the check-in.

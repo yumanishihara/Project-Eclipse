@@ -5,13 +5,14 @@ For the branch `phase-iii`: Windows 11 x64, and an early version for macOS on Ap
 ## Install
 
 1. Run `Eclipse_0.4.1_x64-setup.exe`. It installs for the current user, needs no administrator rights, and replaces an earlier "Project Eclipse". Tasks, settings and models stay.
-2. Start Eclipse. It explains what it observes and blocks. Agree, or quit; before that, nothing is observed.
-3. Open the settings with the gear of the chatbar and choose **Connection**. It lists the browsers on this computer. Choose **Install extension** for yours; the folder of the extension opens.
+2. Start Eclipse. Its setup opens: it explains what Eclipse observes and blocks, and you agree or quit; before that, nothing is observed. Then it guides you through the browser, the permissions, the AI model and a short tutorial, and notices by itself what is done. You can skip steps, choose **Finish later**, and open it again under **Settings → General → Setup and tutorial**.
+3. In the step **Browser**, choose yours and then **Begin**; the folder of the extension opens, and the browser can be used for 10 minutes. Later, the same is under **Settings → Connection**.
 4. Add the extension:
    - **Chrome, Edge, Brave, Opera, Vivaldi**: open the page that Eclipse names, such as `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and select that folder.
    - **Firefox**: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select `manifest.json` in that folder. Then choose the Eclipse icon and allow it on all websites. Firefox forgets it when it is closed, so repeat this after each start.
 5. Allow private windows. This is part of the installation, and a browser without it counts as incomplete: **Allow in Incognito** (Edge: **Allow in InPrivate**) in the details of the extension, or **Run in Private Windows** in Firefox. Only you can do this.
 6. Reload pages that were already open and check that the browser is shown as connected. If it refuses a blocking rule, the popup of the extension says so.
+7. At the end, **Delete this file** removes the setup file that you downloaded. Eclipse names it and touches nothing else. On macOS this needs the disk image to be still open.
 
 **Safari** is not supported. [Why](architecture/desktop.md#browsers)
 
@@ -23,7 +24,7 @@ If you already loaded the extension from a repository folder, remove that copy f
 
 ## Choose a Model
 
-Eclipse does not include a model. Open **Settings → Local AI**:
+Eclipse does not include a model. The setup proposes one for your computer, downloads it if you want, and starts it once to see that it works. All choices are under **Settings → Local AI**:
 
 - **Download a model** lists seven models with evaluation results. Eclipse estimates which fit on your GPU, shared with the CPU, or on the CPU; this is not measured compatibility. Qwen3.5-4B Q4_K_M is recommended (about 2.7 GB for the offered GGUF). Qwen3.5-2B (1.3 GB) and Qwen3.5-0.8B (0.5 GB) need less memory, but let many unrelated pages through, the smallest one nearly all; Eclipse never chooses them by itself. The user-requested download contacts Hugging Face for public metadata and model bytes, can be stopped and continued, and is checked before use. There is no telemetry or remote assessment. Build/install dependencies, including WebView2 when absent, may require separate downloads.
 - **Choose GGUF file** takes a chat model you already have. Check its publisher and license. Its quality is unknown to Eclipse.

@@ -29,6 +29,8 @@ flowchart LR
 | `core/src/engine/desktop.rs`, `activity.rs` | Judging and minimizing applications; program names, protected programs, cool-down |
 | `core/src/browsers.rs`, `engine/browsers.rs` | The known browsers; which of them are connected, and what happens to one that is not |
 | `core/src/library.rs`, `engine/models.rs` | Downloading evaluated models; which of them fit this computer |
+| `core/src/engine/setup.rs` | Progress of the setup, and the test of the model |
+| `core/src/cleanup.rs` | The setup file and the folder of an update |
 | `core/src/rules.rs`, `schedule.rs` | Website patterns, private sites, time windows |
 | `core/src/store.rs`, `cache.rs` | Atomic state file with backup; decision cache |
 | `core/src/inference/` | Loading, memory limits, fallback, prompt, GGUF check, `llama-server` control |
@@ -48,7 +50,7 @@ flowchart LR
 | `message` | While a request is checked, and 1 or 3 seconds with its result | Loading, accepted or rejected with a reason |
 | `shade-…` | On each screen while a scheduled session waits for a task | A cover over everything except the taskbar and the chatbar, with **Skip this session** |
 | `session` | During a session, if the indicator is on. Not on macOS, where the menu bar has the time | Task and remaining time, at the bottom right, and above the notice of a check while there is one. Only dragging moves it elsewhere, where it then stays. It leaves while another program fills the screen |
-| `settings` | When opened | Seven pages, or the agreement at the first start |
+| `settings` | When opened | Seven pages, or the [setup](#setup) |
 
 Every window gets the same state from the engine and draws itself from it. Only the settings window takes a place in the taskbar. The others stay above other windows, and all of them except the chatbar and the settings cannot take the focus. The screening box that names what AI looks at is described under [Applications](#applications).
 
@@ -57,6 +59,26 @@ A request from the chatbar has an identifier. Canceling or replacing it cancels 
 **Locks.** During a focus session the engine refuses what would make it weaker: removing entries of the blocklist or limiting them to sessions, changing the running schedule, model, runtime, device, context, time limits and the reset of settings. The window shows the same controls as disabled, but the engine decides. Adding entries stays possible. Ending the session unlocks everything.
 
 **Consent.** Before the first agreement nothing is observed or restricted. Who used an earlier version and had not allowed everything that is now always on sees the agreement again, instead of being widened without a word.
+
+### Setup
+
+`ui/src/settings/setup.ts` takes the place of the settings until it is finished or postponed. It is loaded only then, in a file of its own. Its steps are functions of the state of the engine, such as a connected browser or a permission, so nothing polls and nothing is confirmed twice. Only the current step, finished lessons and the tested model are stored, in `state.json`. Where there is no such entry but an earlier agreement, the setup counts as finished.
+
+- **Illustrations** (`scenes.ts`) are inline SVG in the colors of the theme. Their ordinary style is the last moment of the animation, so with reduced motion nothing is missing. Animations run a few times and end.
+- **Tutorial** (`practice.ts`) draws the same controls as the chatbar and the schedule form and has its own state. It never calls the backend; the setup only notes that a lesson is finished.
+- **Test of the model.** `TestModel` loads the model through the normal inference manager, with its memory limits, and sends one invented task. Any valid answer passes: it shows that the model works, not that it is good. It is unloaded after the usual 30 seconds and refused during a session. During the setup, it follows a download by itself.
+
+**Cleanup.** There is no separate downloader. What an installation leaves behind:
+
+| What | Result | Why |
+| --- | --- | --- |
+| Setup file or disk image that the user downloaded | Deleted only with the button at the end of the setup | It is the user's file |
+| Folder of the updater in the temporary folder (Windows) | Deleted 20 seconds after a start, once the setup is finished | Only Eclipse uses it, and the installer may still be closing |
+| Temporary model files | Deleted once the model is complete and checked | A finished download is renamed, so usually there are none |
+| Unfinished model downloads | Stay | To continue them |
+| Application, data, models, uninstaller, updater, setup | Stay | They are in use; the setup can be opened again without the internet |
+
+The Windows installer writes path, size and time of its own file into the entry of the installation (`hooks.nsh`); macOS names the file of an open disk image. A file is deleted only if it is an ordinary file, outside the folders of Eclipse, with the name of a package, and on Windows with the same size and time. An interrupted cleanup is repeated at the next start. If the disk image was closed before, Eclipse does not know its file and offers nothing.
 
 ## Sessions And Background Operation
 

@@ -11,7 +11,12 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 ### 1. Installation
 
 - [ ] The installer runs without administrator rights. The SmartScreen warning is as described in the [guide](../../docs/desktop-guide.md).
-- [ ] The first start explains what Eclipse observes and blocks. **Quit Eclipse** there ends it, and nothing was observed. **Agree and continue** opens the chatbar.
+- [ ] The first start explains what Eclipse observes and blocks. **Quit Eclipse** there ends it, and nothing was observed. **Agree and continue** leads to the next step.
+- [ ] The setup: each step looks right in light and dark mode, at 100% and 200% scaling, and with animations turned off in the system. Follow its instructions for a browser without other help; the step is marked as done by itself. The browser stays usable for 10 minutes after **Begin**.
+- [ ] The proposed model fits this computer. After the download it is tested by itself, and `llama-server.exe` ends within a minute. Close Eclipse during the download: it continues at the same step.
+- [ ] The tutorial can be finished without a real session, task or schedule. After that, **Settings → Focus Sessions** is unchanged.
+- [ ] The summary names what is missing. **Delete this file** names the file that you downloaded and deletes only that. Move the file first: then nothing is offered. **Begin using Eclipse** opens the chatbar, and the setup does not open at the next start.
+- [ ] After installing over an older version that was already in use, the setup does not open. **Settings → General → Setup and tutorial** opens it, also without the internet.
 - [ ] Over an installation of "Project Eclipse" 0.4.1: only "Eclipse" is left under the installed apps, in the start menu and at sign-in, and tasks, settings and the model are still there.
 - [ ] After loading the extension folder, Eclipse shows **Chrome connected** within 30 seconds.
 - [ ] Installing again over a running Eclipse with Chrome open reports no locked file, keeps the settings and reconnects within a minute.
@@ -189,6 +194,7 @@ Build it as described in the [guide](../../docs/desktop-guide.md#build-it-yourse
 
 - [ ] Note model, chip, memory and macOS version.
 - [ ] Moved to **Applications** and allowed in the system settings, it starts. The icon appears in the menu bar, with the remaining time during a session. Closing the settings keeps it running, and **Quit Eclipse** ends it and `llama-server`.
+- [ ] The setup, as under [Installation](#1-installation). It asks for the Accessibility permission and notices when it was given. With the disk image still open, the last step offers to delete it, closes it and deletes only its file.
 - [ ] Sections 3, 4, 6 and 9 above, with Chrome.
 - [ ] Without the Accessibility permission, an application that does not fit is hidden, and comes back from the Dock with its content.
 - [ ] With it, only the window is minimized, and titles are used. Taking the permission away again causes no error.
