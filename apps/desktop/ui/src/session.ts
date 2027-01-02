@@ -25,14 +25,28 @@ function draw() {
   const short = shortName(task);
   const arrow = short !== task.title && h("button", { type: "button", id: "expand", class: "plain", "aria-expanded": String(expanded), "aria-label": expanded ? "Show the short name" : "Show the whole task",
     onclick: () => { expanded = !expanded; draw(); } }, icon(expanded ? "left" : "right"));
-  const box = h("main", { class: "session-box", "data-tauri-drag-region": true },
-    h("span", { class: "label", "data-tauri-drag-region": true }, "Task:"),
-    h("div", { class: "line", "data-tauri-drag-region": true }, h("span", { class: `task${expanded ? " whole" : ""}`, "data-tauri-drag-region": true }, expanded ? task.title : short), arrow, timer));
+  const box = h("main", { class: "session-box" },
+    h("span", { class: "label" }, "Task:"),
+    h("div", { class: "line" }, h("span", { class: `task${expanded ? " whole" : ""}` }, expanded ? task.title : short), arrow, timer));
   tick();
   app.replaceChildren(box);
   const { width, height } = box.getBoundingClientRect();
   void backend.resizeSession(Math.ceil(width), Math.ceil(height));
 }
+
+// The application moves the window with the cursor. The listeners are on an element that stays when
+// the box is drawn again.
+let moving = false;
+app.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || (event.target as Element).closest("button")) return;
+  app.setPointerCapture(event.pointerId);
+  void backend.dragSession(true);
+});
+app.addEventListener("pointermove", (event) => {
+  if (moving || !app.hasPointerCapture(event.pointerId)) return;
+  moving = true;
+  void backend.dragSession(false).finally(() => { moving = false; });
+});
 
 follow((next) => { state = next; draw(); });
 setInterval(tick, 250);

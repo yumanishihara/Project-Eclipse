@@ -47,7 +47,7 @@ flowchart LR
 | `bar` | Always after the first start, above the middle of the taskbar or Dock | The chevron, or the chatbar: settings, task or dispute, duration, send, status light with details |
 | `message` | While a request is checked, and 1 or 3 seconds with its result | Loading, accepted or rejected with a reason |
 | `shade-…` | On each screen while a scheduled session waits for a task | A cover over everything except the taskbar and the chatbar, with **Skip this session** |
-| `session` | During a session, if the indicator is on. Not on macOS, where the menu bar has the time | Task and remaining time. It can be moved, and leaves while another program fills the screen |
+| `session` | During a session, if the indicator is on. Not on macOS, where the menu bar has the time | Task and remaining time, at the bottom right, and above the notice of a check while there is one. Only dragging moves it elsewhere, where it then stays. It leaves while another program fills the screen |
 | `settings` | When opened | Seven pages, or the agreement at the first start |
 
 Every window gets the same state from the engine and draws itself from it. Only the settings window takes a place in the taskbar. The others stay above other windows, and all of them except the chatbar and the settings cannot take the focus. The screening box that names what AI looks at is described under [Applications](#applications).

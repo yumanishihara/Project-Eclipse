@@ -319,6 +319,8 @@ pub struct CatalogModel {
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub version: &'static str,
+    /// The beginning of the commit, in builds of GitHub Actions. Several builds have the same version.
+    pub build: Option<&'static str>,
     /// "windows", "macos" or "linux", for words that differ.
     pub platform: &'static str,
     pub now: Millis,

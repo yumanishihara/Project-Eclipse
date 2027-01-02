@@ -853,6 +853,7 @@ impl Engine {
         let state = &inner.state;
         Snapshot {
             version: env!("CARGO_PKG_VERSION"),
+            build: option_env!("GITHUB_SHA").and_then(|commit| commit.get(..7)),
             platform: std::env::consts::OS,
             now,
             onboarded: state.onboarded,

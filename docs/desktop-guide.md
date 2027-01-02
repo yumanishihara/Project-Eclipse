@@ -38,7 +38,7 @@ A small arrow above the middle of the taskbar or Dock opens the **chatbar**.
 
 1. Write what you want to get done, such as "Biology chapter 4 summary". While you type, Eclipse suggests your earlier tasks, also by words in the middle or with a small typing error.
 2. Choose the minutes and send it. AI first checks whether the task is clear and productive. If it is rejected, describe it better or choose **Use this task anyway**. Without AI the session starts at once.
-3. Task and remaining time appear in a corner of the screen, on macOS in the menu bar. You can move the box. **Finish task** and **End session** are behind the status light of the chatbar, and in the menu of the tray icon.
+3. Task and remaining time appear at the bottom right of the screen, above the notice of a check if there is one, on macOS in the menu bar. You can move the box. **Finish task** and **End session** are behind the status light of the chatbar, and in the menu of the tray icon.
 4. A page that does not fit is covered, a program is minimized. Explain on the page, or with **Dispute** in the chatbar, why you need it. The blocklist and used-up limits accept no explanation.
 
 **Schedules** (**Settings → Focus Sessions**) start sessions at fixed times. If no task is declared then, Eclipse covers the screen except the taskbar and the chatbar and asks for one. **Skip this session** is always possible. After you finished a task in such a session, you have 30 seconds for the next one.

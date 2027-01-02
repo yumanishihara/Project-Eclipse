@@ -43,14 +43,14 @@ function updateParts() {
 }
 
 export function general() {
-  const { settings, version, locked } = view.state;
+  const { settings, version, build, locked } = view.state;
   const open = (place: "helpPage" | "dataFolder") => run(() => backend.openPlace(place));
   const licenseText = h("pre", {}, licenses);
   const licensePart = h("details", { id: "licenses", ontoggle: async (event: Event) => {
     if (!licenses && (event.target as HTMLDetailsElement).open) { licenses = await backend.licenses(); licenseText.textContent = licenses; }
   } }, h("summary", {}, "Licenses"), licenseText);
   return [
-    card("About", h("p", {}, `Version ${version}`), hint("Keeps you with your task: local AI compares websites and applications with what you want to do."),
+    card("About", h("p", {}, `Version ${version}${build ? ` (build ${build})` : ""}`), hint("Keeps you with your task: local AI compares websites and applications with what you want to do."),
       h("div", {}, h("button", { type: "button", class: "link", id: "help", onclick: () => open("helpPage") }, "Help")), licensePart,
       toggle("check-updates-automatically", "Automatically check for updates", settings.checkUpdates, (value) => update({ checkUpdates: value })),
       ...updateParts()),

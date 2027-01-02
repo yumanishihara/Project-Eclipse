@@ -130,11 +130,40 @@ def results_disappear():
     print("TESTED: results disappear.", flush=True)
 
 
+def session_corner(process):
+    """The lower right corner of the box with the task and its time."""
+    boxes = [place for place in windows(process) if 30 < place[3] - place[1] < 80 and place[2] - place[0] < 500]
+    boxes = [place for place in boxes if abs(place[0] + place[2] - WIDTH) > 60]
+    return boxes[0][2:] if boxes else None
+
+
+def work_corner():
+    """Where it belongs: 16 points from the edges of the screen without the taskbar."""
+    area = wintypes.RECT()
+    user.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0)
+    return area.right - 16, area.bottom - 16
+
+
+def drag(process, across, down):
+    left, top, right, bottom = next(place for place in windows(process) if place[2:] == session_corner(process))
+    x, y = left + 20, top + 12
+    user.SetCursorPos(x, y)
+    time.sleep(0.2)
+    user.mouse_event(2, 0, 0, 0, 0)
+    for step in range(1, 11):
+        user.SetCursorPos(x + across * step // 10, y + down * step // 10)
+        time.sleep(0.05)
+    time.sleep(0.3)
+    user.mouse_event(4, 0, 0, 0, 0)
+    time.sleep(0.3)
+
+
 def many_tasks():
     """A result and the menu of the tray icon change at the same time. They once blocked each other."""
     folder = tempfile.mkdtemp(prefix="eclipse-")
     process = start(folder, alwaysShowChatbar=True)
     rounds = 60
+    corners = set()
     try:
         for number in range(rounds):
             click(process)
@@ -146,14 +175,90 @@ def many_tasks():
                 time.sleep(0.1)
             if message(process):
                 sys.exit(f"FAILED: the result of task {number} is still there: {windows(process)}")
+            corners.add(session_corner(process))
         time.sleep(2)
         known = titles(folder)
+        print(f"The session was at {corners}, expected at {work_corner()}", flush=True)
+        if corners != {work_corner()}:
+            sys.exit("FAILED: the session window moved.")
+        drag(process, -200, -150)
+        wanted = (work_corner()[0] - 200, work_corner()[1] - 150)
+        for number in range(10):
+            click(process)
+            write(f"moved {number} with a longer name")
+            press(ENTER)
+            time.sleep(0.7)
+            if session_corner(process) != wanted:
+                sys.exit(f"FAILED: after dragging, it is at {session_corner(process)}, expected at {wanted}.")
+        print("TESTED: the session stays in its corner, and where the user puts it.", flush=True)
     finally:
         process.kill()
     # A frozen application shows nothing either, but it does not know the last task.
     if f"report {rounds - 1}" not in known:
         sys.exit(f"FAILED: Eclipse stopped after {len(known)} tasks.")
     print(f"TESTED: {rounds} tasks, one after the other.")
+
+
+def tray_menu(process, choose=None):
+    """Opens the menu of the tray icon. Returns its items and whether they are enabled. Chooses one
+    also if it is disabled, as no user could."""
+    name, owner, found = ctypes.create_unicode_buffer(64), wintypes.DWORD(), []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(window, _):
+        user.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
+        user.GetClassNameW(wintypes.HWND(window), name, 64)
+        if owner.value == process.pid and name.value == "tray_icon_app":
+            found.append(window)
+        return True
+
+    user.EnumWindows(look, 0)
+    icon = wintypes.HWND(found[0])
+    user.SetCursorPos(WIDTH // 2, HEIGHT // 2)
+    user.PostMessageW(icon, 6002, 0, 0x205)  # As tray-icon hears of a right click.
+    time.sleep(1.5)
+    user.FindWindowW.restype = user.SendMessageW.restype = ctypes.c_void_p
+    popup = user.FindWindowW("#32768", None)
+    if not popup:
+        sys.exit("FAILED: the menu of the tray icon did not open.")
+    menu = ctypes.c_void_p(user.SendMessageW(ctypes.c_void_p(popup), 0x1E1, None, None))  # MN_GETHMENU
+    items, text = {}, ctypes.create_unicode_buffer(200)
+    for index in range(user.GetMenuItemCount(menu)):
+        if user.GetMenuStringW(menu, index, text, 200, 0x400):
+            items[text.value] = not user.GetMenuState(menu, index, 0x400) & 3
+            if choose and text.value.startswith(choose):
+                user.PostMessageW(icon, 0x111, user.GetMenuItemID(menu, index), 0)  # WM_COMMAND
+    press(0x1B)
+    time.sleep(2)
+    return items
+
+
+def tray():
+    """Quitting in the menu of the tray icon: not during a session, and at once after it."""
+    process = start(tempfile.mkdtemp(prefix="eclipse-"), alwaysShowChatbar=True)
+    try:
+        before = tray_menu(process)
+        click(process)
+        write("write a report")
+        press(ENTER)
+        time.sleep(3)
+        during = tray_menu(process, "Quit Eclipse")
+        print(f"Before: {before}\nDuring: {during}", flush=True)
+        if not before.get("Quit Eclipse") or during.get("Quit Eclipse (after the focus session)") is not False:
+            sys.exit("FAILED: the menu does not show whether Eclipse can be quit.")
+        if process.poll() is not None:
+            sys.exit("FAILED: the menu ended Eclipse during a session.")
+        if not message(process):
+            sys.exit("FAILED: nothing explains why Eclipse goes on.")
+        tray_menu(process, "End session")
+        after = tray_menu(process, "Quit Eclipse")
+        print(f"After: {after}", flush=True)
+        process.wait(10)
+    finally:
+        process.kill()
+    if not after.get("Quit Eclipse"):
+        sys.exit("FAILED: quitting is not possible after the session.")
+    print("TESTED: the tray icon quits Eclipse only outside of sessions.", flush=True)
 
 
 def only_by_force():
@@ -205,4 +310,5 @@ def only_by_force():
 
 results_disappear()
 many_tasks()
+tray()
 only_by_force()

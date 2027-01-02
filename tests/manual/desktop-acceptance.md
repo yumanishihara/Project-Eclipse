@@ -23,6 +23,7 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] The chevron is above the middle of the taskbar, also with a taskbar that hides itself, at 200% scaling and after a change of the resolution. It opens the chatbar with the keyboard focus in the text field. It never covers a button of the taskbar.
 - [ ] The windows of Eclipse do not take the focus from the program in use, except the chatbar and the settings when you open them.
 - [ ] A program or video in full screen hides the chevron and the session indicator. Both come back afterwards.
+- [ ] The session indicator is at the bottom right. It moves up only while "Evaluating …" is shown there, and back afterwards. Both boxes have the same colors, in light and dark mode.
 - [ ] Move the session indicator to another screen. It stays there, also with a long task name opened.
 - [ ] Closing the settings ends their web view. One of the chatbar stays. Note the memory with and without the settings.
 - [ ] With no window open, a page is still checked, a schedule still starts, and a limit still counts.

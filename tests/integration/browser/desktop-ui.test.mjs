@@ -250,9 +250,21 @@ test("the indicator shows the task and the time", async () => {
   await backend.action("declareTask", { title: "Write a long essay about the history of volcanoes", minutes: null });
   await eventually(() => session.getByText("Write a long essay…").isVisible(), "the new task is used");
   await shot(session, "session-short");
+  // Only dragging moves it, and the button is not part of that.
+  assert.equal(called("drag_session").length, 0);
+  await session.getByText("Task:").hover();
+  await session.mouse.down();
+  await session.mouse.move(60, 30);
+  await until(() => called("drag_session").length > 1, "it is dragged");
+  await session.mouse.up();
+  assert.deepEqual(called("drag_session").slice(0, 2).map(({ begin }) => begin), [true, false]);
+  const steps = called("drag_session").length;
+  await session.mouse.move(80, 35);
+  await changed();
   const { width } = called("resize_session").at(-1);
   await session.getByRole("button", { name: "Show the whole task" }).click();
   await session.getByText("history of volcanoes").waitFor();
+  assert.equal(called("drag_session").length, steps);
   await until(() => called("resize_session").at(-1).width > width, "the window grows");
   await shot(session, "session-long");
   await session.getByRole("button", { name: "Show the short name" }).click();

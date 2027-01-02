@@ -15,15 +15,13 @@ use tauri::menu::{MenuBuilder, MenuItem, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{
-    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, State, Theme, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, State, Theme, WebviewUrl,
     WebviewWindowBuilder, Wry,
 };
 
 /// Showing a hidden window would take the focus, so it is moved away instead.
 const AWAY: PhysicalPosition<i32> = PhysicalPosition::new(-20_000, -20_000);
 const MARGIN: f64 = 16.0;
-/// Room for the notice of a running check below the time of the session.
-const NOTICE_HEIGHT: f64 = 84.0;
 const MESSAGE: (f64, f64) = (260.0, 300.0);
 /// How long its window stays ready for the next one.
 const MESSAGE_KEPT: Duration = Duration::from_secs(30);
@@ -38,10 +36,12 @@ pub struct Message {
 struct Inner {
     bar: (f64, f64),
     session: (f64, f64),
-    /// The lower right corner, where the user left it.
+    /// The lower right corner of the session window, if the user has moved it.
     corner: Option<PhysicalPosition<i32>>,
-    /// Where Eclipse has put the session window, and the corner that belongs to it.
-    placed: Option<(PhysicalPosition<i32>, PhysicalPosition<i32>)>,
+    /// From the cursor to that corner, since the user took hold of it.
+    held: Option<PhysicalPosition<i32>>,
+    /// The letters of the notice about a running check, if there is one.
+    notice: Option<usize>,
     /// Another application fills the screen.
     fullscreen: bool,
     message: Option<Message>,
@@ -214,54 +214,85 @@ pub fn message(stage: State<Stage>) -> Option<Message> {
 
 // ----- Task and remaining time -----
 
-/// The user may have moved the window since. Only the way it was moved counts, because a system
-/// can give a window another size than the one that it was asked for.
-fn remember_corner(app: &AppHandle, window: &WebviewWindow) {
-    let Ok(place) = window.outer_position() else { return };
-    let inner = app.state::<Stage>();
-    let mut inner = inner.lock();
-    if let Some((placed, corner)) = inner.placed.filter(|(placed, _)| *placed != place) {
-        inner.corner = Some(PhysicalPosition::new(corner.x + place.x - placed.x, corner.y + place.y - placed.y));
-    }
+/// The lower right corner for the session window: at the edge of the work area, or above the notice
+/// of a running check.
+fn usual_corner(screen: &Monitor, notice: Option<usize>) -> PhysicalPosition<i32> {
+    let (area, scale) = (screen.work_area(), screen.scale_factor());
+    PhysicalPosition::new(
+        area.position.x + area.size.width as i32 - (MARGIN * scale) as i32,
+        area.position.y + area.size.height as i32 - ((MARGIN + notice.map_or(0.0, notice_room)) * scale) as i32,
+    )
 }
 
+/// The height of a notice with this many letters, and a gap. It is 320 wide, as in
+/// `windows_indicator.rs`, which has room for at least 42 letters in a line.
+fn notice_room(letters: usize) -> f64 {
+    20.0 + 19.0 * letters.div_ceil(42).max(1) as f64 + 8.0
+}
+
+fn contains(screen: &Monitor, corner: PhysicalPosition<i32>) -> bool {
+    let (place, size) = (screen.position(), screen.size());
+    (place.x + 1..=place.x + size.width as i32).contains(&corner.x)
+        && (place.y + 1..=place.y + size.height as i32).contains(&corner.y)
+}
+
+/// Only the user moves the corner, by dragging. Where the window is at the moment says nothing,
+/// because systems move windows with a delay.
 fn place_session(app: &AppHandle) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window("session") else { return Ok(()) };
-    let (size, corner, away) = {
+    let (size, chosen, notice, away) = {
         let inner = app.state::<Stage>();
         let inner = inner.lock();
-        (inner.session, inner.corner, inner.fullscreen || inner.session.0 < 1.0)
+        (inner.session, inner.corner, inner.notice, inner.fullscreen || inner.session.0 < 1.0)
     };
-    let Some(primary) = screen(app).filter(|_| !away) else {
-        app.state::<Stage>().lock().placed = None;
-        return window.set_position(AWAY);
-    };
-    let inside = |corner: &PhysicalPosition<i32>, screen: &Monitor| {
-        let (place, size) = (screen.position(), screen.size());
-        (place.x..=place.x + size.width as i32).contains(&corner.x)
-            && (place.y..=place.y + size.height as i32).contains(&corner.y)
-    };
+    let Some(primary) = screen(app).filter(|_| !away) else { return window.set_position(AWAY) };
     let screens = app.available_monitors()?;
-    let found = corner.and_then(|corner| Some((corner, screens.iter().find(|screen| inside(&corner, screen))?)));
-    let (corner, scale) = found.map(|(corner, screen)| (corner, screen.scale_factor())).unwrap_or_else(|| {
-        let (area, scale) = (primary.work_area(), primary.scale_factor());
-        let x = area.position.x + area.size.width as i32 - (MARGIN * scale) as i32;
-        let y = area.position.y + area.size.height as i32 - ((MARGIN + NOTICE_HEIGHT) * scale) as i32;
-        (PhysicalPosition::new(x, y), scale)
-    });
+    // A screen can be gone since.
+    let found = chosen.and_then(|corner| Some((corner, screens.iter().find(|screen| contains(screen, corner))?)));
+    let (corner, scale) = found
+        .map(|(corner, screen)| (corner, screen.scale_factor()))
+        .unwrap_or_else(|| (usual_corner(&primary, notice), primary.scale_factor()));
     let size = pixels(size, scale);
     window.set_size(size)?;
     // It grows to the left and keeps its right edge.
-    let place = PhysicalPosition::new(corner.x - size.width as i32, corner.y - size.height as i32);
-    app.state::<Stage>().lock().placed = Some((place, corner));
-    window.set_position(place)
+    window.set_position(PhysicalPosition::new(corner.x - size.width as i32, corner.y - size.height as i32))
+}
+
+/// The user holds the session window. Runs on the main thread, so that the steps keep their order.
+#[tauri::command]
+pub fn drag_session(app: AppHandle, stage: State<Stage>, begin: bool) -> Result<(), String> {
+    let drag = || {
+        let cursor = app.cursor_position()?;
+        let cursor = PhysicalPosition::new(cursor.x as i32, cursor.y as i32);
+        let (chosen, held, notice, size) = {
+            let inner = stage.lock();
+            (inner.corner, inner.held, inner.notice, inner.session)
+        };
+        let screens = app.available_monitors()?;
+        if begin {
+            let chosen = chosen.filter(|corner| screens.iter().any(|screen| contains(screen, *corner)));
+            let Some(corner) = chosen.or_else(|| Some(usual_corner(&screen(&app)?, notice))) else { return Ok(()) };
+            stage.lock().held = Some(PhysicalPosition::new(corner.x - cursor.x, corner.y - cursor.y));
+            return Ok(());
+        }
+        let below = screens.iter().find(|screen| contains(screen, cursor));
+        let (Some(held), Some(screen)) = (held, below) else { return Ok(()) };
+        // The whole box stays on the screen with the cursor.
+        let (area, size) = (screen.work_area(), pixels(size, screen.scale_factor()));
+        let within = |value: i32, start: i32, length: u32, own: u32| {
+            value.min(start + length as i32).max(start + own.min(length) as i32)
+        };
+        stage.lock().corner = Some(PhysicalPosition::new(
+            within(cursor.x + held.x, area.position.x, area.size.width, size.width),
+            within(cursor.y + held.y, area.position.y, area.size.height, size.height),
+        ));
+        place_session(&app)
+    };
+    drag().map_err(|error: tauri::Error| error.to_string())
 }
 
 #[tauri::command]
 pub async fn resize_session(app: AppHandle, stage: State<'_, Stage>, width: f64, height: f64) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window("session") {
-        remember_corner(&app, &window);
-    }
     stage.lock().session = (width.clamp(0.0, 4000.0), height.clamp(0.0, 1000.0));
     place_session(&app).map_err(|error| error.to_string())
 }
@@ -387,10 +418,7 @@ fn arrange(app: &AppHandle, state: &Snapshot) -> tauri::Result<()> {
             stage.lock().session = (0.0, 0.0);
             surface(app, "session", "session.html").focusable(false).build()?;
         }
-        Some(window) if !wanted => {
-            remember_corner(app, &window);
-            window.destroy()?;
-        }
+        Some(window) if !wanted => window.destroy()?,
         _ => {}
     }
     Ok(())
@@ -418,24 +446,18 @@ fn paint(app: &AppHandle, stage: &Stage, state: &Snapshot) {
 /// What changes without an event: the time, other applications and the screens.
 fn tick(app: &AppHandle, indicator: Option<&Indicator>) -> tauri::Result<()> {
     let stage = app.state::<Stage>();
-    let (expired, moved) = {
+    let expired = {
         let mut inner = stage.lock();
         let covered = inner.state.as_ref().is_some_and(is_covered);
         let fullscreen = platform::fullscreen() && !covered;
-        let moved = std::mem::replace(&mut inner.fullscreen, fullscreen) != fullscreen;
-        let expired = inner.message_ended.is_some_and(|ended| ended.elapsed() > MESSAGE_KEPT);
-        (expired, moved.then_some(fullscreen))
+        inner.fullscreen = fullscreen;
+        inner.message_ended.is_some_and(|ended| ended.elapsed() > MESSAGE_KEPT)
     };
     if expired {
         place_message(app)?;
     }
-    if let Some(fullscreen) = moved {
-        if let Some(window) = app.get_webview_window("session").filter(|_| fullscreen) {
-            remember_corner(app, &window);
-        }
-        place_session(app)?;
-    }
     // The taskbar or the resolution can change too.
+    place_session(app)?;
     place_bar(app)?;
     if cfg!(target_os = "macos") {
         show_in_menu_bar(app, indicator)?;
@@ -512,6 +534,9 @@ pub fn follow(app: &AppHandle, engine: &Arc<Engine>) {
                 // Something was blocked: explain it and ask for the reason.
                 Ok(()) = attention.changed() => open(&app),
                 Ok(()) = indicator.changed() => {
+                    let letters = indicator.borrow().as_ref().map(|notice| notice.text.chars().count());
+                    app.state::<Stage>().lock().notice = letters;
+                    let _ = place_session(&app);
                     #[cfg(windows)]
                     platform::show_indicator(indicator.borrow_and_update().as_ref());
                     #[cfg(target_os = "macos")]
@@ -566,7 +591,12 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{countdown, shortened};
+    use super::{countdown, notice_room, shortened};
+
+    #[test]
+    fn the_session_makes_room_for_short_and_long_notices() {
+        assert_eq!([0, 30, 42, 43, 88].map(notice_room), [47.0, 47.0, 47.0, 66.0, 85.0]);
+    }
 
     #[test]
     fn the_time_is_short_and_never_negative() {

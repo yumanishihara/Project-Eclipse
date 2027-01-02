@@ -404,6 +404,7 @@ fn main() {
             quit,
             windows::resize_bar,
             windows::resize_session,
+            windows::drag_session,
             windows::show_message,
             windows::message,
             windows::open_settings,

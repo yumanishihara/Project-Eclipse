@@ -10,11 +10,11 @@ use std::sync::{Mutex, OnceLock};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateFontW, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, GetDC,
-    GetMonitorInfoW, InvalidateRect, MonitorFromWindow, ReleaseDC, SelectObject, SetBkMode, SetTextColor, SetWindowRgn,
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_CALCRECT, DT_NOPREFIX, DT_WORDBREAK,
-    FF_DONTCARE, FW_NORMAL, HDC, HFONT, MONITORINFO, MONITOR_DEFAULTTOPRIMARY, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
-    TRANSPARENT,
+    BeginPaint, CreateFontW, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect,
+    FrameRgn, GetDC, GetMonitorInfoW, InvalidateRect, MonitorFromWindow, ReleaseDC, SelectObject, SetBkMode,
+    SetTextColor, SetWindowRgn, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DRAW_TEXT_FORMAT, DT_CALCRECT,
+    DT_NOPREFIX, DT_WORDBREAK, FF_DONTCARE, FW_NORMAL, HDC, HFONT, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
+    OUT_DEFAULT_PRECIS, PAINTSTRUCT, TRANSPARENT,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -25,12 +25,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const CHANGED: u32 = WM_APP + 1;
-/// Background and text of the other windows, in the byte order of Windows.
-const LIGHT: (COLORREF, COLORREF) = (COLORREF(0x00ff_ffff), COLORREF(0x0017_1717));
-const DARK: (COLORREF, COLORREF) = (COLORREF(0x0017_1717), COLORREF(0x00f5_f5f5));
+/// Background, text and border: `--panel`, `--text` and `--line` of `ui/src/style.css`. All are
+/// shades of grey, so the byte order of Windows makes no difference.
+const LIGHT: [COLORREF; 3] = [COLORREF(0x00ff_ffff), COLORREF(0x0017_1717), COLORREF(0x00d9_d9d9)];
+const DARK: [COLORREF; 3] = [COLORREF(0x001b_1b1b), COLORREF(0x00f5_f5f5), COLORREF(0x003a_3a3a)];
 static IS_DARK: AtomicBool = AtomicBool::new(false);
 
-fn colors() -> (COLORREF, COLORREF) {
+fn colors() -> [COLORREF; 3] {
     if IS_DARK.load(Ordering::Relaxed) {
         DARK
     } else {
@@ -51,6 +52,8 @@ const FORMAT: DRAW_TEXT_FORMAT = DRAW_TEXT_FORMAT(DT_WORDBREAK.0 | DT_NOPREFIX.0
 const MARGIN: i32 = 16;
 const PADDING: (i32, i32) = (14, 10);
 const TEXT_WIDTH: i32 = 320;
+/// The width and height of the ellipse, so twice the radius of the other boxes.
+const CORNER: i32 = 24;
 
 struct Shown {
     text: String,
@@ -158,7 +161,7 @@ fn draw(context: HDC, shown: &Shown, area: &mut RECT, format: DRAW_TEXT_FORMAT) 
         );
         let old = SelectObject(context, font.into());
         SetBkMode(context, TRANSPARENT);
-        SetTextColor(context, colors().1);
+        SetTextColor(context, colors()[1]);
         DrawTextW(context, &mut text, area, format);
         SelectObject(context, old);
         let _ = DeleteObject(font.into());
@@ -195,7 +198,7 @@ fn update(window: HWND, wanted: Option<Indicator>) {
         let _ = SetWindowTextW(window, &HSTRING::from(&shown.text));
         *SHOWN.lock().unwrap_or_else(|error| error.into_inner()) = shown;
         // Windows owns the region afterwards.
-        let corner = scaled(16, dpi as i32);
+        let corner = scaled(CORNER, dpi as i32);
         SetWindowRgn(window, Some(CreateRoundRectRgn(0, 0, width + 1, height + 1, corner, corner)), false);
         let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
         let _ = SetWindowPos(window, Some(HWND_TOPMOST), left, top, width, height, flags);
@@ -205,15 +208,22 @@ fn update(window: HWND, wanted: Option<Indicator>) {
 
 fn paint(window: HWND) {
     let shown = SHOWN.lock().unwrap_or_else(|error| error.into_inner());
-    // SAFETY: begin and end belong together, and the brush is deleted after its only use.
+    // SAFETY: begin and end belong together, and brushes and the region are deleted after their only use.
     unsafe {
         let mut paint = PAINTSTRUCT::default();
         let context = BeginPaint(window, &mut paint);
         let mut whole = RECT::default();
         let _ = windows::Win32::UI::WindowsAndMessaging::GetClientRect(window, &mut whole);
-        let brush = CreateSolidBrush(colors().0);
+        let [background, _, line] = colors();
+        let brush = CreateSolidBrush(background);
         FillRect(context, &whole, brush);
         let _ = DeleteObject(brush.into());
+        let corner = scaled(CORNER, shown.dpi);
+        let edge = CreateRoundRectRgn(0, 0, whole.right + 1, whole.bottom + 1, corner, corner);
+        let brush = CreateSolidBrush(line);
+        let _ = FrameRgn(context, edge, brush, scaled(1, shown.dpi), scaled(1, shown.dpi));
+        let _ = DeleteObject(brush.into());
+        let _ = DeleteObject(edge.into());
         let (horizontal, vertical) = (scaled(PADDING.0, shown.dpi), scaled(PADDING.1, shown.dpi));
         let mut area =
             RECT { left: horizontal, top: vertical, right: whole.right - horizontal, bottom: whole.bottom - vertical };
@@ -293,7 +303,7 @@ mod tests {
             ReleaseDC(Some(window), context);
             color
         };
-        println!("color of the label: {:06x} (expected {:06x})", color.0, colors().0 .0);
+        println!("color of the label: {:06x} (expected {:06x})", color.0, colors()[0].0);
 
         show_indicator(None);
         wait("it ends", || !visible());
