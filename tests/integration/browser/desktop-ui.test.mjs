@@ -157,11 +157,15 @@ test("the first start explains everything and asks once", async () => {
 test("the chevron opens the chatbar, which fits its window", async () => {
   await changed();
   await shot(bar, "chevron");
+  // The space under it is part of the distance to the taskbar.
+  const below = (part) => bar.evaluate((selector) => document.querySelector("#app").getBoundingClientRect().bottom - document.querySelector(selector).getBoundingClientRect().bottom, part);
+  assert.equal(await below("#chevron"), 2);
   await bar.getByRole("button", { name: "Open Eclipse" }).click();
   await field().waitFor();
   assert.equal(await field().evaluate((item) => item === document.activeElement), true);
   await until(() => called("resize_bar").at(-1).width === 720, "the window has the size of the chatbar");
   await shot(bar, "chatbar");
+  assert.equal(await below(".chatbar"), 6, "the chatbar stays where it was");
   await bar.getByRole("button", { name: "Close the chatbar" }).click();
   await bar.getByRole("button", { name: "Open Eclipse" }).waitFor();
   assert.ok(called("resize_bar").at(-1).width < 80);

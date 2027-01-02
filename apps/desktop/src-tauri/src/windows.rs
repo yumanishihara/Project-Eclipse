@@ -22,6 +22,9 @@ use tauri::{
 /// Showing a hidden window would take the focus, so it is moved away instead.
 const AWAY: PhysicalPosition<i32> = PhysicalPosition::new(-20_000, -20_000);
 const MARGIN: f64 = 16.0;
+/// Below the window of the chevron. With the space inside, `.bar` in `style.css`, the chevron is 4
+/// above the taskbar or Dock, and the chatbar 8.
+const BAR_GAP: f64 = 2.0;
 const MESSAGE: (f64, f64) = (260.0, 300.0);
 /// How long its window stays ready for the next one.
 const MESSAGE_KEPT: Duration = Duration::from_secs(30);
@@ -107,7 +110,7 @@ fn place_bar(app: &AppHandle) -> tauri::Result<()> {
     window.set_size(size)?;
     window.set_position(PhysicalPosition::new(
         area.position.x + (area.size.width as i32 - size.width as i32) / 2,
-        area.position.y + area.size.height as i32 - size.height as i32 - (6.0 * scale) as i32,
+        area.position.y + area.size.height as i32 - size.height as i32 - (BAR_GAP * scale) as i32,
     ))
 }
 
