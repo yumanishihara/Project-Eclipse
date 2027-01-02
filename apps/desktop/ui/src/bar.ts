@@ -48,6 +48,11 @@ const form = h("form", { class: "chatbar", onsubmit: (event: Event) => { event.p
   h("button", { type: "button", id: "gear", "aria-label": "Settings", onclick: () => backend.openSettings() }, icon("gear", 1.6)),
   selector, input, time, light, send);
 
+/** The task that came with the schedule. The chatbar shows it instead of a field to type in. */
+const assigned = () => (mode === "task" && state?.session?.assignedTask ? currentTask(state)?.title ?? null : null);
+let fixed = false;
+const typedText = () => (fixed ? "" : input.value);
+const keepDraft = () => { if (!fixed) drafts[mode] = input.value; };
 const busy = () => disputing !== null || Boolean(state?.checkingTask);
 const target = () => state.blocked.filter(({ resolved }) => !resolved).sort((a, b) => b.blockedAt - a.blockedAt)[0];
 /** A schedule decides about the time, and a running session already has one. */
@@ -62,8 +67,9 @@ function show(next: boolean) {
 }
 
 function choose(next: Mode) {
-  drafts[mode] = input.value;
+  keepDraft();
   mode = next;
+  fixed = false;
   input.value = drafts[mode];
   rejection = null;
   draw();
@@ -82,7 +88,7 @@ function accepted(text: string) {
   length = ""; // The next task begins with the usual time.
   rejection = null;
   announce({ kind: "accepted", text }, ACCEPTED);
-  closing = window.setTimeout(() => { if (!input.value && !busy() && !panel) show(false); }, ACCEPTED);
+  closing = window.setTimeout(() => { if (!typedText() && !busy() && !panel) show(false); }, ACCEPTED);
 }
 
 function rejected(text: string, task: string | null = null) {
@@ -97,7 +103,7 @@ async function attempt(action: () => Promise<unknown>) {
 const act = (type: string, values = {}) => attempt(() => backend.dispatch(type, values));
 
 async function submit() {
-  const text = input.value.trim();
+  const text = typedText().trim();
   if (!text) return;
   panel = false;
   if (mode === "dispute") return explain(text);
@@ -159,7 +165,7 @@ function statusPanel() {
       h("p", {}, `${session.leisure ? "Free time" : "Focus session"}${task ? `: ${task.title}` : ""}, `, h("span", { class: "timer", id: "left" }, countdown((session.endsAt ?? 0) - Date.now())), " left"),
       h("span", { class: "row" },
         !session.scheduleId && button("extend", "Add 15 minutes", () => act("extendSession", { minutes: 15 })),
-        session.scheduleId && button("finish", "Finish task", () => act("finishTask")),
+        session.scheduleId && !session.assignedTask && button("finish", "Finish task", () => act("finishTask")),
         button("stop", session.scheduleId ? "End this session" : "End session", () => act("stopSession")))),
     !session && gate && !gate.open && h("div", { class: "row between" },
       h("p", {}, gate.scheduleId ? "A scheduled focus session waits for your task." : "Your task is being checked."),
@@ -181,7 +187,7 @@ function restrictionBox() {
 function boxes() {
   const status = overall(state);
   const page = target();
-  const suggestions = mode === "task" && !busy() ? suggest(state.session ? state.tasks.filter((task) => task !== currentTask(state)) : state.tasks, input.value) : [];
+  const suggestions = mode === "task" && !busy() && !fixed ? suggest(state.session ? state.tasks.filter((task) => task !== currentTask(state)) : state.tasks, input.value) : [];
   const { task, text } = rejection ?? {};
   return [
     restrictionBox(),
@@ -203,12 +209,20 @@ let newsUntil = 0;
 function draw(focus = false) {
   if (!state?.onboarded) { app.replaceChildren(); return; }
   const working = busy();
+  const task = assigned();
+  if (task !== null) input.value = task;
+  else if (fixed) input.value = drafts[mode];
+  fixed = task !== null;
   selector.value = mode;
-  const question = mode === "task" ? "Describe the task…" : target()?.application ? "Why do you need this application?" : "Why do you need this page?";
+  const question = fixed ? "Assigned task" : mode === "task" ? "Describe the task…" : target()?.application ? "Why do you need this application?" : "Why do you need this page?";
   input.placeholder = question;
   input.setAttribute("aria-label", question);
   input.maxLength = mode === "task" ? 200 : 500;
-  input.disabled = selector.disabled = working || (mode === "dispute" && !target());
+  input.disabled = working || (mode === "dispute" && !target());
+  // It can still be read to the end and copied.
+  input.readOnly = fixed;
+  input.title = task ? `${task}\nThis task was set with the schedule and stays until the session ends.` : "";
+  send.toggleAttribute("disabled", fixed);
   selector.disabled = working;
   const usual = String(state.settings.defaultSessionMinutes);
   if (length !== usual) minutes.value = length = usual;
@@ -248,8 +262,8 @@ const refresh = follow((next) => {
   if (!next.onboarded) { draw(); return; }
 
   const page = target();
-  if (page && page.assessmentId !== noticed && !(mode === "task" && (input.value || next.gate?.scheduleId))) {
-    if (mode !== "dispute") { drafts.task = input.value; mode = "dispute"; input.value = drafts.dispute = ""; }
+  if (page && page.assessmentId !== noticed && !(mode === "task" && (typedText() || next.gate?.scheduleId))) {
+    if (mode !== "dispute") { keepDraft(); fixed = false; mode = "dispute"; input.value = drafts.dispute = ""; }
     noticed = page.assessmentId;
   } else if (!page && mode === "dispute" && noticed && !disputing) {
     drafts.dispute = "";

@@ -43,6 +43,8 @@ A small arrow above the middle of the taskbar or Dock opens the **chatbar**.
 
 **Schedules** (**Settings → Focus Sessions**) start sessions at fixed times. If no task is declared then, Eclipse covers the screen except the taskbar and the chatbar and asks for one. **Skip this session** is always possible. After you finished a task in such a session, you have 30 seconds for the next one.
 
+If you already know what you will do, turn on **Assign a specific task** in the schedule and describe it. The session then begins with this task and without a question, and AI does not check whether it is productive. Until the session begins, you can change or remove it with **Edit**. During the session, the chatbar shows it, and it cannot be changed or finished early. You can still explain something blocked with **Dispute**, and end the session.
+
 **During a focus session** some settings are locked: removing entries of the blocklist, the running schedule, the model and the advanced settings. You can end the session at any time.
 
 **Blocklist**: each website or application is blocked either always or only during focus sessions. **Daily limits** are on the same page: minutes per day for a website or a program, without AI. If Eclipse cannot see whether the target is in use, the limit says so.

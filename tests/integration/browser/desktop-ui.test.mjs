@@ -505,6 +505,77 @@ test("a schedule is created, edited, switched off and deleted", async () => {
   await until(async () => (await state()).schedules.length === 0, "deleted");
 });
 
+test("a schedule can bring its task along, which the chatbar then shows and keeps", async () => {
+  await settings.getByRole("button", { name: "Focus Sessions" }).click();
+  const assign = settings.getByLabel("Assign a specific task");
+  const task = settings.getByLabel("Task", { exact: true });
+  assert.equal(await assign.isChecked(), false);
+  assert.equal(await task.isVisible(), false);
+  await settings.getByLabel("Name").fill("Planned");
+  await assign.check();
+  await settings.getByRole("button", { name: "Add focus session" }).click();
+  assert.equal((await state()).schedules.length, 0, "a description is needed");
+  await task.fill("   ");
+  await settings.getByRole("button", { name: "Add focus session" }).click();
+  await settings.locator(".toast.bad").getByText("Describe the task").waitFor();
+  assert.equal(await task.isVisible(), true, "the form stays as it was");
+  await task.fill("Write the synthetic report");
+  // Another change draws the page again.
+  const old = await task.elementHandle();
+  await settings.getByLabel("Start").fill("08:30");
+  await backend.action("addSite", { list: "strict", pattern: "drawn-again.com" });
+  await changed();
+  await until(() => old.evaluate((item) => !item.isConnected), "drawn again");
+  await backend.action("removeSite", { list: "strict", pattern: "drawn-again.com" });
+  assert.equal(await task.inputValue(), "Write the synthetic report");
+  assert.equal(await task.isVisible(), true);
+  await shot(settings, "assign-task");
+  // Not now, whatever the time of the test is.
+  const today = (new Date().getDay() + 6) % 7;
+  for (const day of [today, (today + 6) % 7]) await settings.locator(`#day-${day}`).uncheck();
+  await settings.locator(`#day-${(today + 3) % 7}`).check();
+  await settings.getByRole("button", { name: "Add focus session" }).click();
+  await settings.getByText("Task: Write the synthetic report").waitFor();
+  await until(async () => !await assign.isChecked() && !await task.isVisible(), "the form is empty again");
+  // Changed, removed and assigned again before it begins.
+  const edit = async (change) => {
+    await settings.getByRole("button", { name: "Edit Planned" }).click();
+    await until(async () => await settings.getByLabel("Name").inputValue() === "Planned", "the form is filled");
+    await change();
+    await settings.getByRole("button", { name: "Save changes" }).click();
+  };
+  await edit(async () => { assert.equal(await task.inputValue(), "Write the synthetic report"); await task.fill("Prepare the slides"); });
+  await until(async () => (await state()).schedules[0].task === "Prepare the slides", "changed");
+  await edit(() => assign.uncheck());
+  await until(async () => (await state()).schedules[0].task === null, "removed");
+
+  await field().fill("half a sen");
+  const schedule = { ...(await state()).schedules[0], days: [0, 1, 2, 3, 4, 5, 6], startMinute: 1, endMinute: 1439, task: "Prepare the slides for the synthetic talk" };
+  await backend.action("saveSchedule", { schedule });
+  await started();
+  const shown = bar.getByLabel("Assigned task");
+  await until(async () => await shown.inputValue() === schedule.task, "the chatbar shows the task");
+  assert.equal(await shown.isEditable(), false);
+  assert.equal(await send().isDisabled(), true);
+  await shot(bar, "assigned-task");
+  await bar.locator("#light").click();
+  await bar.getByRole("button", { name: "End this session" }).waitFor();
+  assert.equal(await bar.getByRole("button", { name: "Finish task" }).count(), 0);
+  await bar.locator("#light").click();
+  // An explanation is still possible and does not touch the task.
+  await bar.getByLabel("Task or dispute").selectOption("dispute");
+  assert.equal(await field().inputValue(), "");
+  await bar.getByLabel("Task or dispute").selectOption("task");
+  assert.equal(await shown.inputValue(), schedule.task);
+  await backend.action("stopSession");
+  await changed();
+  await until(async () => await bar.getByLabel("Describe the task").inputValue() === "half a sen", "what was typed is back");
+  assert.equal(await field().isEditable(), true);
+  await field().fill("");
+  await backend.action("removeSchedule", { id: (await state()).schedules[0].id });
+  await changed();
+});
+
 test("a schedule without a task covers the screen and can always be skipped", async () => {
   const shade = await open("shade", { width: 1280, height: 720 }, "shade.html?first");
   await backend.action("saveSchedule", { schedule: { id: "", name: "Now", days: [0, 1, 2, 3, 4, 5, 6], startMinute: 1, endMinute: 1439, enabled: true } });

@@ -66,6 +66,7 @@ A session needs a current task and an end. A start by hand takes 1 to 1440 minut
 stateDiagram-v2
   [*] --> NeedsTask: schedule begins without a task
   [*] --> Checking: start with a task
+  [*] --> Session: schedule with an assigned task
   NeedsTask --> Checking: task added
   Checking --> Session: task is clear, or AI cannot check it
   Checking --> Unclear: task is not clear or not productive
@@ -81,7 +82,9 @@ stateDiagram-v2
 - When a task ends while its schedule goes on, Eclipse waits for the next one: 30 seconds after the last input in the chatbar, the cover appears. A schedule that begins without a task covers the screen at once.
 - While a **scheduled** session waits for a task or a clearer one, ordinary websites and applications wait too. Private websites and everything in the list of protected programs stay usable. A start by hand restricts nothing until the session begins.
 - A task that is added or changed during a session counts after its check. If no valid task is left, only rules of the user apply until there is one.
-- A schedule does not interrupt a running session. It takes over afterwards if its window is still open, with the same tasks. Ending a session skips every window that is open at that moment.
+- A schedule can bring its task along (`Schedule.task`). `assign` in `start.rs` then makes it the only current task, confirmed by the user, so the session begins at once. `Session.assigned_task` holds its identifier, and `refuse_weakening` refuses every action that would change, finish, remove or replace it. Both fields are optional, so files of earlier versions load unchanged.
+- Of several open schedules, one with a task comes first. If schedules overlap, the next one continues the session: with its own task if that is the same one, and without the lock if it has none. With another task it begins a session of its own.
+- A schedule does not interrupt a running session. It takes over afterwards if its window is still open, with the same tasks or with the one assigned to it. Ending a session skips every window that is open at that moment.
 - `tick_at` runs every second. After sleep or a restart it looks only at the current time: a session whose end has passed is over. If the clock is set back, the session moves with it and does not become longer. Sessions without an end from version 0.4 receive the default length.
 
 - **Keep AI evaluation active outside focus sessions** (off) also asks for a task outside of them. A productive one starts a focus session. A recreational one starts a leisure period: what does not belong to it is blocked, but nothing is locked, and entries that are only for focus sessions do not apply. The screen is never covered for it.

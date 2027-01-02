@@ -65,6 +65,9 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] A productive task is accepted, the answer disappears after a second, and the session starts. A meaningless one and a recreational one are rejected with a reason, and **Use this task anyway** works. Canceling during the check leaves nothing behind.
 - [ ] Without a model, the session starts and the task is shown as not checked.
 - [ ] A schedule without a task covers every screen, blurred, except the taskbar and the chatbar. Ordinary pages and programs wait. Task Manager, settings, the start menu, sign-out, Narrator and Magnifier stay usable. **Skip this session** ends the wait.
+- [ ] Create a schedule that begins in two minutes, with **Assign a specific task**. Without a description it is refused. Change the task with **Edit**. When it begins, nothing is covered, no question appears, and the chatbar and the session indicator show the task. A page that does not fit is covered, and one that fits stays open.
+- [ ] In that session, the task cannot be edited, finished or deleted in the chatbar and the settings. **Dispute** works and leaves the task as it is. Restart Windows, and let the computer sleep for a minute: the task is the same and still fixed. **End this session** works, and the session does not begin again in the same window.
+- [ ] A schedule from before the update works as before and asks for a task.
 - [ ] A schedule ends at the right time. Test sleep across the start and the end, a restart of Windows during a session, and a changed clock and time zone.
 - [ ] Write a part of an earlier task, with a small error: it is suggested. Its summary and the number of sessions are right under **Settings → Blocking → Saved tasks**.
 - [ ] Keep an accepted page for a task. It opens in the next session with this task and not with another one.

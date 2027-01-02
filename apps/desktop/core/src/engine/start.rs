@@ -34,8 +34,15 @@ pub(super) struct Pending {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Start {
-    Manual { minutes: u32 },
-    Scheduled { schedule_id: String, end: Millis },
+    Manual {
+        minutes: u32,
+    },
+    /// `task` is the one that the schedule brings along.
+    Scheduled {
+        schedule_id: String,
+        end: Millis,
+        task: Option<String>,
+    },
 }
 
 impl Inner {
@@ -127,7 +134,7 @@ impl Inner {
         };
         let (minutes, schedule_id, ends_at) = match &pending.start {
             Start::Manual { minutes } => (Some(*minutes), None, None),
-            Start::Scheduled { schedule_id, end } => (None, Some(schedule_id.clone()), Some(*end)),
+            Start::Scheduled { schedule_id, end, .. } => (None, Some(schedule_id.clone()), Some(*end)),
         };
         Some(Gate { state: self.gate_state(), minutes, schedule_id, ends_at, open, covered: pending.covered })
     }
@@ -183,24 +190,10 @@ impl Inner {
         };
         let running = self.state.session.is_some();
         self.forget_attempts();
-        let known = self.state.tasks.iter().position(|task| task.title.to_lowercase() == title.to_lowercase());
-        let index = match known {
-            Some(index) if running && self.state.is_usable(&self.state.tasks[index]) => {
-                return Err("You are already working on this task.".into());
-            }
-            Some(index) => index,
-            None => {
-                if self.state.tasks.len() >= MAX_TASKS {
-                    // The history makes room by itself, with the task that was not used for the longest time.
-                    let old = self.state.tasks.iter().enumerate().filter(|(_, task)| !task.is_current());
-                    let old = old.min_by_key(|(_, task)| task.last_used.unwrap_or(task.created_at));
-                    let (oldest, _) = old.ok_or("Remove a saved task before adding more.")?;
-                    self.state.tasks.remove(oldest);
-                }
-                self.state.tasks.push(Task::new(new_id(), title.clone(), now));
-                self.state.tasks.len() - 1
-            }
-        };
+        let index = self.find_or_add(&title, now)?;
+        if running && self.state.is_usable(&self.state.tasks[index]) {
+            return Err("You are already working on this task.".into());
+        }
         let task = &mut self.state.tasks[index];
         task.title = title;
         task.done = false;
@@ -223,6 +216,43 @@ impl Inner {
             self.wait_for(Start::Manual { minutes });
         }
         Ok(true)
+    }
+
+    /// The task of the history with this title, or a new one.
+    fn find_or_add(&mut self, title: &str, now: Millis) -> Result<usize, String> {
+        let known = self.state.tasks.iter().position(|task| task.title.to_lowercase() == title.to_lowercase());
+        if let Some(index) = known {
+            return Ok(index);
+        }
+        if self.state.tasks.len() >= MAX_TASKS {
+            // The history makes room by itself, with the task that was not used for the longest time.
+            let old = self.state.tasks.iter().enumerate().filter(|(_, task)| !task.is_current());
+            let old = old.min_by_key(|(_, task)| task.last_used.unwrap_or(task.created_at));
+            let (oldest, _) = old.ok_or("Remove a saved task before adding more.")?;
+            self.state.tasks.remove(oldest);
+        }
+        self.state.tasks.push(Task::new(new_id(), title.into(), now));
+        Ok(self.state.tasks.len() - 1)
+    }
+
+    /// Uses the task of the schedule that begins. The user chose it when planning, so it counts as
+    /// confirmed: the session does not wait for AI, and nobody has to answer a question.
+    pub(super) fn assign(&mut self, title: String, now: Millis) {
+        self.forget_attempts();
+        for task in &mut self.state.tasks {
+            task.active = false;
+        }
+        // Without a current task there is always room.
+        let Ok(index) = self.find_or_add(&title, now) else { return };
+        let task = &mut self.state.tasks[index];
+        (task.title, task.active, task.done) = (title, true, false);
+        if task.check != TaskCheck::Accepted {
+            task.check = TaskCheck::Confirmed;
+        }
+        let id = task.id.clone();
+        if let Some(Pending { start: Start::Scheduled { task, .. }, .. }) = &mut self.pending {
+            *task = Some(id);
+        }
     }
 
     /// Tasks that were only an attempt do not belong to the history.
@@ -289,15 +319,21 @@ impl Inner {
         }
         let leisure = self.state.tasks.iter().any(|task| task.is_current() && task.check == TaskCheck::Recreational);
         let Some(pending) = self.pending.take() else { return changed };
-        let (ends_at, schedule_id) = match pending.start {
-            Start::Manual { minutes } => (now + Millis::from(minutes) * MINUTE, None),
-            Start::Scheduled { schedule_id, end } => (end, Some(schedule_id)),
+        let (ends_at, schedule_id, assigned_task) = match pending.start {
+            Start::Manual { minutes } => (now + Millis::from(minutes) * MINUTE, None, None),
+            Start::Scheduled { schedule_id, end, task } => (end, Some(schedule_id), task),
         };
         for task in self.state.tasks.iter_mut().filter(|task| task.is_current()) {
             (task.sessions, task.last_used) = (task.sessions.saturating_add(1), Some(now));
         }
-        self.state.session =
-            Some(Session { id: new_id(), started_at: now, ends_at: Some(ends_at), schedule_id, leisure });
+        self.state.session = Some(Session {
+            id: new_id(),
+            started_at: now,
+            ends_at: Some(ends_at),
+            schedule_id,
+            leisure,
+            assigned_task,
+        });
         self.task_ended = None;
         self.tell_news(if leisure { "Your time has begun." } else { "Your focus session has begun." });
         true

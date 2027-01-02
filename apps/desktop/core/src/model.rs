@@ -142,6 +142,9 @@ pub struct Session {
     /// A period with a recreational task, for users who keep AI active outside focus sessions.
     #[serde(default)]
     pub leisure: bool,
+    /// The task that the schedule brought along. Until the session ends, it cannot be changed.
+    #[serde(default)]
+    pub assigned_task: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -155,6 +158,9 @@ pub struct Schedule {
     pub start_minute: u16,
     pub end_minute: u16,
     pub enabled: bool,
+    /// What the user will work on. Without it, Eclipse asks when the session begins.
+    #[serde(default)]
+    pub task: Option<String>,
 }
 
 /// A scheduled session the user ended early. It must not start again in the same window.

@@ -110,3 +110,28 @@ test("a scheduled session can be ended, and nothing stays blocked", async () => 
   const { gate, session } = await backend.snapshot();
   assert.deepEqual([gate, session], [null, null]);
 });
+
+test("a schedule with a task checks pages at once, and a dispute leaves the task alone", async (t) => {
+  const now = new Date();
+  const minute = now.getHours() * 60 + now.getMinutes();
+  if (minute < 1 || minute > 1435) return t.skip("The schedule would start or end during the test.");
+  const [schedule] = (await backend.snapshot()).schedules;
+  await backend.action("saveSchedule", { schedule: { ...schedule, task: "Write the assigned report" } });
+  const { gate, session, tasks } = await backend.snapshot();
+  assert.equal(gate, null);
+  assert.deepEqual(tasks.filter(({ active }) => active).map(({ id, title }) => [id, title]), [[session.assignedTask, "Write the assigned report"]]);
+  await page.goto(url("assigned.com", "good assigned"));
+  await open(page);
+  await page.goto(url("assigned.com", "bad assigned"));
+  await blocked(page);
+  const { assessmentId } = (await backend.snapshot()).blocked.find(({ host }) => host === "assigned.com");
+  const answer = await backend.send({ dispute: { id: assessmentId, explanation: "needed because of the task" } });
+  assert.equal(answer.outcome, "accepted");
+  await open(page);
+  await assert.rejects(backend.action("declareTask", { title: "Watch films", minutes: null }), /stays until the session ends/);
+  await assert.rejects(backend.action("finishTask"), /stays until the session ends/);
+  const after = await backend.snapshot();
+  assert.deepEqual([after.session, after.tasks.filter(({ active }) => active).map(({ id, title }) => [id, title])], [session, [[session.assignedTask, "Write the assigned report"]]]);
+  await backend.action("stopSession");
+  await until(async () => (await rules()).length === 0, "rules removed");
+});

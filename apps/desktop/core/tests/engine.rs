@@ -383,6 +383,7 @@ fn all_day() -> Schedule {
         start_minute: 1,
         end_minute: 1439,
         enabled: true,
+        task: None,
     }
 }
 
@@ -2852,4 +2853,261 @@ async fn show_nothing_also_ends_a_notice_that_is_visible() {
     };
     tokio::join!(apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(3)), change);
     assert_eq!(apps.indicator(), None);
+}
+
+// ----- A task that comes with the schedule -----
+
+fn with_task(task: &str) -> Schedule {
+    Schedule { task: Some(task.into()), ..all_day() }
+}
+
+#[tokio::test]
+async fn a_schedule_with_a_task_begins_without_a_question_and_uses_it() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = agreed();
+    fixture.act(UiAction::SaveSchedule { schedule: with_task("  Study   biology ") });
+    let snapshot = fixture.engine.snapshot();
+    let session = snapshot.session.expect("no declaration is needed");
+    assert!(snapshot.gate.is_none() && !fixture.engine.policy().borrow().gate);
+    assert_eq!(fixture.current(), ["Study biology"]);
+    assert_eq!(session.assigned_task.as_ref(), Some(&snapshot.tasks[0].id));
+    assert_eq!(session.schedule_id.as_ref(), Some(&snapshot.schedules[0].id));
+    fixture.think().await;
+    assert_eq!(fixture.factory.task_checks(), 0, "the user chose the task when planning");
+    // The rules and AI work as in every focus session.
+    assert!(fixture.engine.snapshot().locked && !fixture.engine.can_quit());
+    assert_eq!(fixture.preflight("https://youtube.com/").unwrap().source, Source::Strict);
+    assert_eq!(fixture.assess("https://example.org/1", "good").await.action, Action::Allow);
+    assert_eq!(fixture.assess("https://example.org/2", "bad").await.action, Action::Block);
+    assert_eq!(fixture.factory.last_input().unwrap().tasks, ["Study biology"]);
+    // The task ends with the session, which can be ended at any time.
+    fixture.act(UiAction::StopSession {});
+    fixture.engine.tick_at(now_ms());
+    assert!(fixture.engine.snapshot().session.is_none() && fixture.current().is_empty() && fixture.engine.can_quit());
+}
+
+#[tokio::test]
+async fn an_assigned_task_stays_until_the_session_ends() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = agreed();
+    // From an earlier session.
+    fixture.declare("Something else", Some(5));
+    fixture.think().await;
+    fixture.act(UiAction::StopSession {});
+    fixture.act(UiAction::SaveSchedule { schedule: with_task("Study biology") });
+    assert_eq!(fixture.current(), ["Study biology"], "the other task is only in the history");
+    let snapshot = fixture.engine.snapshot();
+    let id_of = |title: &str| snapshot.tasks.iter().find(|task| task.title == title).unwrap().id.clone();
+    let (own, other) = (id_of("Study biology"), id_of("Something else"));
+    let update = |id: &str, title: Option<&str>, active, done| UiAction::UpdateTask {
+        id: id.into(),
+        title: title.map(Into::into),
+        active,
+        done,
+        summary: None,
+    };
+    for action in [
+        UiAction::DeclareTask { title: "Watch films".into(), minutes: None },
+        UiAction::DeclareTask { title: "Study biology".into(), minutes: None },
+        UiAction::AddTask { title: "Watch films".into() },
+        UiAction::FinishTask {},
+        update(&own, Some("Watch films"), None, None),
+        update(&own, None, Some(false), None),
+        update(&own, None, None, Some(true)),
+        update(&other, None, Some(true), None),
+        UiAction::RemoveTask { id: own.clone() },
+        UiAction::ConfirmTask { id: other.clone() },
+        UiAction::StartSession { minutes: 5 },
+        UiAction::SaveSchedule { schedule: Schedule { task: None, ..snapshot.schedules[0].clone() } },
+        UiAction::SaveSchedule { schedule: Schedule { task: Some("Films".into()), ..snapshot.schedules[0].clone() } },
+        UiAction::RemoveSchedule { id: snapshot.schedules[0].id.clone() },
+    ] {
+        assert!(fixture.engine.apply(action.clone()).is_err(), "{action:?}");
+    }
+    // These succeed, and leave the task alone.
+    for action in [
+        UiAction::CancelTask {},
+        UiAction::Typing {},
+        UiAction::RemoveFinishedTasks {},
+        UiAction::UpdateTask {
+            id: own.clone(),
+            title: None,
+            active: None,
+            done: None,
+            summary: Some("Biology".into()),
+        },
+        UiAction::RemoveTask { id: other.clone() },
+        UiAction::RemoveAllTasks {},
+    ] {
+        fixture.act(action);
+    }
+    fixture.think().await;
+    let after = fixture.engine.snapshot();
+    assert_eq!(fixture.current(), ["Study biology"]);
+    assert_eq!(after.session, snapshot.session);
+    assert_eq!((after.tasks[0].id.as_str(), after.schedules), (own.as_str(), snapshot.schedules));
+}
+
+#[tokio::test]
+async fn a_dispute_does_not_change_an_assigned_task() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = agreed();
+    fixture.act(UiAction::SaveSchedule { schedule: with_task("Study biology") });
+    fixture.think().await;
+    let before = fixture.engine.snapshot();
+    let id = fixture.assess(URL, "bad").await.assessment_id.unwrap();
+    assert_eq!(fixture.engine.dispute("d", &id, "no reason").await.unwrap().outcome, DisputeOutcome::Rejected);
+    assert_eq!(fixture.engine.dispute("d", &id, "needed because").await.unwrap().outcome, DisputeOutcome::Accepted);
+    assert_eq!(fixture.preflight(URL).unwrap().source, Source::Override);
+    let after = fixture.engine.snapshot();
+    assert_eq!((after.session, after.tasks), (before.session, before.tasks));
+}
+
+#[tokio::test]
+async fn an_assigned_task_can_be_changed_and_removed_before_the_session() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = agreed();
+    for empty in ["", "  \n", "!!", "a"] {
+        let error = fixture.engine.apply(UiAction::SaveSchedule { schedule: with_task(empty) }).unwrap_err();
+        assert!(error.starts_with("Describe the task"), "{error}");
+    }
+    let save = |schedule: Schedule| {
+        fixture.act(UiAction::SaveSchedule { schedule });
+        fixture.engine.snapshot().schedules[0].clone()
+    };
+    let saved = save(Schedule { enabled: false, ..with_task("Study biology") });
+    assert_eq!(saved.task.as_deref(), Some("Study biology"));
+    assert!(fixture.engine.snapshot().tasks.is_empty(), "planning is not using");
+    let saved = save(Schedule { task: Some("Study physics".into()), ..saved });
+    assert_eq!(saved.task.as_deref(), Some("Study physics"));
+    let saved = save(Schedule { task: None, enabled: true, ..saved });
+    assert_eq!(gate(&fixture), Some(GateState::NeedsTask), "as without an assigned task");
+    // Assigning one while the session waits is enough to begin it.
+    save(Schedule { task: Some("Study physics".into()), ..saved });
+    assert_eq!(fixture.current(), ["Study physics"]);
+    assert!(fixture.engine.snapshot().session.unwrap().assigned_task.is_some());
+}
+
+#[tokio::test]
+async fn without_an_assigned_task_everything_stays_as_it_was() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = agreed();
+    fixture.act(UiAction::SaveSchedule { schedule: all_day() });
+    assert_eq!(gate(&fixture), Some(GateState::NeedsTask));
+    fixture.declare("Study biology", None);
+    fixture.think().await;
+    assert_eq!(fixture.engine.snapshot().session.unwrap().assigned_task, None);
+    fixture.declare("Study physics", None);
+    fixture.think().await;
+    assert_eq!(fixture.current(), ["Study physics"]);
+    fixture.act(UiAction::FinishTask {});
+    assert_eq!(gate(&fixture), Some(GateState::NeedsTask));
+}
+
+#[tokio::test]
+async fn an_assigned_task_and_its_lock_survive_a_restart() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = agreed();
+    fixture.act(UiAction::SaveSchedule { schedule: with_task("Study biology") });
+    let before = fixture.engine.snapshot();
+    let locked = |engine: &Engine| {
+        let now = engine.snapshot();
+        assert_eq!((now.session.as_ref(), now.tasks), (before.session.as_ref(), before.tasks.clone()));
+        assert!(now.gate.is_none() && now.locked);
+        assert!(engine.apply(UiAction::DeclareTask { title: "Watch films".into(), minutes: None }).is_err());
+        assert!(engine.apply(UiAction::FinishTask {}).is_err());
+    };
+    // After an end by force, nothing was closed.
+    locked(&reopen(&fixture));
+    fixture.engine.close().await;
+    let engine = reopen(&fixture);
+    locked(&engine);
+    // As after a short sleep.
+    engine.tick_at(now_ms() + 1000);
+    locked(&engine);
+    engine.apply(UiAction::StopSession {}).unwrap();
+    assert!(reopen(&fixture).snapshot().session.is_none(), "a session that was ended does not return");
+}
+
+#[tokio::test]
+async fn files_from_before_assigned_tasks_still_work() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = agreed();
+    fixture.act(UiAction::SaveSchedule { schedule: all_day() });
+    fixture.declare("Study biology", None);
+    fixture.think().await;
+    let before = fixture.engine.snapshot();
+    let path = fixture.directory.path().join("state.json");
+    let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(state["schedules"][0].as_object_mut().unwrap().remove("task").is_some());
+    assert!(state["session"].as_object_mut().unwrap().remove("assignedTask").is_some());
+    std::fs::write(&path, state.to_string()).unwrap();
+    let engine = reopen(&fixture);
+    let after = engine.snapshot();
+    assert_eq!((after.session, after.schedules, after.tasks), (before.session, before.schedules, before.tasks));
+    engine.apply(UiAction::FinishTask {}).unwrap();
+}
+
+#[tokio::test]
+async fn overlapping_schedules_keep_their_own_tasks() {
+    use chrono::Timelike;
+    let now = chrono::Local::now();
+    let minute = (now.hour() * 60 + now.minute()) as u16;
+    if !(10..=1420).contains(&minute) {
+        return;
+    }
+    // The task of the first schedule, of the second one, and what happens when the first one is over.
+    for (first, second, same_session, locked, task) in [
+        (Some("Study biology"), Some("Study physics"), false, true, "Study physics"),
+        (Some("Study biology"), Some("study biology"), true, true, "Study biology"),
+        (Some("Study biology"), None, true, false, "Study biology"),
+    ] {
+        let fixture = agreed();
+        let schedule = |end_minute, task: Option<&str>| Schedule {
+            start_minute: 1,
+            end_minute,
+            task: task.map(Into::into),
+            ..all_day()
+        };
+        fixture.act(UiAction::SaveSchedule { schedule: schedule(minute + 2, first) });
+        fixture.act(UiAction::SaveSchedule { schedule: schedule(minute + 10, second) });
+        let before = fixture.engine.snapshot().session.unwrap();
+        assert!(before.assigned_task.is_some());
+        fixture.engine.tick_at(before.ends_at.unwrap() + 1000);
+        let after = fixture.engine.snapshot().session.expect("nobody is asked");
+        assert_eq!(after.id == before.id, same_session, "{first:?} {second:?}");
+        assert_eq!(after.assigned_task.is_some(), locked, "{first:?} {second:?}");
+        assert_eq!(fixture.current(), [task]);
+        assert!(after.schedule_id != before.schedule_id && after.ends_at > before.ends_at);
+    }
+}
+
+#[tokio::test]
+async fn a_running_session_is_finished_before_an_assigned_task_begins() {
+    if all_day_is_over() {
+        return;
+    }
+    let fixture = agreed();
+    fixture.declare("Study physics", Some(1));
+    fixture.think().await;
+    fixture.act(UiAction::SaveSchedule { schedule: with_task("Study biology") });
+    let session = fixture.engine.snapshot().session.unwrap();
+    assert!(session.assigned_task.is_none() && fixture.current() == ["Study physics"]);
+    fixture.engine.tick_at(session.ends_at.unwrap() + 1000);
+    assert!(fixture.engine.snapshot().session.unwrap().assigned_task.is_some());
+    assert_eq!(fixture.current(), ["Study biology"]);
 }

@@ -66,6 +66,7 @@ mod tests {
             start_minute: start,
             end_minute: end,
             enabled: true,
+            task: None,
         }
     }
 

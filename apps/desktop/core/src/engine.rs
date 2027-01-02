@@ -763,17 +763,30 @@ impl Engine {
             }
         }
         state.dismissed.retain(|dismissed| dismissed.until > now);
-        let due = state.schedules.iter().filter(|_| !inner.closing).find_map(|schedule| {
+        // Of several, one that brings its task along comes first, so that nobody is asked.
+        let schedules = state.schedules.iter().filter(|_| !inner.closing);
+        let (with_task, without): (Vec<_>, Vec<_>) = schedules.partition(|schedule| schedule.task.is_some());
+        let due = with_task.into_iter().chain(without).find_map(|schedule| {
             let (_, end) = schedule::current_window(schedule, now, &zone)?;
             let dismissed = state.dismissed.iter().any(|dismissed| dismissed.schedule_id == schedule.id);
-            (!dismissed).then(|| (schedule.id.clone(), end))
+            (!dismissed).then(|| (schedule.id.clone(), end, schedule.task.clone()))
         });
+        let current = state.tasks.iter().find(|task| task.is_current());
+        let current = current.map(|task| (task.id.clone(), task.title.to_lowercase()));
         if let Some(session) = &mut state.session {
             let over = session.ends_at.is_some_and(|end| end <= now);
             match &due {
-                // Overlapping schedules are one session, so nobody has to declare the task twice.
-                Some((id, end)) if over && session.schedule_id.is_some() => {
+                // Overlapping schedules are one session, so nobody has to declare the task twice. One
+                // with another task is a session of its own.
+                Some((id, end, task))
+                    if over
+                        && session.schedule_id.is_some()
+                        && task.as_ref().is_none_or(|task| {
+                            current.as_ref().is_some_and(|(_, title)| *title == task.to_lowercase())
+                        }) =>
+                {
                     (session.schedule_id, session.ends_at) = (Some(id.clone()), Some(*end));
+                    session.assigned_task = task.as_ref().and(current).map(|(id, _)| id);
                 }
                 // A leisure period does not delay a schedule.
                 _ if over || (session.leisure && due.is_some()) => inner.end_session(now),
@@ -783,16 +796,23 @@ impl Engine {
         // A schedule waits for a running session, and one whose window is over waits no more.
         let due = due.filter(|_| inner.state.session.is_none());
         let mut begins = false;
+        let assigned = due.as_ref().and_then(|(_, _, task)| task.clone());
         match (due, &mut inner.pending) {
-            (Some((id, end)), Some(start::Pending { start: Start::Scheduled { schedule_id, end: known }, .. })) => {
+            (
+                Some((id, end, _)),
+                Some(start::Pending { start: Start::Scheduled { schedule_id, end: known, .. }, .. }),
+            ) => {
                 (*schedule_id, *known) = (id, end);
             }
-            (Some((schedule_id, end)), _) => {
-                inner.wait_for(Start::Scheduled { schedule_id, end });
+            (Some((schedule_id, end, _)), _) => {
+                inner.wait_for(Start::Scheduled { schedule_id, end, task: None });
                 begins = true;
             }
             (None, Some(start::Pending { start: Start::Scheduled { .. }, .. })) => inner.pending = None,
             (None, _) => {}
+        }
+        if let Some(title) = assigned {
+            inner.assign(title, now);
         }
         inner.advance(now);
         let covers = inner.cover(now);
@@ -1673,6 +1693,7 @@ fn clean_schedule(mut schedule: Schedule) -> Result<Schedule, String> {
     if schedule.start_minute == schedule.end_minute {
         return Err("Choose different start and end times.".into());
     }
+    schedule.task = schedule.task.as_deref().map(start::task_title).transpose()?;
     Ok(schedule)
 }
 
@@ -1695,6 +1716,8 @@ fn always_list(settings: &mut Settings, list: SiteList) -> Option<&mut Vec<Strin
 }
 
 const LOCKED: &str = "This cannot be changed during a focus session.";
+const ASSIGNED: &str =
+    "This task was set with the schedule and stays until the session ends. You can end the session at any time.";
 
 /// Whether both lead to the same decisions, so that nothing has to be checked again.
 fn same_decisions(old: &Settings, new: &Settings) -> bool {
@@ -1765,7 +1788,20 @@ impl Inner {
             UiAction::RemoveSchedule { id } => active == Some(id.as_str()),
             _ => false,
         };
-        if refused {
+        let assigned = self.state.session.as_ref().and_then(|session| session.assigned_task.as_ref());
+        let changes_task = assigned.is_some_and(|assigned| match action {
+            UiAction::DeclareTask { .. } | UiAction::AddTask { .. } | UiAction::FinishTask {} => true,
+            // The name for the session indicator stays free, and so do tasks that are not in use.
+            UiAction::UpdateTask { id, title, active, done, .. } => {
+                *active == Some(true) || (id == assigned && (title.is_some() || active.is_some() || done.is_some()))
+            }
+            UiAction::RemoveTask { id } => id == assigned,
+            UiAction::ConfirmTask { id } => id != assigned,
+            _ => false,
+        });
+        if changes_task {
+            Err(ASSIGNED.into())
+        } else if refused {
             Err(LOCKED.into())
         } else {
             Ok(())
