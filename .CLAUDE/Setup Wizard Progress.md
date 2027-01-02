@@ -25,7 +25,7 @@ Record for resuming the work on the interactive first-launch setup wizard. The r
 | --- | --- |
 | 1 Engine: progress, test of the model, cleanup | done |
 | 2 Wizard, illustrations, tutorial | done |
-| 3 Shell, installer, packaged tests | done, native run the newest dispatched run on `phase-iii` pending |
+| 3 Shell, installer, packaged tests | done, native run pending |
 | 4 Documents | done |
 | 5 Packages and final report | in progress |
 
@@ -35,4 +35,4 @@ Locally: 196 unit and integration tests, 27 browser tests of the windows, 13 of 
 
 ## Exact next step
 
-Read the result of run the newest dispatched run on `phase-iii`, correct what fails, give the links and the final report, and turn off the check-in.
+Read the result of the newest dispatched run on `phase-iii`, correct what fails, give the links and the final report, and turn off the check-in.
