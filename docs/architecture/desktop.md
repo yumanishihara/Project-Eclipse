@@ -173,8 +173,8 @@ The order of the rules is the same, without rows 7 and 8: an Incognito page gets
 | Path | Regular page | Incognito page |
 | --- | --- | --- |
 | `decisions.json` and its copy in memory | Label under a keyed digest, for the session | Neither read nor written |
-| Accepted explanation | Exception in `state.json` until it expires | Opens the page in use, until it is left |
-| List of blocked pages in the chatbar | Host and time during the session | Not listed. The dispute is on the page itself |
+| Accepted explanation | Exception in `state.json` until it expires | Not possible: the extension offers none |
+| List of blocked pages in the chatbar | Host and time during the session | Not listed |
 | Extension session storage | Policy only | Policy only |
 | `ai.log` | No content | No content and no sign that it was an Incognito page |
 | Prompt state in `llama-server` | The common beginning is reused by the next request | `cache_prompt: false`; afterwards the state is cleared. If that fails or takes too long, the runtime is ended before another request |

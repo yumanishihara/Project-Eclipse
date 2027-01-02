@@ -150,30 +150,6 @@ test("only the page in use is read, but rules cover every page", async (t) => {
   }
 });
 
-test("the answer to a dispute is dropped if anything it depends on changed", async (t) => {
-  const result = { outcome: "accepted", message: "", expiresAt: 1, revision: 5 };
-  const message = { type: "ECLIPSE_DISPUTE", sourceUrl, assessmentId: "a", explanation: "because" };
-  for (const [label, change] of [
-    ["none", () => {}],
-    ["tab switch", (state) => { state.tab.active = false; }],
-    ["route", (state) => { state.frame = { documentId: "doc", url: "https://example.com/b" }; }],
-    ["document", (state) => { state.frame = { documentId: "new", url: sourceUrl }; }],
-    ["policy", (state) => { state.policy = { ...state.policy, revision: 6 }; }],
-    ["A-B-A", (state) => { state.policy = { ...state.policy, revision: 7 }; }],
-    ["connection", (state) => { state.connected = false; }]
-  ]) {
-    const state = setup(t);
-    state.answer = () => { change(state); return result; };
-    const answer = await state.controller.handle(message, sender());
-    if (["none", "tab switch"].includes(label)) assert.deepEqual(answer, { ok: true, result }, label);
-    else assert.equal(answer.code, "superseded", label);
-  }
-  const state = setup(t);
-  state.policy = { ...state.policy, sessionActive: false, strictAlways: true };
-  assert.equal((await state.controller.handle(message, sender())).code, "superseded", "no disputes without a session");
-  assert.deepEqual(state.sent, []);
-});
-
 test("requests of a page that is left are cancelled in the desktop application", async (t) => {
   for (const [label, leave] of [
     ["page", (state) => state.controller.handle({ type: "ECLIPSE_CANCEL" }, sender())],

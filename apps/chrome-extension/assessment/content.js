@@ -53,7 +53,7 @@
   let changes = 0;
   let lastCheck = 0;
 
-  const overlay = createOverlay(document, { onDispute: dispute, onOpen: () => send({ type: "ECLIPSE_OPEN" }, 6000) });
+  const overlay = createOverlay(document, { onOpen: () => send({ type: "ECLIPSE_OPEN" }, 6000) });
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const pageTitle = () => stableTitle(document.title);
   const inView = () => document.visibilityState === "visible" && !inactive;
@@ -97,7 +97,8 @@
     state = { state: source === "ai" || source === "cache" ? "checked" : source === "fallback" ? "unchecked" : source, blocked, message: decision?.message ?? "" };
     if (!blocked) return release();
     blockedBy = source;
-    overlay.blocked({ message: decision.message, assessmentId: decision.assessmentId, source });
+    // The chatbar does not list Incognito pages, so nothing can be explained there.
+    overlay.blocked({ message: decision.message, source, disputable: Boolean(decision.assessmentId) && !incognito });
   }
 
   // The page stays open, and the user learns that it was not checked.
@@ -240,25 +241,6 @@
     return true;
   }
 
-  async function dispute(assessmentId, explanation) {
-    const id = run;
-    const url = location.href;
-    const result = await send({ type: "ECLIPSE_DISPUTE", sourceUrl: url, assessmentId, explanation }, 130000);
-    if (result?.ok !== true) {
-      return { message: result?.code === "superseded" ? "The page, your tasks or the session changed meanwhile. Reload the page."
-        : result?.message ?? "Eclipse could not check your explanation. Try again." };
-    }
-    if (result.result.outcome !== "rejected" && location.href === url) {
-      if (id === run) {
-        release();
-        state = { state: "override", blocked: false, message: result.result.message };
-        sample = null;
-        overlay.note(result.result.message, 6000);
-      } else schedule(); // The page is allowed now, but another run is in charge.
-    }
-    return result.result;
-  }
-
   // Same address, new content: for example the next video in a playlist or a late title.
   function watch() {
     if (!chrome.runtime?.id) return retire();
@@ -295,7 +277,7 @@
       invalidate();
       sample = null;
       state = { state: "none", blocked: true, message: "" };
-      overlay.blocked({ message: "Eclipse checks this page again when you use it.", assessmentId: null, source: "waiting" });
+      overlay.blocked({ message: "Eclipse checks this page again when you use it.", source: "waiting" });
       return;
     }
     if (incognito && !blockedBy) {

@@ -141,7 +141,8 @@ test("an Incognito page that is left or closed is forgotten", async () => {
   const between = await requests();
   await use(third.tabId, page.windowId);
   await until(async () => await requests() > between, "checked again");
-  await until(async () => /This page is relevant/.test((await overlay(third))?.text), "a new decision");
+  await until(async () => /^((?!checks this page again)[^])+$/.test((await overlay(third))?.text ?? ""), "a new decision");
+  assert.doesNotMatch((await overlay(third)).text, /Dispute/, "the chatbar does not know this page");
   await third.close();
 });
 
@@ -156,46 +157,16 @@ test("an unchanged Incognito page in use is not checked again and again", async 
   assert.equal(await requests(), before);
 });
 
-test("a dispute in an Incognito window opens this page and is not remembered", async () => {
-  await fresh();
-  await page.goto(url("disputed.com", "bad disputed"));
-  await blocked(page);
-  // "Go back" has the focus, and "This page is relevant" follows.
-  await page.press("Tab", 9);
-  await page.press("Enter", 13);
-  await page.type("It contains the good source for my report, because");
-  await page.press("Tab", 9);
-  await page.press("Enter", 13);
-  await until(async () => (await stateOf(page.tabId)).state === "override", "allowed");
-  assert.deepEqual(await kept(), { pages: 0, cached: 0, blocked: 0, overrides: 0 });
-  // The page keeps no sign of it after it was left.
-  const other = await browser.context.newPage();
-  await other.bringToFront();
-  await until(async () => (await stateOf(page.tabId)).state !== "override", "the state ends");
-  await other.close();
-  await use(page.tabId, page.windowId);
-  await page.goto(url("disputed.com", "bad disputed"));
-  await blocked(page, "the next visit is checked again");
-  const regular = await browser.context.newPage();
-  await regular.goto(url("disputed.com", "bad disputed"));
-  await useRegular(regular);
-  await blocked(regular, "a regular window knows nothing about it");
-  await regular.close();
-  await backend.action("clearCache");
-  await use(page.tabId, page.windowId);
-});
-
 test("nothing about Incognito pages is written to a file", async () => {
   // Saves everything that may be saved.
   await backend.action("addTask", { title: "Another synthetic task" });
   await pause(1200);
   const text = stored();
-  // "disputed.com" was also opened in a regular window, so it is not in this list.
   for (const secret of ["gone.com", "closed-tab.com", "app.com", "still.com", "second.com", "good source", "watch?v"]) assert.equal(text.includes(secret), false, secret);
   const decisions = join(browser.dataDir, "decisions.json");
   assert.deepEqual(existsSync(decisions) ? Object.keys(JSON.parse(readFileSync(decisions, "utf8")).entries ?? {}) : [], []);
   const inBrowser = JSON.stringify(await (await worker()).evaluate(async () => [await chrome.storage.local.get(), await chrome.storage.session.get()]));
-  for (const secret of ["disputed", "gone.com", "app.com", "good source"]) assert.equal(inBrowser.includes(secret), false, secret);
+  for (const secret of ["gone.com", "app.com", "good source"]) assert.equal(inBrowser.includes(secret), false, secret);
 });
 
 test("changing the window during a check stops it, and no page gets the answer of another", async () => {

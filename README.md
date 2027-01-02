@@ -10,7 +10,7 @@ The desktop application (Windows 11, early version for macOS) currently does:
 - Ask for your task in a small chatbar and run focus sessions, by hand or by schedule.
 - Cover the screen when a scheduled session begins, until you say what you are working on. You can always skip it.
 - Check pages against the current tasks with a local AI model through llama.cpp.
-- Let users explain why a blocked page is relevant.
+- Let users explain in the chatbar why they need a blocked page.
 - Offer evaluated models for download and estimate which fit the computer.
 - Watch that the extension works in each browser, and minimize a browser that is not covered.
 - Minimize applications that do not fit the current task. It never closes a program.

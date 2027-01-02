@@ -10,7 +10,7 @@ import "../extraction/search-query.js";
 import { createBadge, describeProblem } from "../desktop/badge.js";
 import { documentOf, sameDocument, toDocument } from "../browser.js";
 
-const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_DISPUTE", "ECLIPSE_CANCEL", "ECLIPSE_OPEN"];
+const REQUESTS = ["ECLIPSE_PREFLIGHT", "ECLIPSE_ASSESS", "ECLIPSE_CANCEL", "ECLIPSE_OPEN"];
 const EXTENSION_PAGES = ["GET_DESKTOP_STATUS", "OPEN_DESKTOP"];
 // A reason that the user chose, such as working without AI, is shown again only after this time.
 // A reason that Eclipse cannot help is shown on every page.
@@ -86,7 +86,6 @@ export function createAssessmentController({ connection, enforcement }) {
   function forget(context) {
     if (!incognito.delete(context)) return;
     contexts.delete(context);
-    contexts.delete(`${context}:d`);
     if (!enforcement.connected()) return;
     connection.request("cancel", { context }).catch(() => {});
   }
@@ -143,38 +142,26 @@ export function createAssessmentController({ connection, enforcement }) {
       if (answer.decision?.source === "fallback") result.announce = problem() !== null || announce(answer.decision.message);
       return result;
     }
-    if (message.type === "ECLIPSE_ASSESS") {
-      if (!validContent(message.content)) return failure("invalid", "Invalid content.");
+    if (!validContent(message.content)) return failure("invalid", "Invalid content.");
+    if (!await isInUse(sender)) return failure("inactive", "The tab is not in use.");
+    const { searchQuery } = parseSearchQuery(sourceUrl);
+    const payload = { context, page, content: { ...message.content, searchQuery }, incognito: isIncognito(sender) };
+    if (payload.incognito) incognito.set(context, { tabId: sender.tab.id, sourceUrl });
+    try {
+      const decision = await tracked(context, sender.tab.id, () => connection.request("assess", payload, policy.timeoutMs + 2000));
+      if (!await fits(decision.revision)) return failure("superseded", "The page or policy changed.");
       if (!await isInUse(sender)) return failure("inactive", "The tab is not in use.");
-      const { searchQuery } = parseSearchQuery(sourceUrl);
-      const payload = { context, page, content: { ...message.content, searchQuery }, incognito: isIncognito(sender) };
-      if (payload.incognito) incognito.set(context, { tabId: sender.tab.id, sourceUrl });
-      try {
-        const decision = await tracked(context, sender.tab.id, () => connection.request("assess", payload, policy.timeoutMs + 2000));
-        if (!await fits(decision.revision)) return failure("superseded", "The page or policy changed.");
-        if (!await isInUse(sender)) return failure("inactive", "The tab is not in use.");
-        const result = { ok: true, decision };
-        badge.mark(sender.tab.id, decision.source === "fallback");
-        if (payload.incognito && !disclosed && decision.action === "allow" && decision.source !== "fallback") {
-          disclosed = true;
-          result.notice = INCOGNITO_NOTICE;
-        }
-        return result;
-      } finally {
-        // The page may have been left at the moment of the answer.
-        if (incognito.get(context)?.sourceUrl === sourceUrl && !(await isCurrent(sender, sourceUrl) && await isInUse(sender))) forget(context);
+      const result = { ok: true, decision };
+      badge.mark(sender.tab.id, decision.source === "fallback");
+      if (payload.incognito && !disclosed && decision.action === "allow" && decision.source !== "fallback") {
+        disclosed = true;
+        result.notice = INCOGNITO_NOTICE;
       }
+      return result;
+    } finally {
+      // The page may have been left at the moment of the answer.
+      if (incognito.get(context)?.sourceUrl === sourceUrl && !(await isCurrent(sender, sourceUrl) && await isInUse(sender))) forget(context);
     }
-    if (typeof message.assessmentId !== "string" || typeof message.explanation !== "string" || message.explanation.length > 500) {
-      return failure("invalid", "Invalid explanation.");
-    }
-    if (!policy.sessionActive) return failure("superseded", "The session ended.");
-    // Not cancelled when the user looks at another tab: the answer belongs to this page only.
-    // An Incognito page is different, because it has no decision any more when it is left.
-    const own = `${context}:d`;
-    const result = await tracked(own, sender.tab.id, () => connection.request("dispute",
-      { context: own, assessmentId: message.assessmentId, explanation: message.explanation }, policy.timeoutMs + 2000));
-    return await fits(result.revision) ? { ok: true, result } : failure("superseded", "The page or policy changed.");
 
     // The page and the policy may have changed while the desktop application worked.
     async function fits(revision) {

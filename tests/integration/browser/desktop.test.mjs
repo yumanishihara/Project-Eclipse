@@ -49,7 +49,8 @@ test("starting a session assesses the page that is already open", async () => {
   await backend.action("addTask", { title: "Write the synthetic report" });
   await backend.action("startSession", { minutes: 30 });
   const shown = await blocked(page);
-  assert.match(shown.text, /This page is relevant/);
+  assert.match(shown.text, /choose “Dispute” in the Eclipse chatbar/);
+  assert.doesNotMatch(shown.text, /This page is relevant/);
 });
 
 test("initial navigation: an unproductive page is blocked, others stay open", async () => {
@@ -126,29 +127,23 @@ test("a page in the background is assessed when its tab is shown", async () => {
   await second.close();
 });
 
-test("the page cannot observe the explanation typed into the overlay", async () => {
+test("the page cannot observe keys pressed in the overlay", async () => {
   await page.goto("http://video.com/spa");
   await pause(400);
   await page.evaluate(() => go("/watch?v=9", "bad typed"));
   await blocked(page);
-  await page.keyboard.press("Tab"); // From "Go back" to "This page is relevant".
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("no reason given");
-  assert.deepEqual(await page.evaluate(() => keys), []);
+  await page.keyboard.type("typed");
   await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await until(async () => !/Checking your/.test((await overlay(page)).text) && /Check again\s+\S/.test((await overlay(page)).text), "answer is shown");
+  assert.deepEqual(await page.evaluate(() => keys), []);
   assert.equal((await overlay(page)).kind, "cover");
 });
 
-test("an accepted dispute opens only this page, for the current tasks", async () => {
+test("a dispute accepted in the chatbar opens only this page, for the current tasks", async () => {
   await page.goto(url("dispute.com", "bad disputed", "/a"));
   await blocked(page);
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("relevant because it is a source");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
+  const { assessmentId } = (await backend.snapshot()).blocked.find(({ host }) => host === "dispute.com");
+  const result = await backend.send({ dispute: { id: assessmentId, explanation: "relevant because it is a source" } });
+  assert.equal(result.outcome, "accepted");
   await open(page);
   assert.equal((await backend.snapshot()).overrides.length, 1);
   await page.reload();
@@ -159,15 +154,6 @@ test("an accepted dispute opens only this page, for the current tasks", async ()
   await backend.action("addTask", { title: "A second synthetic task" });
   await page.goto(url("dispute.com", "bad disputed", "/a"));
   await blocked(page, "the permission ends when the tasks change");
-});
-
-test("a dispute accepted in the desktop window opens the tab", async () => {
-  await page.goto(url("window.com", "bad in window"));
-  await blocked(page);
-  const { assessmentId } = (await backend.snapshot()).blocked.find(({ host }) => host === "window.com");
-  const result = await backend.send({ dispute: { id: assessmentId, explanation: "needed because of the task" } });
-  assert.equal(result.outcome, "accepted");
-  await open(page);
 });
 
 test("strict rules redirect before the site is contacted and follow the settings", async () => {
@@ -188,7 +174,7 @@ test("adding a strict rule covers a page that is already open", async () => {
   await page.goto(url("opened.com", "good opened"));
   await pause(400);
   await backend.action("addSite", { list: "strict", pattern: "opened.com" });
-  assert.doesNotMatch((await blocked(page)).text, /This page is relevant/);
+  assert.doesNotMatch((await blocked(page)).text, /Dispute/);
   await betweenSessions(backend, () => backend.action("removeSite", { list: "strict", pattern: "opened.com" }));
   await open(page);
 });

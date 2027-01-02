@@ -1,7 +1,7 @@
 // The indicator and the blocking overlay, in a closed shadow root.
 //
 // All text is set with textContent. The page can neither read the overlay nor the
-// keys typed into it.
+// keys pressed in it.
 (() => {
   const helpers = globalThis.EclipseAssessment ??= {};
   const styles = `
@@ -15,28 +15,20 @@
     h1 { font-size: 28px; font-weight: 600; line-height: 1.2; margin: 8px 0 12px; }
     .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
     button { font: inherit; font-weight: 600; min-height: 44px; padding: 8px 18px; border-radius: 10px; border: 1px solid #171717; background: #171717; color: #fff; cursor: pointer; }
-    button.plain { background: transparent; border-color: #d9d9d9; color: #171717; }
-    button:disabled { opacity: .6; cursor: default; }
-    button:focus-visible, textarea:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
-    form { margin-top: 24px; }
-    [hidden] { display: none !important; }
-    label { display: block; font-weight: 600; margin-bottom: 6px; }
-    textarea { width: 100%; min-height: 88px; font: inherit; padding: 10px; border: 1px solid #8a8a8a; border-radius: 10px; background: #fff; color: #171717; resize: vertical; }
-    .result { margin-top: 16px; font-weight: 600; }
+    button:focus-visible { outline: 3px solid #1a73e8; outline-offset: 2px; }
+    .actions + p { margin-top: 16px; }
     .note { max-width: 320px; padding: 10px 16px; border: 1px solid #d9d9d9; border-radius: 12px; background: #fff; color: #171717; font-size: 14px; line-height: 1.4; box-shadow: 0 2px 12px rgb(0 0 0 / .2); }
     @media (prefers-color-scheme: dark) {
       .cover { background: #101010; color: #f5f5f5; }
       .card, .note { background: #1b1b1b; border-color: #3a3a3a; color: #f5f5f5; }
       .brand { color: #b3b3b3; }
       button { background: #f5f5f5; border-color: #f5f5f5; color: #171717; }
-      button.plain { background: transparent; border-color: #3a3a3a; color: #f5f5f5; }
-      button:focus-visible, textarea:focus-visible { outline-color: #8ab4f8; }
-      textarea { background: #101010; color: #f5f5f5; border-color: #777; }
+      button:focus-visible { outline-color: #8ab4f8; }
     }`;
 
   const TITLES = { strict: "This website is blocked", limit: "This website is blocked for today", gate: "Your focus session is waiting", waiting: "This page is paused" };
 
-  helpers.createOverlay = (document, { onDispute, onOpen }) => {
+  helpers.createOverlay = (document, { onOpen }) => {
     const view = document.defaultView;
     let host = null;
     let root = null;
@@ -45,8 +37,8 @@
     let observer = null;
     let overflow = null;
 
-    // Keys typed into the overlay must not reach the page. This script runs before the
-    // page's scripts, so its listener comes first. Typing itself still works.
+    // Keys pressed in the overlay must not reach the page. This script runs before the
+    // page's scripts, so its listener comes first. The buttons still work.
     for (const type of ["keydown", "keypress", "keyup", "beforeinput", "input", "paste", "copy", "cut", "compositionstart", "compositionupdate", "compositionend"]) {
       view.addEventListener(type, (event) => { if (host && event.target === host) event.stopImmediatePropagation(); }, true);
     }
@@ -123,7 +115,7 @@
         else if (display === "indicator") note("Eclipse is checking this page…");
         else clear();
       },
-      blocked({ message, assessmentId, source }) {
+      blocked({ message, source, disputable = false }) {
         const { cover, inner } = card(TITLES[source] ?? "This page is blocked", message);
         const actions = element("div", undefined, "actions");
         const back = element("button", "Go back");
@@ -141,41 +133,8 @@
           actions.prepend(eclipse);
         }
         inner.append(actions);
-        if (assessmentId) {
-          const open = element("button", "This page is relevant", "plain");
-          open.type = "button";
-          const form = element("form");
-          form.hidden = true;
-          const label = element("label", "How does this page help with your task?");
-          label.htmlFor = "explanation";
-          const input = element("textarea");
-          input.id = "explanation";
-          input.maxLength = 500;
-          input.required = true;
-          const row = element("div", undefined, "actions");
-          const submit = element("button", "Check again");
-          submit.type = "submit";
-          row.append(submit);
-          const result = element("p", undefined, "result");
-          result.setAttribute("role", "status");
-          form.append(label, input, row, result);
-          open.addEventListener("click", () => {
-            open.hidden = true;
-            form.hidden = false;
-            input.focus();
-          });
-          form.addEventListener("submit", async (event) => {
-            event.preventDefault();
-            const explanation = input.value.trim();
-            if (!event.isTrusted || !explanation || submit.disabled) return;
-            submit.disabled = true;
-            result.textContent = "Checking your explanation…";
-            const outcome = await onDispute(assessmentId, explanation);
-            submit.disabled = false;
-            result.textContent = outcome.message;
-          });
-          actions.append(open);
-          inner.append(form);
+        if (disputable) {
+          inner.append(element("p", "If you need this page for your task, choose “Dispute” in the Eclipse chatbar."));
         } else if (source === "strict") {
           inner.append(element("p", "You can change your blocklist in the Eclipse application."));
         } else if (source === "limit") {
