@@ -86,6 +86,7 @@ def start(folder, **settings):
     with open(state, encoding="utf-8") as file:
         saved = json.load(file)
     saved["onboarded"] = True
+    saved["setup"] = {"finished": True}
     saved["settings"].update(settings)
     with open(state, "w", encoding="utf-8") as file:
         json.dump(saved, file)

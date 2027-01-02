@@ -393,9 +393,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "llama-server ended with $LASTEXITCODE." }
           if ($output -notmatch "loaded CUDA backend") { throw "llama.cpp does not load the CUDA backend." }
       - name: Install, start and uninstall
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           $ErrorActionPreference = "Stop"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item build/screenshots -ItemType Directory -Force | Out-Null
+          function Save-Picture($name) {
+            try {
+              $area = [Windows.Forms.SystemInformation]::VirtualScreen
+              $bitmap = [Drawing.Bitmap]::new($area.Width, $area.Height)
+              [Drawing.Graphics]::FromImage($bitmap).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+              $bitmap.Save("$PWD/build/screenshots/$name.png")
+            } catch { Write-Host "NOT TESTED: no picture of ${name}: $_" }
+          }
           $setup = Get-ChildItem build/release/bundle/nsis/*-setup.exe
           Start-Process $setup.FullName /S -Wait
           $app = "$env:LOCALAPPDATA/Eclipse"
@@ -438,6 +448,9 @@ jobs:
           Start-Sleep 10
           if ($process.HasExited) { throw "The application ended with code $($process.ExitCode)." }
           if (-not (Test-Path "$env:LOCALAPPDATA/ProjectEclipse/state.json")) { throw "The application did not start completely." }
+          $begun = (Get-Content "$env:LOCALAPPDATA/ProjectEclipse/state.json" -Raw | ConvertFrom-Json -AsHashtable).setup
+          if ($begun.finished -or $begun.step -ne "welcome") { throw "The setup does not wait for a new user." }
+          Save-Picture "first-start"
           # Closing the window ends its web view. Eclipse itself keeps running until it is quit.
           $views = { @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($process.Id) AND Name = 'msedgewebview2.exe'").Count }
           Write-Host "Web views with a window: $(& $views)"
@@ -462,6 +475,7 @@ jobs:
           $state = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
           $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
           $state.onboarded = $true
+          $state.setup = @{ finished = $true }
           $state.settings.pageReadingConsent = $state.settings.applicationMonitoring = $state.settings.windowTitles = $true
           $state.settings.model.modelPath = (Resolve-Path build/test-model.gguf).Path
           $state.tasks = @(@{ id = "ci"; title = "Write a report about volcanoes"; active = $true })
@@ -479,8 +493,6 @@ jobs:
           Stop-Process $process
           Wait-Process $process.Id -Timeout 20 -ErrorAction SilentlyContinue
           # Pictures of the real windows: a session, and a schedule that waits for a task.
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          New-Item build/screenshots -ItemType Directory -Force | Out-Null
           $session = $state.session
           foreach ($picture in "session", "covered") {
             if ($picture -eq "covered") {
@@ -495,17 +507,41 @@ jobs:
             $process = Start-Process "$app/eclipse-desktop.exe" -PassThru
             Start-Sleep 12
             if ($process.HasExited) { throw "The application ended: $picture." }
-            try {
-              $area = [Windows.Forms.SystemInformation]::VirtualScreen
-              $bitmap = [Drawing.Bitmap]::new($area.Width, $area.Height)
-              [Drawing.Graphics]::FromImage($bitmap).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
-              $bitmap.Save("$PWD/build/screenshots/$picture.png")
-            } catch { Write-Host "NOT TESTED: no picture of ${picture}: $_" }
+            Save-Picture $picture
             Stop-Process $process
             Wait-Process $process.Id -Timeout 20 -ErrorAction SilentlyContinue
           }
+          # The setup offers the downloaded file, also one with another number and letters.
+          $downloads = New-Item "$env:RUNNER_TEMP/Téléchargements" -ItemType Directory -Force
+          $env:ECLIPSE_TEST_SETUP_FILE = "$downloads\$($setup.BaseName) (1).exe"
+          Copy-Item $setup.FullName $env:ECLIPSE_TEST_SETUP_FILE
+          Set-Content "$downloads/notes.txt" "synthetic"
+          Start-Process $env:ECLIPSE_TEST_SETUP_FILE /S -Wait
+          cargo test --quiet --locked -p eclipse-core --features mock-provider --lib -- --ignored the_real_setup_file
+          if ($LASTEXITCODE -ne 0) { throw "The downloaded file was not recognized." }
+          if ((Get-ChildItem $downloads).Name -ne "notes.txt") { throw "The wrong files were deleted: $(Get-ChildItem $downloads)" }
+          # An update leaves a folder, which Eclipse removes by itself. Everything else stays.
+          $update = "$env:TEMP/Eclipse-0.0.1-updater-aBc123"
+          $other = "$env:TEMP/Eclipse-0.0.1-updater-other"
+          New-Item $update, $other, "$env:LOCALAPPDATA/ProjectEclipse/models" -ItemType Directory -Force | Out-Null
+          Copy-Item $setup.FullName "$update/Eclipse-0.0.1-installer.exe"
+          Set-Content "$other/Eclipse-0.0.1-installer.exe" "synthetic"
+          Set-Content "$env:LOCALAPPDATA/ProjectEclipse/models/synthetic.gguf" "synthetic"
+          Start-Process ((Resolve-Path $update).Path + "\Eclipse-0.0.1-installer.exe") /S, /UPDATE -Wait
+          $process = Start-Process "$app/eclipse-desktop.exe" --hidden -PassThru
+          foreach ($second in 1..60) { if (Test-Path $update) { Start-Sleep 1 } }
+          if (Test-Path $update) { throw "The folder of the update remains." }
+          foreach ($kept in "$other/Eclipse-0.0.1-installer.exe", "$env:LOCALAPPDATA/ProjectEclipse/models/synthetic.gguf", "$env:LOCALAPPDATA/ProjectEclipse/state.json", "$app/uninstall.exe", "$app/runtime/llama-server.exe", $setup.FullName) {
+            if (-not (Test-Path $kept)) { throw "The cleanup deleted $kept." }
+          }
+          if ((Get-ItemProperty "HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/Eclipse").SetupFile) { throw "The deleted file is still known." }
+          Write-Host "TESTED: the file of the installation and the folder of an update were deleted, and nothing else."
+          Stop-Process $process
+          Wait-Process $process.Id -Timeout 20 -ErrorAction SilentlyContinue
+          Remove-Item $downloads, $other -Recurse
           Start-Process "$app/uninstall.exe" /S -Wait
           Start-Sleep 5
+          if (Test-Path "$app/eclipse-desktop.exe") { throw "The uninstaller left the application." }
           foreach ($name in $key, $edge, $firefox) {
             if (Test-Path $name) { throw "The messaging host is still registered in $name." }
           }

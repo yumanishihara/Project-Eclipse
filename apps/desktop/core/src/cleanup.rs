@@ -318,4 +318,19 @@ mod tests {
             assert!(hooks.contains(&format!(r"models\{file}")), "{file}");
         }
     }
+
+    /// Needs an installation: see `macos-app.sh` and the job for the Windows installer.
+    #[test]
+    #[ignore = "deletes the file that Eclipse was installed from"]
+    fn the_real_setup_file_is_recognized_and_deleted() {
+        let expected = PathBuf::from(std::env::var_os("ECLIPSE_TEST_SETUP_FILE").unwrap());
+        let found = setup_file(&[]).expect("it is known");
+        assert_eq!(fs::canonicalize(&found.path).unwrap(), fs::canonicalize(&expected).unwrap());
+        delete(&found).unwrap();
+        assert!(!expected.exists());
+        assert_eq!(setup_file(&[]), None, "nothing is left to offer");
+        if let Some(volume) = found.volume {
+            assert!(!volume.exists());
+        }
+    }
 }

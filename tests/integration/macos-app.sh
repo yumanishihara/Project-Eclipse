@@ -58,6 +58,14 @@ kill $started; wait $started 2>/dev/null || true
 echo "--- Installed"
 cp -R "$volume/$name.app" /Applications/
 hdiutil detach -quiet "$volume"
+# The setup offers to delete the downloaded disk image, which is still open then.
+downloads=$(mktemp -d)
+cp "$image" "$downloads/"
+hdiutil attach -nobrowse "$downloads/$(basename "$image")" >/dev/null
+ECLIPSE_TEST_SETUP_FILE="$downloads/$(basename "$image")" cargo test --quiet --locked -p eclipse-core --features mock-provider --lib -- --ignored the_real_setup_file
+[ -z "$(ls "$downloads")" ] && [ -f "$image" ] && [ -x "$app/Contents/MacOS/eclipse-desktop" ] || fail "The wrong files were deleted."
+rmdir "$downloads"
+echo "TESTED: the disk image was recognized, closed and deleted, and nothing else."
 for file in eclipse-native-host eclipse-desktop; do [ -x "$app/Contents/MacOS/$file" ] || fail "$file is missing"; done
 for file in chrome-extension/manifest.json firefox-extension/manifest.json runtime/llama-server LICENSE.txt THIRD-PARTY.md; do
   [ -e "$app/Contents/Resources/$file" ] || fail "$file is missing"
@@ -109,6 +117,7 @@ file, model = sys.argv[1:]
 state, now = json.load(open(file)), int(time.time() * 1000)
 state["settings"]["model"]["modelPath"] = model or None
 state["onboarded"] = True
+state["setup"] = {"finished": True}
 # Without the consent there would be nothing to check after the task, and so no model.
 state["settings"]["pageReadingConsent"] = True
 state["tasks"] = [{"id": "ci", "title": "Write a report about volcanoes", "active": True, "check": "confirmed"}]
