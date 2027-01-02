@@ -1424,7 +1424,7 @@ fn build_policy(inner: &Inner, manager: &InferenceManager) -> Policy {
         limits: limits.collect(),
         has_tasks: !inner.state.active_tasks().is_empty(),
         ai: PolicyAi { phase: status.phase, message: status.message },
-        display: settings.assessing_display,
+        display: inner.page_display(),
         excerpt_chars: settings.excerpt_chars,
         timeout_ms: settings.assessment_timeout_seconds * 1000,
     }

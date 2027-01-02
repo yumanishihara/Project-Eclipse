@@ -211,6 +211,15 @@ impl Inner {
         AppRule::Assess
     }
 
+    /// What the extension shows during a check. Where Eclipse shows the notice itself, a second one
+    /// on the page would say the same.
+    pub(super) fn page_display(&self) -> AssessingDisplay {
+        match self.state.settings.assessing_display {
+            AssessingDisplay::Indicator if self.desktop.supported => AssessingDisplay::None,
+            display => display,
+        }
+    }
+
     pub(super) fn app_is_ruled_out(&self, app: &str, context: &Context) -> bool {
         matches!(self.app_rule(app, app, context, Instant::now()), AppRule::Block(..))
     }
@@ -223,8 +232,8 @@ impl Engine {
             let mut inner = self.lock();
             inner.desktop.supported = true;
             inner.desktop.title_access = desktop.title_access();
+            self.announce(&mut inner, false); // The extension leaves the notice to Eclipse from now on.
         }
-        self.changes.send_modify(|count| *count += 1);
         loop {
             tokio::select! {
                 _ = tokio::time::sleep(LOOK_INTERVAL) => {}
@@ -258,8 +267,12 @@ impl Engine {
     pub(super) fn show_indicator(&self, inner: &Inner, now: Instant) {
         let state = &inner.desktop;
         let window = state.current.as_ref().map_or(0, |current| current.window);
-        let asking = state.asking.as_ref().filter(|_| state.current.is_some()).map(|asking| &asking.name);
-        let page = inner.page_checks.last().map(|(_, page)| page);
+        // The user decides whether a check is visible. A page can be covered instead, an application
+        // cannot. That something was not checked is always said.
+        let display = inner.state.settings.assessing_display;
+        let asking = state.asking.as_ref().filter(|_| state.current.is_some() && display != AssessingDisplay::None);
+        let asking = asking.map(|asking| &asking.name);
+        let page = inner.page_checks.last().filter(|_| display == AssessingDisplay::Indicator).map(|(_, page)| page);
         let (text, checking) = match (asking.or(page), &state.note) {
             (Some(name), _) => (Some(format!("Evaluating {name}…")), true),
             (None, Some((text, until))) if now < *until => (Some(text.clone()), false),

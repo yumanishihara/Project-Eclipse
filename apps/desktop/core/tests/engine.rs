@@ -1388,7 +1388,9 @@ impl Apps {
     /// A session in which applications may be observed.
     async fn ready(titles: bool) -> Self {
         let fixture = Fixture::ready().await;
-        fixture.settings(json!({ "applicationMonitoring": true, "windowTitles": titles }));
+        fixture.settings(
+            json!({ "applicationMonitoring": true, "windowTitles": titles, "assessingDisplay": "indicator" }),
+        );
         Self { fixture, desktop: MockDesktop::default(), now: std::time::Instant::now().into() }
     }
 
@@ -2765,6 +2767,7 @@ async fn messages_that_are_not_essential_need_the_permission_of_the_user() {
 #[tokio::test]
 async fn the_screening_box_names_the_page_or_says_what_is_wrong() {
     let fixture = Fixture::ready().await;
+    fixture.settings(json!({ "assessingDisplay": "indicator" }));
     fixture.factory.set_delay(SHORT);
     let indicator = fixture.engine.indicator();
     let shown = || indicator.borrow().clone().map(|shown| (shown.text, shown.checking));
@@ -2790,4 +2793,63 @@ async fn the_screening_box_names_the_page_or_says_what_is_wrong() {
     fixture.factory.script(Script::Hang);
     let hanging = tokio::time::timeout(SHORT, fixture.assess("https://example.org/c", "good")).await;
     assert!(hanging.is_err() && shown().is_none_or(|(_, checking)| !checking));
+}
+
+#[tokio::test]
+async fn the_user_decides_what_is_shown_during_a_check() {
+    use eclipse_core::model::AssessingDisplay;
+    assert_eq!(eclipse_core::model::Settings::default().assessing_display, AssessingDisplay::None);
+    // The setting, whether an application and a page are named, and what the extension shows.
+    for (display, application, website, extension) in [
+        ("none", false, false, AssessingDisplay::None),
+        ("indicator", true, true, AssessingDisplay::None),
+        ("overlay", true, false, AssessingDisplay::Overlay),
+    ] {
+        let apps = Apps::ready(true).await;
+        let fixture = &apps.fixture;
+        fixture.settings(json!({ "assessingDisplay": display }));
+        fixture.factory.set_delay(SHORT);
+        apps.desktop.show("steam.exe", "bad things");
+        fixture.engine.look_and_ask(&apps.desktop, apps.after(1)).await;
+        let (during, _) = apps.shown_during_check().await;
+        assert_eq!(during.is_some(), application, "{display}");
+        assert_eq!(fixture.factory.requests(), 1, "{display}: it is checked all the same");
+        for private in [false, true] {
+            let (url, text) = (page("https://example.org/a"), content("good"));
+            let look = async {
+                tokio::time::sleep(SHORT / 3).await;
+                apps.indicator()
+            };
+            let check = async {
+                match private {
+                    true => fixture.engine.assess_incognito("1", &url, &text).await,
+                    false => fixture.engine.assess("1", &url, &text).await,
+                }
+            };
+            let (_, during) = tokio::join!(check, look);
+            assert_eq!(during.is_some(), website, "{display}");
+        }
+        fixture.settings(json!({ "blockNeutral": true }));
+        assert_eq!(fixture.engine.policy().borrow().display, extension, "{display}");
+        // A page or application that was not checked is not a check, so it is always named.
+        fixture.factory.script(Script::Fail);
+        fixture.assess("https://example.org/b", "good").await;
+        assert!(apps.indicator().is_some_and(|(text, checking)| text.contains("not checked") && !checking));
+    }
+}
+
+#[tokio::test]
+async fn show_nothing_also_ends_a_notice_that_is_visible() {
+    let apps = Apps::ready(true).await;
+    apps.fixture.factory.set_delay(SHORT);
+    apps.desktop.show("steam.exe", "bad things");
+    apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(1)).await;
+    let change = async {
+        tokio::time::sleep(SHORT / 3).await;
+        assert!(apps.indicator().is_some());
+        apps.fixture.settings(json!({ "assessingDisplay": "none" }));
+        assert_eq!(apps.indicator(), None);
+    };
+    tokio::join!(apps.fixture.engine.look_and_ask(&apps.desktop, apps.after(3)), change);
+    assert_eq!(apps.indicator(), None);
 }

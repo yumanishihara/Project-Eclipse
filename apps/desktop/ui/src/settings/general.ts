@@ -63,7 +63,7 @@ export function general() {
       toggle("session-indicator", "Show active session indicator", settings.sessionIndicator, (value) => update({ sessionIndicator: value }), { note: onMac() ? "The remaining time in the menu bar." : "The task and the remaining time in the corner of the screen." }),
       toggle("notifications", "Notifications", settings.notifications, (value) => update({ notifications: value }), { note: "Only applies to non-essential notifications." }),
       toggle("timer-with-task", "Show timer with task", settings.timerWithTask, (value) => update({ timerWithTask: value }), { note: onMac() ? "Shows the task next to the time in the menu bar." : "Only for the menu bar of macOS. On this computer the indicator always shows both." })),
-    card("", choice("display", "While a page is checked", settings.assessingDisplay, [["none", "Show nothing"], ["indicator", "Show a small notice"], ["overlay", "Cover the page"]], (value) => update({ assessingDisplay: value }))),
+    card("", choice("display", "While a page/app is checked", settings.assessingDisplay, [["none", "Show nothing"], ["indicator", "Show a small notice"], ["overlay", "Cover the page"]], (value) => update({ assessingDisplay: value }), { note: "An app cannot be covered, so a small notice is shown for it instead." })),
     card("Reset all settings", hint("Tasks, schedules, blocklist, limits, saved decisions and the AI model stay."),
       h("div", { class: "row" }, deleteAll("reset", "Reset all settings", () => act("resetSettings", {}, "The settings were reset."), locked)))
   ];

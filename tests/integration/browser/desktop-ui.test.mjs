@@ -386,6 +386,12 @@ test("settings open at the page that helps", async () => {
   await settings.locator("#privacy summary").click();
   await settings.getByText("is never saved").waitFor();
   await settings.locator("#privacy summary").click();
+  const display = settings.getByLabel("While a page/app is checked");
+  assert.equal(await display.inputValue(), "none");
+  for (const value of ["indicator", "none"]) {
+    await display.selectOption(value);
+    await until(async () => (await state()).settings.assessingDisplay === value, "saved");
+  }
   for (const appearance of ["dark", "light"]) {
     await settings.getByLabel("Appearance").selectOption(appearance);
     await until(async () => (await state()).settings.appearance === appearance, "saved");

@@ -136,7 +136,7 @@ test("a lost connection during a session is visible on new pages", async () => {
 });
 
 test("an application is checked next to pages, visibly and with effect, and pages still work", async () => {
-  await backend.action("updateSettings", { patch: { applicationMonitoring: true, windowTitles: true } });
+  await backend.action("updateSettings", { patch: { applicationMonitoring: true, windowTitles: true, assessingDisplay: "indicator" } });
   await phase("ready");
   await backend.send({ delay: 1500 });
   const use = (title) => backend.send({ window: { program: "steam.exe", title } });
@@ -152,7 +152,7 @@ test("an application is checked next to pages, visibly and with effect, and page
   await page.goto(url("beside.com", "bad beside"));
   await blocked(page);
   await backend.send({ delay: 0 });
-  await backend.action("updateSettings", { patch: { applicationMonitoring: false } });
+  await backend.action("updateSettings", { patch: { applicationMonitoring: false, assessingDisplay: "none" } });
 });
 
 test("without a session nothing is marked and no page says anything", async () => {

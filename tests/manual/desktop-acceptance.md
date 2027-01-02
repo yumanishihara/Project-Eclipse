@@ -23,7 +23,8 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] The chevron is above the middle of the taskbar, also with a taskbar that hides itself, at 200% scaling and after a change of the resolution. It opens the chatbar with the keyboard focus in the text field. It never covers a button of the taskbar.
 - [ ] The windows of Eclipse do not take the focus from the program in use, except the chatbar and the settings when you open them.
 - [ ] A program or video in full screen hides the chevron and the session indicator. Both come back afterwards.
-- [ ] The session indicator is at the bottom right. It moves up only while "Evaluating …" is shown there, and back afterwards. Both boxes have the same colors, in light and dark mode.
+- [ ] **Settings → General → While a page/app is checked**: with **Show nothing**, no "Evaluating …" appears for pages and programs. With **Show a small notice**, exactly one appears for each. With **Cover the page**, the page is covered and programs get the notice.
+- [ ] With **Show a small notice**: the session indicator is at the bottom right. It moves up only while "Evaluating …" is shown there, and back afterwards. Both boxes have the same colors, in light and dark mode.
 - [ ] Move the session indicator to another screen. It stays there, also with a long task name opened.
 - [ ] Closing the settings ends their web view. One of the chatbar stays. Note the memory with and without the settings.
 - [ ] With no window open, a page is still checked, a schedule still starts, and a limit still counts.
@@ -75,7 +76,7 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 ### 5. Applications
 
 - [ ] Nothing is minimized before the agreement at the first start.
-- [ ] Open a new program during a session and stay in it. After about two seconds "Evaluating …" appears at the bottom right and ends with the decision. Type and click meanwhile, also where the label is: the program reacts as usual and keeps the focus.
+- [ ] With **Show a small notice**, open a new program during a session and stay in it. After about two seconds "Evaluating …" appears at the bottom right and ends with the decision. Type and click meanwhile, also where the label is: the program reacts as usual and keeps the focus.
 - [ ] Task "Writing emails": Visual Studio Code with a project and GitHub Desktop are minimized a few seconds after they come to the front. The list of blocked entries in the chatbar names them "Visual Studio Code" and "GitHub Desktop". Outlook stays.
 - [ ] Change the task to "Writing Python code" without ending the session: both stay open. Change it back: they are minimized again.
 - [ ] A chat program such as Discord without a telling title stays open, and with **Strict block** it is minimized.
