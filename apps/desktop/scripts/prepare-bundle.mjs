@@ -23,6 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { buildFirefoxExtension } from "./firefox-extension.mjs";
+import { stampExtension } from "./stamp-extension.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = join(root, "build/bundle");
@@ -89,6 +90,8 @@ mkdirSync(join(out, "runtime"), { recursive: true });
 execFileSync("cargo", ["build", "--locked", "--release", "-p", "eclipse-native-host", "--target", target], { cwd: root, stdio: "inherit" });
 cpSync(join(root, "build", target, "release", `eclipse-native-host${suffix}`), join(out, `eclipse-native-host-${target}${suffix}`));
 cpSync(join(root, "../chrome-extension"), join(out, "chrome-extension"), { recursive: true });
+// Not for Firefox: it forgets an extension loaded from a folder when it closes.
+stampExtension(join(out, "chrome-extension"));
 buildFirefoxExtension(join(out, "firefox-extension"));
 
 const source = values.runtime ?? await download();

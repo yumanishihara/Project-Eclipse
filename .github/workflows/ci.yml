@@ -408,6 +408,8 @@ jobs:
           foreach ($file in "chrome-extension", "firefox-extension") {
             if (-not (Test-Path "$app/$file/manifest.json")) { throw "The installer contains no $file." }
           }
+          # Otherwise the extension could not notice an update.
+          if (-not (Select-String -Quiet -Pattern 'BUILD = "[0-9a-f]{64}"' "$app/chrome-extension/build.js")) { throw "The extension has no build." }
           foreach ($file in "ggml-cuda.dll", "cudart64_*.dll", "cublas64_*.dll", "cublasLt64_*.dll", "ggml-vulkan.dll", "ggml-cpu*.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
             if (-not (Test-Path "$app/runtime/$file")) { throw "The installer contains no $file." }
           }

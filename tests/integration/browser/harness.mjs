@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("../../../", import.meta.url));
 const desktop = join(root, "apps/desktop");
-const extension = join(root, "apps/chrome-extension");
+export const source = join(root, "apps/chrome-extension");
 const suffix = process.platform === "win32" ? ".exe" : "";
 
 export const realModel = process.env.ECLIPSE_LLAMA_SERVER && process.env.ECLIPSE_MODEL;
@@ -112,7 +112,8 @@ export async function virtualScreen() {
 
 // `incognito`: the switch "Allow in Incognito" is already on when Chromium starts.
 // `screen`: with real windows, for tests that move between them.
-export async function start({ incognito = false, screen = false } = {}) {
+// `extension`: another folder with the extension.
+export async function start({ incognito = false, screen = false, extension = source } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "eclipse-browser-"));
   const profile = join(directory, "profile");
   const dataDir = join(directory, "data");
@@ -231,15 +232,22 @@ export async function browserWorker(browser) {
   return attach(await until(async () => (await targets(browser)).find(({ type, url }) => type === "service_worker" && url.includes(EXTENSION_ID)), "the worker runs"));
 }
 
+// As in the instructions. Without it, Chrome turns off unpacked extensions when they restart.
+export async function developerMode(browser) {
+  const settings = await browser.context.newPage();
+  await settings.goto("chrome://extensions");
+  await settings.evaluate(() => chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  await settings.close();
+}
+
 // Uses the switch "Allow in Incognito" of chrome://extensions, which restarts the extension.
 const inTime = (work, milliseconds) => Promise.race([work, new Promise((_, reject) => setTimeout(() => reject(new Error("No answer.")), milliseconds))]);
 
 export async function allowIncognito(browser, allowed) {
+  await developerMode(browser);
   const settings = await browser.context.newPage();
   await settings.goto("chrome://extensions");
   await settings.evaluate(async ([extensionId, incognitoAccess]) => {
-    // As in the instructions. Without it, Chrome turns off unpacked extensions when they restart.
-    await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
     await chrome.developerPrivate.updateExtensionConfiguration({ extensionId, incognitoAccess });
   }, [EXTENSION_ID, allowed]);
   await settings.close();

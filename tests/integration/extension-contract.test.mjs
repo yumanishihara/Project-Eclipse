@@ -31,7 +31,7 @@ test("manifest declares only authorized permissions, packaged resources and scop
   for (const path of [manifest.background.service_worker, manifest.action.default_popup, ...Object.values(manifest.icons),
     "popup/popup.js", "popup/popup.css",
     "blocking/rules.js", "blocking/state.js", "popup/desktop-status.js",
-    "desktop/activity.js", "desktop/connection.js", "desktop/enforcement.js", "desktop/matching.js", "assessment/worker.js",
+    "desktop/activity.js", "desktop/connection.js", "desktop/enforcement.js", "desktop/matching.js", "desktop/renewal.js", "build.js", "assessment/worker.js",
     ...manifest.content_scripts.flatMap(({ js }) => js),
     ...manifest.web_accessible_resources[0].resources]) {
     assert.ok((await readFile(new URL(path, root), "utf8")).length > 0);

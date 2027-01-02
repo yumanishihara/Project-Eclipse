@@ -17,7 +17,7 @@ For the branch `phase-iii`: Windows 11 x64, and an early version for macOS on Ap
 
 **macOS**: there is no published download. [Build the application](#build-it-yourself), move it to **Applications** before the first start, and allow it under **System Settings → Privacy & Security**, because it is not signed by Apple. You can drag the extension folder from the Finder window to the page of the browser.
 
-**Update**: run the new installer over the old version; tasks, settings and models stay. Builds with a source for updates also find them under **Settings → General**. Then choose the reload arrow of Eclipse on the extension page of the browser and reload open pages.
+**Update**: run the new installer over the old version; tasks, settings and models stay. Builds with a source for updates also find them under **Settings → General**. When the new version starts, the extension in Chrome, Edge, Brave, Opera and Vivaldi reloads itself, as long as it was loaded from the folder that Eclipse opens and **Developer mode** is still on. Then reload open pages. Once, for an extension from before this was added, and always in Firefox, load the extension again yourself.
 
 If you already loaded the extension from a repository folder, remove that copy first. Its settings start again.
 

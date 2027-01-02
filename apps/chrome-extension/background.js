@@ -2,6 +2,7 @@ import { createBlockingController } from "./blocking/state.js";
 import { coveredByOthers } from "./blocking/rules.js";
 import { createConnection } from "./desktop/connection.js";
 import { createEnforcement } from "./desktop/enforcement.js";
+import { renew } from "./desktop/renewal.js";
 import { createActivity } from "./desktop/activity.js";
 import { createAssessmentController } from "./assessment/worker.js";
 
@@ -12,7 +13,10 @@ const connection = createConnection({
   onPolicy: (policy) => enforcement.setPolicy(policy),
   onStatus: (status) => {
     if (status !== "connected") enforcement.setConnected(false);
-    else void assessment.reportAccess();
+    else {
+      void assessment.reportAccess();
+      void renew(); // An update ends Eclipse, so a new connection is the moment to look.
+    }
   }
 });
 const enforcement = createEnforcement({

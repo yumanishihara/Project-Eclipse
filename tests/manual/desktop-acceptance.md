@@ -49,6 +49,7 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] Turn on **Allow in Incognito** for Eclipse at `chrome://extensions` and open a new Incognito window. The status in Eclipse changes within seconds.
 - [ ] During a session, a suitable and an unsuitable page get the same decisions as in a regular window. The first check shows a note about it.
 - [ ] Block an Incognito page, then use another window and return: the cover turns neutral, and the page is checked again.
+- [ ] With the browser open and the extension loaded from the folder of Eclipse, install a newer version over the old one and start it. The browser is connected again by itself and a reloaded page is checked.
 - [ ] A blocked Incognito page offers no explanation and does not mention the chatbar. It is not in the lists of Eclipse, and its address is in no file of `%LOCALAPPDATA%\ProjectEclipse`.
 - [ ] A site on the blocklist shows Chrome's message `ERR_BLOCKED_BY_CLIENT`.
 - [ ] Use up a daily limit partly in a regular and partly in an Incognito window. Both count together.
