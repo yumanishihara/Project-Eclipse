@@ -88,7 +88,7 @@ export const installUpdate = () => invoke<void>("install_update");
 /** The window around the chevron or the chatbar takes the size of its content. */
 export const resizeBar = (width: number, height: number, focus: boolean) => invoke<void>("resize_bar", { width, height, focus });
 export const resizeSession = (width: number, height: number) => invoke<void>("resize_session", { width, height });
-export const dragSession = (begin: boolean) => invoke<void>("drag_session", { begin });
+export const dragSession = (grab: [number, number] | null) => invoke<void>("drag_session", { grab });
 export interface Message { kind: "loading" | "accepted" | "rejected" | "quit"; text: string }
 export const showMessage = (message: Message | null) => invoke<void>("show_message", { message });
 export const message = () => invoke<Message | null>("message");

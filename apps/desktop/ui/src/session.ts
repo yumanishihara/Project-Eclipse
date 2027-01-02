@@ -41,7 +41,7 @@ let moved = false; // Meanwhile. The last step counts, otherwise the box would s
 app.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || (event.target as Element).closest("button")) return;
   app.setPointerCapture(event.pointerId);
-  void backend.dragSession(true);
+  void backend.dragSession([(innerWidth - event.clientX) * devicePixelRatio, (innerHeight - event.clientY) * devicePixelRatio]);
 });
 app.addEventListener("pointermove", (event) => {
   if (app.hasPointerCapture(event.pointerId)) void step();
@@ -53,7 +53,7 @@ async function step() {
   moving = true;
   while (moved) {
     moved = false;
-    await backend.dragSession(false).catch(() => {});
+    await backend.dragSession(null).catch(() => {});
   }
   moving = false;
 }

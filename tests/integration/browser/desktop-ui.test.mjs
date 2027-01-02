@@ -257,7 +257,7 @@ test("the indicator shows the task and the time", async () => {
   await session.mouse.move(60, 30);
   await until(() => called("drag_session").length > 1, "it is dragged");
   await session.mouse.up();
-  assert.deepEqual(called("drag_session").slice(0, 2).map(({ begin }) => begin), [true, false]);
+  assert.deepEqual(called("drag_session").slice(0, 2).map(({ grab }) => grab?.every((edge) => edge > 0) ?? grab), [true, null]);
   const steps = called("drag_session").length;
   await session.mouse.move(80, 35);
   await changed();

@@ -259,22 +259,23 @@ fn place_session(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// The user holds the session window. Runs on the main thread, so that the steps keep their order.
+/// `grab` begins it: how far the cursor was from the right and the lower edge, in pixels. The page
+/// knows that exactly, while the cursor has already moved on when this runs.
 #[tauri::command]
-pub fn drag_session(app: AppHandle, stage: State<Stage>, begin: bool) -> Result<(), String> {
+pub fn drag_session(app: AppHandle, stage: State<Stage>, grab: Option<(f64, f64)>) -> Result<(), String> {
+    if let Some((right, bottom)) = grab {
+        let pixels = |value: f64| value.round().clamp(0.0, 10_000.0) as i32;
+        stage.lock().held = Some(PhysicalPosition::new(pixels(right), pixels(bottom)));
+        return Ok(());
+    }
     let drag = || {
         let cursor = app.cursor_position()?;
         let cursor = PhysicalPosition::new(cursor.x as i32, cursor.y as i32);
-        let (chosen, held, notice, size) = {
+        let (held, size) = {
             let inner = stage.lock();
-            (inner.corner, inner.held, inner.notice, inner.session)
+            (inner.held, inner.session)
         };
         let screens = app.available_monitors()?;
-        if begin {
-            let chosen = chosen.filter(|corner| screens.iter().any(|screen| contains(screen, *corner)));
-            let Some(corner) = chosen.or_else(|| Some(usual_corner(&screen(&app)?, notice))) else { return Ok(()) };
-            stage.lock().held = Some(PhysicalPosition::new(corner.x - cursor.x, corner.y - cursor.y));
-            return Ok(());
-        }
         let below = screens.iter().find(|screen| contains(screen, cursor));
         let (Some(held), Some(screen)) = (held, below) else { return Ok(()) };
         // The whole box stays on the screen with the cursor.
