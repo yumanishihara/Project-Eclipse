@@ -16,7 +16,10 @@ const start = async (view = size) => { page = await open("settings", view); };
 /** A part of the practice screen. */
 const practice = (selector) => page.locator(`.practice ${selector}`);
 
-before(async () => { shell.startsAtSignIn = false; await begin("--no-model"); await backend.send({ browsers: ["chrome", "firefox", "safari"] }); });
+// The same on every computer that runs the tests. One test is about a Mac.
+const WINDOWS = { platform: "windows", titleAccess: true };
+
+before(async () => { shell.system = WINDOWS; shell.startsAtSignIn = false; await begin("--no-model"); await backend.send({ browsers: ["chrome", "firefox", "safari"] }); });
 after(end);
 
 test("it opens by itself, explains what Eclipse sees and needs an answer", async () => {
@@ -103,8 +106,11 @@ test("permissions are explained, and the start at sign-in is offered", async () 
 });
 
 test("a model is proposed for this computer, downloaded, checked and tested", async () => {
-  await page.getByText("Recommended").first().waitFor();
-  await page.getByText("60 of 60 decisions were right").waitFor();
+  await eventually(async () => (await state()).models.every(({ fit }) => fit), "the hardware is known");
+  // A virtual computer may be too small for the recommended one.
+  const { models: offered } = await state();
+  const best = offered.find(({ recommended, fit }) => recommended && fit !== "no") ?? offered.find(({ alternative }) => alternative);
+  await page.getByText(`${best.correct} of 60 decisions were right`).waitFor();
   assert.equal((await state()).download, null, "nothing is downloaded by itself");
   await look("4-model");
   // A small model is never proposed, and its weakness is said.
@@ -114,7 +120,7 @@ test("a model is proposed for this computer, downloaded, checked and tested", as
   await page.locator("#change-model > summary").click();
 
   await page.locator("#setup-download").click();
-  await eventually(async () => (await state()).models[0].partialBytes === 1_500_000, "half is there");
+  await eventually(async () => (await state()).models.find(({ key }) => key === best.key).partialBytes === 1_500_000, "half is there");
   await look("4-model-downloading");
 });
 
@@ -279,7 +285,7 @@ test("on a Mac it explains the permission and notices when it was given", async 
   await page.locator("#frame-3").click();
   await page.getByRole("img", { name: /^Drag the folder/ }).waitFor();
   await look("2-browser-mac");
-  shell.system = {};
+  shell.system = WINDOWS;
   await changed();
 });
 
