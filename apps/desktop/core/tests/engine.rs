@@ -3297,8 +3297,7 @@ async fn the_chosen_model_is_tested_and_leaves_the_memory() {
     fixture.factory.clear_failures();
     fixture.act(UiAction::TestModel {});
     until(&fixture, "it works", |state| state.model_test == Some(ModelTest::Passed)).await;
-    let input = fixture.factory.last_input().unwrap();
-    assert_eq!((input.subject, input.tasks.len()), (Subject::Task, 1));
+    assert_eq!((fixture.factory.task_checks(), fixture.factory.requests()), (1, 0), "one question about a task");
     assert!(fixture.engine.snapshot().session.is_none(), "no session begins");
     until(&fixture, "it leaves the memory", |state| state.ai.phase == AiPhase::Idle).await;
     assert_eq!(fixture.factory.running(), 0);
