@@ -6,13 +6,14 @@
 //! 2. An entry of the blocklist that applies now: block. Neither AI, a whitelist entry nor a dispute overrides it.
 //! 3. Used-up daily limit: block, also outside sessions. The user set it, so nothing
 //!    overrides it either.
-//! 4. Privacy exclusion: allow, and never read the page.
+//! 4. Private website where it may not be assessed, see [`RuleInput::exempt`]: allow.
 //! 5. Whitelist: allow without AI.
 //! 6. Valid override from a dispute: allow.
 //! 7. Everything else needs an assessment (cache, AI, then the traditional fallback),
 //!    which the engine performs because it needs page content.
 //!
-//! A page that matches rule 2 or 3 and rule 4 is blocked without being read.
+//! A private website ([`is_private`]) is never read. Under rule 7 only its host name is assessed,
+//! see [`visible_address`].
 
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -46,8 +47,8 @@ pub struct RuleInput<'a> {
     /// Websites whose daily limit is used up.
     pub limited: &'a [String],
     pub whitelist: &'a [String],
-    pub privacy: &'a [String],
-    pub builtin_privacy: bool,
+    /// A private website in a situation in which not even its name is assessed.
+    pub exempt: bool,
     pub has_override: bool,
 }
 
@@ -58,7 +59,7 @@ pub fn evaluate(input: &RuleInput, page: &PageAddress) -> RuleMatch {
         RuleMatch::Limit
     } else if !input.active {
         RuleMatch::Inactive
-    } else if matches_any(input.privacy, page) || (input.builtin_privacy && is_sensitive(page)) {
+    } else if input.exempt {
         RuleMatch::Privacy
     } else if matches_any(input.whitelist, page) {
         RuleMatch::Whitelist
@@ -242,6 +243,22 @@ const SENSITIVE_SEGMENTS: &[&str] = &[
     "signup",
 ];
 
+/// Whether the page belongs to the registered private websites: the built-in list and the
+/// entries of the user.
+pub fn is_private(own: &[String], builtin: bool, page: &PageAddress) -> bool {
+    matches_any(own, page) || (builtin && is_sensitive(page))
+}
+
+/// All that Eclipse uses of the address of a private website: the host name. An address without
+/// one, such as `http://192.168.0.2:8080/admin`, is used as a whole instead. Credentials, query
+/// and fragment are already gone, and the extension cuts the path at anything like a token.
+pub fn visible_address(page: &PageAddress) -> &str {
+    match Host::parse(&page.host) {
+        Ok(Host::Domain(_)) => &page.host,
+        _ => &page.url,
+    }
+}
+
 pub fn is_sensitive(page: &PageAddress) -> bool {
     if is_private_host(&page.host) || SENSITIVE_SITES.iter().any(|site| matches(site, page)) {
         return true;
@@ -287,8 +304,8 @@ mod tests {
         entries.iter().map(|entry| normalize_pattern(entry).unwrap()).collect()
     }
 
-    fn input<'a>(strict: &'a [String], whitelist: &'a [String], privacy: &'a [String]) -> RuleInput<'a> {
-        RuleInput { active: true, strict, limited: &[], whitelist, privacy, builtin_privacy: true, has_override: false }
+    fn input<'a>(strict: &'a [String], whitelist: &'a [String], exempt: bool) -> RuleInput<'a> {
+        RuleInput { active: true, strict, limited: &[], whitelist, exempt, has_override: false }
     }
 
     #[test]
@@ -350,23 +367,40 @@ mod tests {
         let sites = list(&["example.com"]);
         let none = Vec::new();
         let target = page("https://example.com/");
-        assert_eq!(evaluate(&input(&sites, &sites, &sites), &target), RuleMatch::Strict);
-        assert_eq!(evaluate(&input(&none, &sites, &sites), &target), RuleMatch::Privacy);
-        assert_eq!(evaluate(&input(&none, &sites, &none), &target), RuleMatch::Whitelist);
-        assert_eq!(evaluate(&input(&none, &none, &none), &target), RuleMatch::None);
-        let mut overridden = input(&none, &none, &none);
+        assert_eq!(evaluate(&input(&sites, &sites, true), &target), RuleMatch::Strict);
+        assert_eq!(evaluate(&input(&none, &sites, true), &target), RuleMatch::Privacy);
+        assert_eq!(evaluate(&input(&none, &sites, false), &target), RuleMatch::Whitelist);
+        assert_eq!(evaluate(&input(&none, &none, false), &target), RuleMatch::None);
+        let mut overridden = input(&none, &none, false);
         overridden.has_override = true;
         assert_eq!(evaluate(&overridden, &target), RuleMatch::Override);
-        let mut strict = input(&sites, &none, &none);
+        let mut strict = input(&sites, &none, false);
         strict.has_override = true;
         assert_eq!(evaluate(&strict, &target), RuleMatch::Strict);
+    }
+
+    #[test]
+    fn of_a_private_website_only_the_host_name_is_used() {
+        let own = list(&["own.example/inbox"]);
+        for (url, private, visible) in [
+            ("https://user:pw@mail.google.com:8443/mail/u/0?token=x#inbox/1", true, "mail.google.com"),
+            ("https://own.example/inbox/7", true, "own.example"),
+            ("https://own.example/blog", false, "own.example"),
+            ("http://localhost:3000/a", true, "localhost"),
+            // Without a host name the address is used, without its secrets.
+            ("http://user:pw@192.168.0.2:8080/admin?token=x#y", true, "http://192.168.0.2:8080/admin"),
+            ("http://[::1]/a?b", true, "http://[::1]/a"),
+        ] {
+            let target = page(url);
+            assert_eq!((is_private(&own, true, &target), visible_address(&target)), (private, visible), "{url}");
+        }
     }
 
     #[test]
     fn without_a_session_only_entries_that_always_apply_block() {
         let sites = list(&["example.com"]);
         let none = Vec::new();
-        let mut inactive = input(&none, &none, &none);
+        let mut inactive = input(&none, &none, false);
         inactive.active = false;
         assert_eq!(evaluate(&inactive, &page("https://example.com/")), RuleMatch::Inactive);
         inactive.strict = &sites;
@@ -380,7 +414,7 @@ mod tests {
         let none = Vec::new();
         let target = page("https://example.com/");
         for session_active in [true, false] {
-            let mut limited = input(&none, &sites, &sites);
+            let mut limited = input(&none, &sites, true);
             limited.limited = &sites;
             limited.has_override = true;
             limited.active = session_active;

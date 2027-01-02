@@ -179,17 +179,33 @@ test("adding a strict rule covers a page that is already open", async () => {
   await open(page);
 });
 
-test("whitelisted, private and login pages are never assessed", async () => {
+test("whitelisted and login pages are never assessed", async () => {
   await backend.action("addSite", { list: "whitelist", pattern: "allowed.com" });
-  await backend.action("addSite", { list: "privacy", pattern: "secret.com" });
   await synced((value) => value.sessionActive, "policy");
   const count = (await backend.snapshot()).cachedDecisions;
-  for (const address of [url("allowed.com", "bad allowed"), url("secret.com", "bad secret"), "http://video.com/login", url(`localhost:${browser.port}`, "bad local")]) {
+  for (const address of [url("allowed.com", "bad allowed"), "http://login.com/members"]) {
     await page.goto(address);
     await pause(900);
     await open(page);
   }
   assert.equal((await backend.snapshot()).cachedDecisions, count);
+});
+
+test("a private website is judged by its name, and its page is not read", async () => {
+  await backend.action("addSite", { list: "privacy", pattern: "badmail.com" });
+  await backend.action("addSite", { list: "privacy", pattern: "goodmail.com" });
+  await synced((value) => value.sessionActive, "policy");
+  // The names decide. The titles say the opposite, and one page has a password field.
+  await page.goto(url("badmail.com", "good synthetic title"));
+  assert.match((await blocked(page)).text, /choose “Dispute” in the Eclipse chatbar/);
+  const entry = (await backend.snapshot()).blocked.find(({ host }) => host === "badmail.com");
+  assert.deepEqual([entry.title, entry.address], ["", "badmail.com"]);
+  await page.goto(url("goodmail.com", "bad synthetic title"));
+  await pause(900);
+  await open(page);
+  await page.goto("http://badmail.com/login");
+  await blocked(page);
+  assert.equal((await backend.snapshot()).blocked.filter(({ host }) => host === "badmail.com").length, 1, "one entry for the website");
 });
 
 test("a page that removes the overlay repeatedly cannot freeze the browser", async () => {
@@ -205,7 +221,7 @@ test("the backend stores no addresses, page text or explanations", async () => {
   const stored = readdirSync(browser.dataDir).filter((name) => name.endsWith(".json"))
     .map((name) => readFileSync(`${browser.dataDir}/${name}`, "utf8")).join("\n");
   assert.ok(stored.length > 0);
-  for (const secret of ["synthetic paragraph", "bad disputed", "because it is", "/watch", "synthetic-password"]) assert.equal(stored.includes(secret), false, secret);
+  for (const secret of ["synthetic paragraph", "bad disputed", "because it is", "/watch", "synthetic-password", "synthetic title"]) assert.equal(stored.includes(secret), false, secret);
 });
 
 test("a failing classifier leads to an open page and a message", async () => {

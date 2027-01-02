@@ -94,7 +94,7 @@ impl Fixture {
     fn preflight(&self, url: &str) -> Option<Decision> {
         match self.engine.preflight(&page(url)).unwrap() {
             Preflight::Decided { decision } => Some(decision),
-            Preflight::Assess { .. } => None,
+            Preflight::Assess { .. } | Preflight::Private { .. } => None,
         }
     }
 
@@ -142,12 +142,9 @@ async fn deterministic_rules_never_ask_the_model() {
     let fixture = Fixture::ready().await;
     fixture.act(UiAction::AddSite { list: SiteList::Strict, pattern: "blocked.example".into(), always: false });
     fixture.act(UiAction::AddSite { list: SiteList::Whitelist, pattern: "allowed.example".into(), always: false });
-    fixture.act(UiAction::AddSite { list: SiteList::Privacy, pattern: "private.example".into(), always: false });
     for (url, action, source) in [
         ("https://a.blocked.example/", Action::Block, Source::Strict),
         ("https://allowed.example/", Action::Allow, Source::Whitelist),
-        ("https://private.example/", Action::Allow, Source::Privacy),
-        ("https://mail.google.com/mail", Action::Allow, Source::Privacy),
     ] {
         let decision = fixture.preflight(url).unwrap();
         assert_eq!((decision.action, decision.source), (action, source), "{url}");
@@ -183,7 +180,107 @@ async fn conflicting_rules_prefer_the_strict_list() {
     fixture.act(UiAction::StopSession {});
     fixture.act(remove);
     fixture.start(60).await;
-    assert_eq!(fixture.preflight("https://both.example/").unwrap().source, Source::Privacy);
+    assert_eq!(fixture.preflight("https://both.example/").unwrap().source, Source::Whitelist);
+}
+
+/// What a browser must never send for a private website, and what Eclipse must never use.
+fn secret_content() -> PageContent {
+    PageContent {
+        title: "bad secret title".into(),
+        description: Some("secret description".into()),
+        headings: vec!["secret heading".into()],
+        search_query: Some("secret search".into()),
+        excerpt: "secret text".into(),
+    }
+}
+
+#[tokio::test]
+async fn private_websites_are_assessed_by_their_name_alone() {
+    let fixture = Fixture::ready().await;
+    fixture.act(UiAction::AddSite { list: SiteList::Privacy, pattern: "own.example/inbox".into(), always: false });
+    for (url, host, known) in [
+        ("https://mail.google.com/mail/secret-folder", "mail.google.com", "mail.google.com"),
+        ("https://www.mybank.com/secret-path", "www.mybank.com", "www.mybank.com"),
+        ("https://own.example/inbox/secret-7", "own.example", "own.example"),
+        // Without a host name, the address is all there is.
+        ("http://192.168.0.2:8080/admin", "192.168.0.2", "http://192.168.0.2:8080/admin"),
+    ] {
+        assert!(matches!(fixture.engine.preflight(&page(url)).unwrap(), Preflight::Private { .. }), "{url}");
+        for (label, action) in [("PRODUCTIVE", Action::Allow), ("UNPRODUCTIVE", Action::Block)] {
+            fixture.act(UiAction::RemoveAllDecisions {});
+            fixture.factory.script(answer(label));
+            let decision = fixture.engine.assess("tab", &page(url), &secret_content()).await.unwrap();
+            assert_eq!((decision.action, decision.source), (action, Source::Ai), "{url}");
+            let input = fixture.factory.last_input().unwrap();
+            assert_eq!((input.subject, input.host.as_str(), input.url.as_str()), (Subject::PrivateSite, host, known));
+            assert_eq!(input.page, PageContent::default(), "nothing of the page reaches the model");
+        }
+        let blocked = fixture.engine.snapshot().blocked[0].clone();
+        assert_eq!((blocked.address.as_str(), blocked.title.as_str()), (host, ""));
+    }
+    // Other pages of the same website are ordinary ones.
+    assert!(matches!(fixture.engine.preflight(&page("https://own.example/blog")).unwrap(), Preflight::Assess { .. }));
+    assert_eq!(fixture.assess("https://own.example/blog", "good").await.action, Action::Allow);
+    assert_eq!(fixture.factory.last_input().unwrap().page.title, "good");
+}
+
+#[tokio::test]
+async fn an_unknown_private_website_is_not_blocked_for_missing_details() {
+    let fixture = Fixture::ready().await;
+    fixture.settings(json!({ "blockNeutral": true }));
+    let decision = fixture.assess("https://mail.google.com/", "").await;
+    assert_eq!((decision.action, decision.label), (Action::Allow, Some(Label::Neutral)));
+    assert_eq!(fixture.assess(URL, "home").await.action, Action::Block, "ordinary pages follow the setting");
+}
+
+#[tokio::test]
+async fn decisions_about_private_websites_are_never_saved() {
+    let fixture = Fixture::ready().await;
+    let (first, second) = ("https://mail.google.com/secret-a", "https://mail.google.com/secret-b");
+    fixture.factory.script(answer("UNPRODUCTIVE"));
+    fixture.assess(first, "").await;
+    let again = fixture.assess(second, "").await;
+    assert_eq!(again.source, Source::Cache, "one decision for the whole website");
+    let id = again.assessment_id.unwrap();
+    assert_eq!(fixture.engine.snapshot().blocked.len(), 1);
+    let id = fixture
+        .engine
+        .snapshot()
+        .blocked
+        .iter()
+        .find(|page| !page.resolved)
+        .map_or(id, |page| page.assessment_id.clone());
+    let accepted = fixture.engine.dispute("d", &id, "because of secret words").await.unwrap();
+    assert!(accepted.message.starts_with("Accepted. mail.google.com is allowed"), "{}", accepted.message);
+    assert_eq!(fixture.preflight(first).unwrap().source, Source::Override);
+    assert_eq!(fixture.preflight(second).unwrap().source, Source::Override);
+    let snapshot = fixture.engine.snapshot();
+    let (granted, task) = (snapshot.overrides[0].clone(), snapshot.tasks[0].id.clone());
+    assert!(granted.private);
+    assert!(fixture.engine.apply(UiAction::KeepOverride { id: granted.id.clone(), task }).is_err());
+    // A change that writes every file.
+    fixture.act(UiAction::AddTask { title: "Another task".into() });
+    fixture.engine.tick_at(now_ms());
+    for entry in std::fs::read_dir(fixture.directory.path()).unwrap() {
+        let path = entry.unwrap().path();
+        let Ok(data) = std::fs::read(&path) else { continue };
+        let text = String::from_utf8_lossy(&data);
+        for secret in ["mail.google.com", "secret", &granted.page_key, &granted.id] {
+            assert!(!text.contains(secret), "{secret} in {}", path.display());
+        }
+    }
+    let decisions = std::fs::read_to_string(fixture.directory.path().join("decisions.json")).unwrap_or_default();
+    assert!(!decisions.contains("UNPRODUCTIVE"), "{decisions}");
+}
+
+#[tokio::test]
+async fn private_websites_in_incognito_windows_stay_unassessed() {
+    let fixture = Fixture::ready().await;
+    let url = "https://mail.google.com/";
+    assert!(matches!(fixture.engine.preflight_incognito(&page(url)).unwrap(),
+        Preflight::Decided { decision } if (decision.action, decision.source) == (Action::Allow, Source::Privacy)));
+    assert_eq!(fixture.incognito("1:tab", url, "bad").await.source, Source::Privacy);
+    assert_eq!(fixture.factory.requests(), 0);
 }
 
 #[tokio::test]
@@ -1899,8 +1996,9 @@ async fn an_accepted_page_can_be_kept_for_one_task_only() {
     fixture.act(act(true));
     assert_eq!(fixture.preflight(URL).unwrap().source, Source::Override);
     // The user's own rules stay stronger.
+    // As a private website it is another subject, without this exception.
     fixture.act(UiAction::AddSite { list: SiteList::Privacy, pattern: "example.org".into(), always: false });
-    assert_eq!(fixture.preflight(URL).unwrap().source, Source::Privacy);
+    assert!(fixture.preflight(URL).is_none());
     fixture.act(UiAction::RemoveSite { list: SiteList::Privacy, pattern: "example.org".into() });
 
     // Another task under the same entry starts without exceptions.

@@ -11,10 +11,10 @@ function decisions() {
   const empty = !overrides.length && !kept.length && !cachedDecisions;
   return card("Saved decisions", hint("Pages and applications that you explained and that Eclipse allowed."),
     h("ul", { class: "list" },
-      ...overrides.map(({ id, host, createdAt, expiresAt, provisional }) => h("li", {},
+      ...overrides.map(({ id, host, createdAt, expiresAt, provisional, private: secret }) => h("li", {},
         h("div", {}, h("span", {}, host), hint(`Allowed until ${clock(expiresAt)}${provisional ? ", not checked by AI" : ""}`)),
         h("span", { class: "row" },
-          !provisional && current && !current.exceptions.some((other) => other.host === host && other.createdAt >= createdAt)
+          !provisional && !secret && current && !current.exceptions.some((other) => other.host === host && other.createdAt >= createdAt)
             && button(`keep-${id}`, "Keep for this task", () => act("keepOverride", { id, task: current.id }, "Kept for this task.")),
           button(`override-${id}`, "Delete", () => act("removeOverride", { id }), { label: `Delete ${host}` })))),
       ...kept.map(({ id, host, createdAt, task }) => h("li", {},

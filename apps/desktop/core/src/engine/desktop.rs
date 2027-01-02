@@ -399,7 +399,7 @@ impl Engine {
             incognito: false,
         };
         if let Some(label) = inner.cache.get(&key, now_ms()) {
-            if !blocks(&inner.state.settings, label) {
+            if !blocks(&inner.state.settings, input.subject, label) {
                 self.stays_open(inner, app, &name, label, now);
                 return Look::default();
             }
@@ -507,7 +507,7 @@ impl Engine {
                 inner.desktop.failed = None;
                 let lifetime = Millis::from(inner.state.settings.cache_hours.max(1)) * 60 * MINUTE;
                 inner.cache.put(key, label, now_ms(), lifetime);
-                if blocks(&inner.state.settings, label) {
+                if blocks(&inner.state.settings, input.subject, label) {
                     decide(&mut inner, &page, input, &context, label, Source::Ai);
                 } else if let (true, Some(app)) = (current, app_of(&page)) {
                     self.stays_open(&mut inner, app, &input.host, label, now);

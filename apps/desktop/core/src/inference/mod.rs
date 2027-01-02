@@ -38,6 +38,9 @@ pub struct PageContent {
 pub enum Subject {
     #[default]
     Page,
+    /// A registered private website. `url` is its host name, or its address if it has none. The
+    /// page is empty, because it is never read.
+    PrivateSite,
     /// `host` is the name, `program` the file name, and `page.title` the title of the window, if
     /// it may be read.
     Application,

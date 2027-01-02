@@ -15,7 +15,7 @@ export interface LimitStatus extends UsageLimit { usedSeconds: number; usedUp: b
 export interface Restriction { name: string; source: string; message: string; assessmentId: string | null; browser: string | null }
 export interface Session { id: string; startedAt: number; endsAt: number | null; scheduleId: string | null; leisure: boolean; /** Set with the schedule, so it stays until the session ends. */ assignedTask: string | null }
 export interface Schedule { id: string; name: string; days: number[]; startMinute: number; endMinute: number; enabled: boolean; task: string | null }
-export interface Override { id: string; host: string; createdAt: number; expiresAt: number; provisional: boolean }
+export interface Override { id: string; host: string; createdAt: number; expiresAt: number; provisional: boolean; private: boolean }
 export interface BlockedPage { assessmentId: string; title: string; host: string; address: string; application: boolean; blockedAt: number; resolved: boolean }
 export type SiteList = "strict" | "whitelist" | "privacy" | "blockedApps";
 

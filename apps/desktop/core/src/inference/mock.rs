@@ -269,8 +269,10 @@ impl Classifier for MockClassifier {
             Some(Script::Fail) => return Err(InferenceError::Runtime("Simulated failure.".into())),
             None => {}
         }
-        // Keyword rule: "good" and "bad" in the title, "because" in an explanation.
-        let title = input.page.title.to_lowercase();
+        // Keyword rule: "good" and "bad" in the title, or in the name of a private website, and
+        // "because" in an explanation.
+        let private = input.subject == Subject::PrivateSite;
+        let title = if private { &input.url } else { &input.page.title }.to_lowercase();
         let accepted = input.explanation.as_ref().is_some_and(|text| text.contains("because"));
         let label = if title.contains("good") || accepted {
             "PRODUCTIVE"

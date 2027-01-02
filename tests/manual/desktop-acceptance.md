@@ -45,7 +45,11 @@ To record memory, use Task Manager → Details with the columns **Peak working s
 - [ ] Open a search result that marks text on the page (its address contains `#:~:text=`). It is checked like any other.
 - [ ] End `llama-server.exe` during a session: every page opened then says that it is not checked, the button of the extension shows "!", and the status light of the chatbar says why. Soon afterwards the open page is checked without a reload.
 - [ ] On an invented page that changes its address, title or text without loading, the new content is checked.
-- [ ] Private sites and a page with a password field are not read. The popup says why.
+- [ ] A page with a password field on an ordinary website is not read or checked. The popup says why.
+- [ ] With a task that has nothing to do with money, open a known banking website such as `paypal.com`: it is covered, and **Dispute** in the chatbar shows only the name of the website. After an accepted explanation every page of it is open.
+- [ ] With the task "Answer my emails", `mail.google.com` stays open. Sign-in websites such as `accounts.google.com` stay open with any task.
+- [ ] Afterwards the name of these websites is in no file of `%LOCALAPPDATA%\ProjectEclipse`.
+- [ ] In a private window the same websites are not checked. The popup says so.
 - [ ] Without **Allow in Incognito**, Eclipse and the popup say that Incognito windows are not covered, and the browser is minimized after 20 seconds of use.
 - [ ] Turn on **Allow in Incognito** for Eclipse at `chrome://extensions` and open a new Incognito window. The status in Eclipse changes within seconds.
 - [ ] During a session, a suitable and an unsuitable page get the same decisions as in a regular window. The first check shows a note about it.

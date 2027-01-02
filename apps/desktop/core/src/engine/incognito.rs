@@ -147,7 +147,7 @@ impl Engine {
             return Err(EngineError::Superseded);
         }
         let (outcome, message) = match result {
-            Ok(label) if blocks(&inner.state.settings, label) => (DisputeOutcome::Rejected, REJECTED),
+            Ok(label) if blocks(&inner.state.settings, input.subject, label) => (DisputeOutcome::Rejected, REJECTED),
             Ok(_) => (
                 DisputeOutcome::Accepted,
                 "Accepted. This page stays open until you leave it. In Incognito windows nothing is remembered.",

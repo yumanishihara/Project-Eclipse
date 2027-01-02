@@ -97,6 +97,6 @@ export function blocklist() {
     settings.whitelist.length + settings.privacyList.length > 0 && folded("earlier", "Entries from an earlier version",
       hint("Eclipse no longer has lists of allowed and private websites. What you entered there still works until you remove it."),
       settings.whitelist.length > 0 && h("div", {}, hint("Never blocked by AI:"), entries("whitelist", settings.whitelist)),
-      settings.privacyList.length > 0 && h("div", {}, hint("Never read:"), entries("privacy", settings.privacyList)))
+      settings.privacyList.length > 0 && h("div", {}, hint("Private, so only the name of the website is checked:"), entries("privacy", settings.privacyList)))
   ];
 }

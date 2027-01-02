@@ -110,7 +110,7 @@ For websites, the first matching row wins. Essential desktop programs have an ea
 | 1 | Blocklist. Each entry applies always or only during focus sessions | Block. No AI and no dispute |
 | 2 | Daily limit used up | Block until midnight. No AI and no dispute |
 | 3 | No session, and no scheduled one waits | Allow |
-| 4 | Private website, or a protected or private application | Allow without reading it |
+| 4 | Protected or private application, private website in a private window, or private website while row 6 applies | Allow without reading it |
 | 5 | An entry from an earlier version that is always allowed | Allow. New ones cannot be added |
 | 6 | A task has to be declared first | Block |
 | 7 | Accepted explanation for this page or application, these tasks and this session | Allow until it expires |
@@ -121,6 +121,18 @@ For websites, the first matching row wins. Essential desktop programs have an ea
 The model only assigns a label. It never decides about enforcement, and it cannot change rules or settings.
 
 AI needs a session, a valid task and the agreement of the first start. AI that was turned off in an earlier version stays off until the user turns it on. Every current task reaches the prompt completely; the number of current tasks is limited to ten and the application says so.
+
+### Private Websites
+
+Mail, banking, health and sign-in websites are registered in `rules.rs`, together with entries of earlier versions (`privacyList`) and addresses in the local network. Their pages are never read, but they follow the same rules as other websites:
+
+- The extension asks with the sanitized address, as for every page, because entries can name a path. For a registered website the answer is `private` instead of `assess`. The page script then reads nothing, not even the title or whether there is a password field, and the worker sends empty content and no search. The application ignores content for such a page in any case.
+- `visible_address` reduces the address to the host name. Only an address without one, such as `http://192.168.0.2:8080/admin`, is used as a whole, without credentials, query and fragment; the extension has cut the path at anything like a token. The rest of the address is dropped.
+- `Subject::PrivateSite` has a prompt of its own. Missing details are no reason for `UNPRODUCTIVE`. `NEUTRAL` never blocks a private website, also if uncertain pages are blocked otherwise.
+- One decision covers all private pages of a host. An accepted explanation does too. Both exist only in memory: they are in neither `decisions.json` nor `state.json`, a restart forgets them, and they cannot be kept for a task.
+- In private windows such websites are not assessed, as before.
+
+An extension from before this change does not know the answer `private`, so it leaves the page open without reading it.
 
 ### Daily Limits
 
@@ -342,7 +354,7 @@ GGUF use depends on application header validation and the selected llama.cpp run
 - Desktop application classification is less accurate than website classification according to the owner, because the available context is narrower. Reliable enforcement of a decision is separate from whether that decision is correct.
 - Reports about failed saving of auxiliary files and the start of the runtime without a binding to Eclipse remain [open findings](../requirements.md#open-audit-findings), distinct from classifier accuracy limitations.
 - A second profile of a browser without the extension is not noticed while another profile of the same browser is connected.
-- The list of private websites cannot be complete.
+- The list of private websites cannot be complete. They are judged by their name alone: what someone does there is unknown, and a registered path such as `facebook.com/messages` is judged as `facebook.com`.
 - A page can remove or cover the overlay with enough effort. The overlay is an aid for the user, not a security boundary.
 - Content that changes without a new address or title is checked again after some seconds, and less often on pages that change all the time.
 - Websites can detect the extension through its block page.

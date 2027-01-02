@@ -47,6 +47,7 @@ fn read_cases(file: &Path) -> Vec<Case> {
                     subject: match case["subject"].as_str() {
                         None => Subject::Page,
                         Some("application") => Subject::Application,
+                        Some("private") => Subject::PrivateSite,
                         Some("task") => Subject::Task,
                         other => panic!("unknown subject {other:?}"),
                     },

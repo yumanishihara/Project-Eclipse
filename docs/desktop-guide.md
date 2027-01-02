@@ -127,7 +127,7 @@ Then follow the [manual checklist](../tests/manual/desktop-acceptance.md).
 | AI paused to free memory | The message says whether system RAM or GPU memory is missing. Use the GPU if RAM is short, or choose a smaller model. |
 | Websites stay open during a session | Look at the button of the extension: "!" means that Eclipse cannot check pages now, "…" that the model is loading. The page, the popup and the status light of the chatbar say why. |
 | Page checks take too long | Use the GPU, a smaller model, or a longer limit under **Blocking**. |
-| A page is not checked | A check needs a session and a clear task. Private sites and visible password/OTP fields skip collection; unavailable visibility APIs also skip it. Reload pages open before installation. The popup shows the reason. |
+| A page is not checked | A check needs a session and a clear task. Pages with a visible password/OTP field are skipped. Private sites such as mail and banking are checked by their name only, and not at all in private windows; unavailable visibility APIs also skip it. Reload pages open before installation. The popup shows the reason. |
 | A website stays blocked without a session | Check the older blocking switch in the extension popup if it is shown, and whether the entry under **Blocklist** applies always, or its daily limit is used up. |
 | A program is minimized again and again | It is on your list, its limit is used up, or it does not fit your task. The chatbar says which. Explain it there with **Dispute**. |
 | A limit says **Not tracked** | Connect the browser. Time before that is not counted. |

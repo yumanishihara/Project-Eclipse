@@ -96,6 +96,10 @@ pub enum Preflight {
     Assess {
         revision: u64,
     },
+    /// A private website: it is assessed by its name alone, and the browser must not read it.
+    Private {
+        revision: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -268,7 +272,14 @@ struct Context {
 
 enum Prepared {
     Done(Decision),
-    Ask { input: Box<ClassificationInput>, key: String, context: Context, revision: u64, timeout: Duration },
+    Ask {
+        input: Box<ClassificationInput>,
+        page: PageRef,
+        key: String,
+        context: Context,
+        revision: u64,
+        timeout: Duration,
+    },
 }
 
 impl Engine {
@@ -522,20 +533,26 @@ impl Engine {
             && !context.tasks.is_empty();
         // Without a ready model only a stored decision can help.
         if possible && (self.manager.is_ready() || !inner.cache.is_empty()) {
-            return Ok(Preflight::Assess { revision: inner.revision });
+            return Ok(match is_private(settings, &address) {
+                true => Preflight::Private { revision: inner.revision },
+                false => Preflight::Assess { revision: inner.revision },
+            });
         }
         Ok(Preflight::Decided { decision: self.fallback(&inner, None) })
     }
 
+    /// For a private website, `content` is ignored, whatever the browser sent.
     pub async fn assess(
         &self,
         request_context: &str,
         page: &PageRef,
         content: &PageContent,
     ) -> Result<Decision, EngineError> {
-        let (input, key, context, revision, timeout) = match self.prepare(page, content)? {
+        let (input, page, key, context, revision, timeout) = match self.prepare(page, content)? {
             Prepared::Done(decision) => return Ok(decision),
-            Prepared::Ask { input, key, context, revision, timeout } => (*input, key, context, revision, timeout),
+            Prepared::Ask { input, page, key, context, revision, timeout } => {
+                (*input, page, key, context, revision, timeout)
+            }
         };
         let shown = self.show_page_check(request_context, &input.host);
         let result = self.manager.classify(request_context, &input, timeout).await;
@@ -547,11 +564,14 @@ impl Engine {
         }
         if let Ok(label) = result {
             let lifetime = Millis::from(inner.state.settings.cache_hours) * 60 * MINUTE;
-            inner.cache.put(key, label, now_ms(), lifetime);
+            match input.subject {
+                Subject::PrivateSite => inner.cache.put_in_memory(key, label, now_ms(), lifetime),
+                _ => inner.cache.put(key, label, now_ms(), lifetime),
+            }
         }
         Ok(match result {
             Ok(label) => {
-                let decision = decide(&mut inner, page, input, &context, label, Source::Ai);
+                let decision = decide(&mut inner, &page, input, &context, label, Source::Ai);
                 self.changes.send_modify(|count| *count += 1);
                 decision
             }
@@ -575,7 +595,14 @@ impl Engine {
         let (true, false, Some(model)) = (allowed, context.tasks.is_empty(), model) else {
             return Ok(Prepared::Done(self.fallback(&inner, None)));
         };
-        let content = clean_content(content, settings.excerpt_chars as usize);
+        let private = is_private(settings, &address);
+        // From here on, nothing but the name of a private website is known.
+        let (subject, page, url, content) = if private {
+            let page = private_page(&inner.state.install_key, &address);
+            (Subject::PrivateSite, page, rules::visible_address(&address).to_string(), PageContent::default())
+        } else {
+            (Subject::Page, page.clone(), address.url, clean_content(content, settings.excerpt_chars as usize))
+        };
         let timeout = Duration::from_secs(settings.assessment_timeout_seconds.into());
         let serialized = serde_json::to_string(&content).unwrap_or_default();
         let session = context.session_id.as_deref().unwrap_or_default();
@@ -590,9 +617,9 @@ impl Engine {
         ];
         let key = keyed_digest(&inner.state.install_key, &parts);
         let input = ClassificationInput {
-            subject: Subject::Page,
+            subject,
             tasks: context.tasks.clone(),
-            url: address.url,
+            url,
             host: address.host,
             program: String::new(),
             page: content,
@@ -600,14 +627,14 @@ impl Engine {
             incognito: false,
         };
         if let Some(label) = inner.cache.get(&key, now_ms()) {
-            let decision = decide(&mut inner, page, input, &context, label, Source::Cache);
+            let decision = decide(&mut inner, &page, input, &context, label, Source::Cache);
             self.changes.send_modify(|count| *count += 1);
             return Ok(Prepared::Done(decision));
         }
         if !self.manager.is_ready() {
             return Ok(Prepared::Done(self.fallback(&inner, None)));
         }
-        Ok(Prepared::Ask { input: Box::new(input), key, context, revision: inner.revision, timeout })
+        Ok(Prepared::Ask { input: Box::new(input), page, key, context, revision: inner.revision, timeout })
     }
 
     /// Traditional blocking: the strict rules were already checked, so the page is allowed.
@@ -682,7 +709,7 @@ impl Engine {
         check_disputable(&inner, &inner.blocked[index])?;
         let now = now_ms();
         let (outcome, minutes) = match result {
-            Ok(label) if blocks(&inner.state.settings, label) => {
+            Ok(label) if blocks(&inner.state.settings, input.subject, label) => {
                 return Ok(DisputeResult {
                     outcome: DisputeOutcome::Rejected,
                     message: REJECTED.into(),
@@ -710,6 +737,7 @@ impl Engine {
             created_at: now,
             expires_at,
             provisional: outcome == DisputeOutcome::Provisional,
+            private: input.subject == Subject::PrivateSite,
         };
         // Only the digest of the address is stored.
         if app.is_some() {
@@ -722,7 +750,8 @@ impl Engine {
         // the tabs have to ask again.
         self.commit(&mut inner, request_context == UI_CONTEXT);
         let minutes = ((expires_at - now) / MINUTE).max(1);
-        let subject = app.map_or("This page".into(), |_| input.host.clone());
+        // The answer covers more than the page in front.
+        let subject = if app.is_some() || input.subject == Subject::PrivateSite { &input.host } else { "This page" };
         Ok(DisputeResult {
             message: match outcome {
                 DisputeOutcome::Accepted => {
@@ -1254,6 +1283,9 @@ impl Engine {
                 if kept.provisional {
                     return Err("AI has not checked this, so it can only be allowed for a short time.".into());
                 }
+                if kept.private {
+                    return Err("Eclipse does not save anything about private websites.".into());
+                }
                 let task = inner.state.tasks.iter_mut().find(|other| other.id == task && other.is_current());
                 let task = task.ok_or("Choose a task that you are working on.")?;
                 task.exceptions.retain(|known| known.page_key != kept.page_key);
@@ -1475,6 +1507,19 @@ fn shown_tasks(tasks: &[Task]) -> Vec<Task> {
     tasks
 }
 
+/// The registered private websites: the built-in list and the entries of earlier versions.
+fn is_private(settings: &Settings, address: &PageAddress) -> bool {
+    rules::is_private(&settings.privacy_list, settings.builtin_privacy, address)
+}
+
+/// What stands for every page of a private website, so that neither a path nor the digest of the
+/// full address is kept. Ordinary pages of the same host have other keys.
+fn private_page(install_key: &str, address: &PageAddress) -> PageRef {
+    let name = rules::visible_address(address);
+    let url = if name == address.url { name.to_string() } else { format!("https://{name}/") };
+    PageRef { page_key: keyed_digest(install_key, &["private website", name]), url }
+}
+
 fn override_key(install_key: &str, page_key: &str) -> String {
     keyed_digest(install_key, &["override", page_key])
 }
@@ -1502,14 +1547,20 @@ impl Inner {
 /// An accepted explanation is a decision of the AI, so Incognito pages do not use it.
 fn rule_for(inner: &Inner, context: &Context, page: &PageRef, address: &PageAddress, incognito: bool) -> RuleMatch {
     let settings = &inner.state.settings;
+    let private = is_private(settings, address);
+    let allowed = |page| !incognito && inner.has_override(page, context);
     let input = RuleInput {
         active: inner.focused(),
         strict: inner.blocked_sites(),
         limited: &inner.used_up(LimitKind::Website),
         whitelist: &settings.whitelist,
-        privacy: &settings.privacy_list,
-        builtin_privacy: settings.builtin_privacy,
-        has_override: !incognito && inner.has_override(page, context),
+        // Private websites in Incognito windows are not assessed at all, and while a scheduled
+        // session waits for a task there is nothing to compare them with.
+        exempt: private && (incognito || inner.gate_covers()),
+        has_override: match private {
+            true => allowed(&private_page(&inner.state.install_key, address)),
+            false => allowed(page),
+        },
     };
     rules::evaluate(&input, address)
 }
@@ -1540,10 +1591,11 @@ fn plain(inner: &Inner, action: Action, source: Source, message: &str) -> Decisi
 }
 
 /// The mapping from classification to action. PRODUCTIVE is always allowed.
-fn blocks(settings: &Settings, label: Label) -> bool {
+fn blocks(settings: &Settings, subject: Subject, label: Label) -> bool {
     match label {
         Label::Productive => false,
-        Label::Neutral => settings.block_neutral,
+        // Eclipse itself chose not to read a private website. That is no reason to block it.
+        Label::Neutral => settings.block_neutral && subject != Subject::PrivateSite,
         Label::Unproductive => true,
     }
 }
@@ -1557,7 +1609,7 @@ fn judged(
     label: Label,
     source: Source,
 ) -> (Decision, Option<Blocked>) {
-    let blocked = blocks(&inner.state.settings, label);
+    let blocked = blocks(&inner.state.settings, input.subject, label);
     let message = match label {
         Label::Productive => "This page fits your tasks.",
         Label::Neutral if blocked => "Uncertain: Eclipse could not tell how this page helps with your task.",
@@ -1568,6 +1620,7 @@ fn judged(
     let mut decision = plain(inner, action, source, message);
     decision.label = Some(label);
     let mut entry = None;
+    let named = desktop::app_of(page).is_some() || input.subject == Subject::PrivateSite;
     if let (true, Some(session_id)) = (blocked, &context.session_id) {
         let assessment_id = new_id();
         entry = Some(Blocked {
@@ -1575,7 +1628,7 @@ fn judged(
                 assessment_id: assessment_id.clone(),
                 title: input.page.title.clone(),
                 host: input.host.clone(),
-                address: desktop::app_of(page).map_or_else(|| page.url.clone(), |_| input.host.clone()),
+                address: if named { input.host.clone() } else { page.url.clone() },
                 application: desktop::app_of(page).is_some(),
                 label,
                 blocked_at: now_ms(),

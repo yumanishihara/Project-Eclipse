@@ -8,6 +8,9 @@
 // the page is read again at limited intervals, each time after asking the desktop
 // application whether that is still allowed.
 //
+// A private website is assessed by its host name alone. The desktop application says so before
+// anything was read ("private"), and then this script reads nothing: no title, text or field.
+//
 // A decision about an Incognito page ends as soon as the page is not in use. A cover that is
 // visible at that moment stays, but says nothing about the page, and the next visit starts with
 // a new check.
@@ -173,7 +176,8 @@
       if (first?.code === "desktop_unavailable") return unchecked(first.message, "failed", false);
       return unchecked(first?.code === "interrupted" ? first.message : FAILED);
     }
-    if (first.outcome !== "assess") {
+    const secret = first.outcome === "private";
+    if (first.outcome !== "assess" && !secret) {
       sample = null;
       if (first.decision?.source !== "fallback") return apply(first.decision);
       return unchecked(first.decision.message, "unchecked", first.announce === true);
@@ -181,15 +185,15 @@
 
     // An existing block stays until the new decision, so that content does not flash.
     if (!previous && overlay.kind() !== "blocked") overlay.assessing(first.display);
-    if (!previous) await contentReady(current, routeChanged);
+    if (!previous && !secret) await contentReady(current, routeChanged);
     if (ended()) return;
-    if (hasPasswordField(document)) {
+    if (!secret && hasPasswordField(document)) {
       sample = { title: "", description: null, headings: [], excerpt: "" };
       state = { state: "private", blocked: false, message: "" };
       return release();
     }
-    const content = read(first.excerptChars);
-    if (previous) {
+    const content = secret ? null : read(first.excerptChars);
+    if (previous && !secret) {
       if (!changed(previous, content)) { quiet += 1; return; }
       quiet = 0;
       changes += 1;
@@ -197,12 +201,12 @@
       if (overlay.kind() !== "blocked") overlay.assessing(first.display);
     }
     waiting = true;
-    const result = await send({ type: "ECLIPSE_ASSESS", sourceUrl: url, content }, first.timeoutMs + 3000);
+    const result = await send({ type: "ECLIPSE_ASSESS", sourceUrl: url, ...(secret ? { private: true } : { content }) }, first.timeoutMs + 3000);
     if (id === run) waiting = false;
     if (ended()) return;
     if (result === null) void send({ type: "ECLIPSE_CANCEL" }, 1000);
     if (result?.ok === true) {
-      sample = content;
+      sample = content; // Without content the page is not watched either.
       if (result.decision.source === "fallback") unchecked(result.decision.message, "failed");
       else apply(result.decision);
       if (result.notice && !blockedBy) overlay.note(result.notice, 10000);
@@ -228,7 +232,7 @@
   async function confirmInactive() {
     lastCheck = Date.now();
     const answer = await send({ type: "ECLIPSE_PREFLIGHT", sourceUrl: location.href }, 6000);
-    if (!inactive || answer?.outcome !== "assess") return;
+    if (!inactive || !["assess", "private"].includes(answer?.outcome)) return;
     inactive = false;
     schedule(0);
   }

@@ -65,6 +65,22 @@ test("every request says whether the page is an Incognito page, and unknown coun
   }
 });
 
+test("of a private website neither content nor the search reaches the desktop application", async (t) => {
+  const state = setup(t);
+  const search = "https://user:secret@www.google.com/search?q=secret#secret";
+  state.frame.url = search;
+  state.answer = (type) => type === "assess" ? { action: "allow", source: "ai", revision: 5 } : { outcome: "private", revision: 5 };
+  assert.equal((await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl: search }, sender())).outcome, "private");
+  // Content is dropped even if the page script sent some.
+  for (const extra of [{}, { content: { ...content, title: "secret" } }]) {
+    assert.equal((await state.controller.handle({ type: "ECLIPSE_ASSESS", sourceUrl: search, private: true, ...extra }, sender())).ok, true);
+    assert.deepEqual(state.sent.at(-1).payload.content, { title: "" });
+  }
+  assert.doesNotMatch(JSON.stringify(state.sent), /secret/);
+  state.tab.active = false;
+  assert.equal((await state.controller.handle({ type: "ECLIPSE_PREFLIGHT", sourceUrl: search }, sender())).code, "inactive");
+});
+
 test("a decision about an Incognito page is dropped when the page is not in use any more", async (t) => {
   for (const [label, tab, incognito] of windows) {
     for (const [reason, leave] of [

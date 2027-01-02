@@ -19,7 +19,7 @@ export const PRIVACY = [
   "What you open in private windows and what Eclipse decides about it is never saved.",
   "Eclipse reads the address, title, headings and a short text sample of a page, and the name and window title of the application in front, only while a task is running. It never reads your keys, passwords or screen.",
   "At other times Eclipse sees which program is in front, to keep your blocklist and limits and to notice a browser without its extension.",
-  "Login pages and known banking, health and mail sites are not read.",
+  "Known banking, health, mail and sign-in sites are private: Eclipse never reads their pages. AI compares only the name of the website with your task, such as mail.example.com, or its address if it has no name. Nothing about that is saved. Other pages with a password field are neither read nor checked.",
   "Tasks, lists, schedules, settings and anonymous codes of decisions are saved on this computer only.",
   "Eclipse uses the internet only to download a model that you choose and to look for updates. Neither contains anything about you or your use."
 ];

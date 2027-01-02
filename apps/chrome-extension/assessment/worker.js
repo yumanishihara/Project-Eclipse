@@ -133,19 +133,22 @@ export function createAssessmentController({ connection, enforcement }) {
       // A new address in the same document: the desktop application may not keep the old one.
       if (incognito.has(context) && incognito.get(context).sourceUrl !== sourceUrl) forget(context);
       const answer = await connection.request("preflight", { page, incognito: isIncognito(sender) });
-      if (answer.outcome !== "assess") forget(context); // No longer a page to be checked.
+      const check = answer.outcome === "assess" || answer.outcome === "private";
+      if (!check) forget(context); // No longer a page to be checked.
       if (!await fits(answer.revision ?? answer.decision?.revision)) return failure("superseded", "The policy changed.");
       // Rules apply to every visible page. Only the page in use is read.
-      if (answer.outcome === "assess" && !await isInUse(sender)) return failure("inactive", "The tab is not in use.");
+      if (check && !await isInUse(sender)) return failure("inactive", "The tab is not in use.");
       const { display, excerptChars, timeoutMs } = enforcement.policy();
       const result = { ok: true, ...answer, display, excerptChars, timeoutMs };
       if (answer.decision?.source === "fallback") result.announce = problem() !== null || announce(answer.decision.message);
       return result;
     }
-    if (!validContent(message.content)) return failure("invalid", "Invalid content.");
+    // Of a private website nothing is read, neither the page nor what was searched for.
+    const secret = message.private === true;
+    if (!secret && !validContent(message.content)) return failure("invalid", "Invalid content.");
     if (!await isInUse(sender)) return failure("inactive", "The tab is not in use.");
-    const { searchQuery } = parseSearchQuery(sourceUrl);
-    const payload = { context, page, content: { ...message.content, searchQuery }, incognito: isIncognito(sender) };
+    const content = secret ? { title: "" } : { ...message.content, searchQuery: parseSearchQuery(sourceUrl).searchQuery };
+    const payload = { context, page, content, incognito: isIncognito(sender) };
     if (payload.incognito) incognito.set(context, { tabId: sender.tab.id, sourceUrl });
     try {
       const decision = await tracked(context, sender.tab.id, () => connection.request("assess", payload, policy.timeoutMs + 2000));

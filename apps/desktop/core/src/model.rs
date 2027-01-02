@@ -187,6 +187,13 @@ pub struct Override {
     /// True if AI was unavailable, so the explanation was never assessed.
     #[serde(default)]
     pub provisional: bool,
+    /// For a private website. It is never written to disk.
+    #[serde(default)]
+    pub private: bool,
+}
+
+fn without_private<S: serde::Serializer>(overrides: &[Override], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(overrides.iter().filter(|granted| !granted.private))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -465,6 +472,7 @@ pub struct Persisted {
     pub schedules: Vec<Schedule>,
     pub limits: Vec<UsageLimit>,
     pub dismissed: Vec<Dismissed>,
+    #[serde(serialize_with = "without_private")]
     pub overrides: Vec<Override>,
     pub browsers: Vec<BrowserRecord>,
 }

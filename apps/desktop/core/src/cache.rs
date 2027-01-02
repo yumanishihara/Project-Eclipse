@@ -21,6 +21,9 @@ struct Entry {
     label: Label,
     assessed: Millis,
     expires: Millis,
+    /// Never written to disk.
+    #[serde(skip)]
+    memory_only: bool,
 }
 
 pub struct DecisionCache {
@@ -42,6 +45,15 @@ impl DecisionCache {
     }
 
     pub fn put(&mut self, key: String, label: Label, now: Millis, lifetime: Millis) {
+        self.insert(key, label, now, lifetime, false);
+    }
+
+    /// For private websites: the entry ends with the process.
+    pub fn put_in_memory(&mut self, key: String, label: Label, now: Millis, lifetime: Millis) {
+        self.insert(key, label, now, lifetime, true);
+    }
+
+    fn insert(&mut self, key: String, label: Label, now: Millis, lifetime: Millis, memory_only: bool) {
         if lifetime <= 0 {
             return;
         }
@@ -53,8 +65,8 @@ impl DecisionCache {
                 self.entries.remove(&oldest);
             }
         }
-        self.entries.insert(key, Entry { label, assessed: now, expires: now + lifetime });
-        self.dirty = true;
+        self.entries.insert(key, Entry { label, assessed: now, expires: now + lifetime, memory_only });
+        self.dirty |= !memory_only;
     }
 
     pub fn remove(&mut self, key: &str) {
@@ -91,7 +103,8 @@ impl DecisionCache {
     /// failure. The next call tries again.
     pub fn flush(&mut self) {
         if self.dirty {
-            let json = serde_json::to_vec(&self.entries).unwrap_or_default();
+            let kept: HashMap<_, _> = self.entries.iter().filter(|(_, entry)| !entry.memory_only).collect();
+            let json = serde_json::to_vec(&kept).unwrap_or_default();
             self.dirty = crate::store::write_atomic(&self.file, &json).is_err();
         }
     }
@@ -112,6 +125,11 @@ mod tests {
         assert_eq!(cache.get("a", 999), None);
         cache.flush();
         assert_eq!(DecisionCache::open(file.clone()).get("a", 1200), Some(Label::Unproductive));
+        cache.put_in_memory("private".into(), Label::Neutral, 1000, 500);
+        cache.put("b".into(), Label::Neutral, 1000, 500);
+        cache.flush();
+        let stored = DecisionCache::open(file.clone());
+        assert_eq!((cache.len(), stored.len(), stored.get("private", 1200)), (3, 2, None));
         for index in 0..MAX_ENTRIES + 10 {
             cache.put(format!("k{index}"), Label::Neutral, 1000 + index as Millis, 1_000_000);
         }

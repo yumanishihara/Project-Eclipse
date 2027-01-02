@@ -53,7 +53,7 @@ export async function startSite() {
     requests.push(url.href);
     response.setHeader("Content-Type", "text/html; charset=utf-8");
     if (url.pathname === "/spa") response.end(spa);
-    else if (url.pathname === "/login") response.end(page("bad login", "<form><input type=password value=synthetic-password></form>"));
+    else if (["/login", "/members"].includes(url.pathname)) response.end(page("bad login", "<form><input type=password value=synthetic-password></form>"));
     else if (url.pathname === "/late") response.end(page("good loading", "<script>setTimeout(() => { document.title = 'bad late title' }, 6500)</script>"));
     else if (url.pathname === "/hostile") response.end(page("bad hostile", `<script>
       new MutationObserver(() => { for (const node of document.documentElement.children) if (!/^(HEAD|BODY)$/.test(node.tagName)) { globalThis.removed = (globalThis.removed ?? 0) + 1; node.remove(); } })
