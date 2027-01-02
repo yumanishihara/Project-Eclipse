@@ -37,16 +37,26 @@ function draw() {
 // The application moves the window with the cursor. The listeners are on an element that stays when
 // the box is drawn again.
 let moving = false;
+let moved = false; // Meanwhile. The last step counts, otherwise the box would stop too early.
 app.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || (event.target as Element).closest("button")) return;
   app.setPointerCapture(event.pointerId);
   void backend.dragSession(true);
 });
 app.addEventListener("pointermove", (event) => {
-  if (moving || !app.hasPointerCapture(event.pointerId)) return;
-  moving = true;
-  void backend.dragSession(false).finally(() => { moving = false; });
+  if (app.hasPointerCapture(event.pointerId)) void step();
 });
+
+async function step() {
+  moved = true;
+  if (moving) return;
+  moving = true;
+  while (moved) {
+    moved = false;
+    await backend.dragSession(false).catch(() => {});
+  }
+  moving = false;
+}
 
 follow((next) => { state = next; draw(); });
 setInterval(tick, 250);
