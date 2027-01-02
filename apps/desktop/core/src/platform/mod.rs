@@ -29,8 +29,9 @@ pub use macos_quit::ask_before_quitting;
 static SCREEN: Mutex<()> = Mutex::new(());
 
 pub use system::{
-    bind_child_lifetime, connect, create_private_dir, fast_cores, host_folders, installed_browsers,
-    prepare_background_process, process_memory, register_host, spawn_detached, unregister_host, ChildGuard, Listener,
+    bind_child_lifetime, connect, create_private_dir, fast_cores, forget_installer, host_folders, installed_browsers,
+    installer_record, prepare_background_process, process_memory, register_host, spawn_detached, unregister_host,
+    ChildGuard, Listener,
 };
 
 use crate::inference::resources::{MemorySample, ProcessMemory, ResourceMonitor};

@@ -415,7 +415,7 @@ impl Engine {
                 let since = inner.pending.as_ref().map_or_else(Instant::now, |pending| pending.since);
                 (task.id.clone(), task.title.clone(), since, timeout, inner.epoch)
             };
-            let check = if self.model_is_ready(since).await {
+            let check = if self.model_is_ready(LONGEST_CHECK.saturating_sub(since.elapsed())).await {
                 let input =
                     ClassificationInput { subject: Subject::Task, tasks: vec![title.clone()], ..Default::default() };
                 match self.manager.classify("task", &input, timeout).await {
@@ -448,8 +448,7 @@ impl Engine {
     }
 
     /// Waits for the model as long as it can still become ready in time.
-    async fn model_is_ready(&self, since: Instant) -> bool {
-        let limit = LONGEST_CHECK.saturating_sub(since.elapsed());
+    pub(super) async fn model_is_ready(&self, limit: Duration) -> bool {
         let mut status = self.manager.subscribe();
         let wait = async {
             loop {

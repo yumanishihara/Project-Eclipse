@@ -369,6 +369,19 @@ impl Library {
         Ok(())
     }
 
+    /// Deletes what a complete model does not need any more: a second, unfinished copy and a file
+    /// that was being written when the computer went off. An unfinished download stays, because it
+    /// can continue.
+    pub fn tidy(&self) {
+        let wanted = self.wanted.lock().unwrap();
+        for model in MODELS.iter().filter(|model| wanted.as_ref().is_none_or(|(running, _)| running.key != model.key)) {
+            let _ = fs::remove_file(self.origin_file(model).with_extension("tmp"));
+            if self.stored(model).finished.is_some() {
+                let _ = fs::remove_file(self.partial_file(model));
+            }
+        }
+    }
+
     fn report(&self, progress: Progress) {
         *self.progress.lock().unwrap() = Some(progress);
         (self.changed)();

@@ -37,6 +37,22 @@
   ${EndIf}
 !macroend
 
+; Which file this installation came from, for `cleanup.rs`. Eclipse offers to delete it, and only if
+; its size and time are still the same. The uninstaller deletes this key.
+!macro REMEMBER_SETUP_FILE
+  ClearErrors
+  FileOpen $R0 "$EXEPATH" r
+  FileSeek $R0 0 END $R1
+  FileClose $R0
+  GetFileTime "$EXEPATH" $R2 $R3
+  ${IfNot} ${Errors}
+    WriteRegStr HKCU "${UNINSTKEY}" "SetupFile" "$EXEPATH"
+    WriteRegDWORD HKCU "${UNINSTKEY}" "SetupFileSize" $R1
+    WriteRegDWORD HKCU "${UNINSTKEY}" "SetupFileTimeHigh" $R2
+    WriteRegDWORD HKCU "${UNINSTKEY}" "SetupFileTimeLow" $R3
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro REPLACE_PROJECT_ECLIPSE
   ; Otherwise the extension starts the host again within a second, while its file is replaced.
@@ -53,6 +69,7 @@
 !macro NSIS_HOOK_POSTINSTALL
   nsExec::Exec '"$INSTDIR\eclipse-native-host.exe" --register'
   Pop $0
+  !insertmacro REMEMBER_SETUP_FILE
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -80,6 +97,8 @@
     Delete "$LOCALAPPDATA\ProjectEclipse\models\Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
     Delete "$LOCALAPPDATA\ProjectEclipse\models\granite-4.1-8b-Q4_K_M.gguf"
     Delete "$LOCALAPPDATA\ProjectEclipse\models\granite-4.1-3b-Q4_K_M.gguf"
+    Delete "$LOCALAPPDATA\ProjectEclipse\models\Qwen3.5-2B-Q4_K_M.gguf"
+    Delete "$LOCALAPPDATA\ProjectEclipse\models\Qwen3.5-0.8B-Q4_K_M.gguf"
     RMDir "$LOCALAPPDATA\ProjectEclipse\models"
     RMDir "$LOCALAPPDATA\ProjectEclipse"
   ${EndIf}

@@ -12,6 +12,7 @@ use eclipse_core::inference::llama::{runtime_file_name, LlamaFactory};
 use eclipse_core::inference::manager::InferenceManager;
 use eclipse_core::ui::{Snapshot, UiAction};
 use eclipse_core::{
+    cleanup,
     engine::{DisputeResult, UI_CONTEXT},
     ipc, platform, registration, Engine,
 };
@@ -177,6 +178,70 @@ fn licenses() -> &'static str {
 #[tauri::command]
 fn ask_for_title_access() {
     platform::ask_for_title_access();
+}
+
+/// The downloaded file that Eclipse was installed from.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SetupFile {
+    name: String,
+    folder: String,
+    bytes: Option<u64>,
+}
+
+async fn find_setup_file(app: &AppHandle) -> Option<cleanup::SetupFile> {
+    // Opened from the disk image, Eclipse still needs it.
+    if borrowed_place() {
+        return None;
+    }
+    let data = app.state::<Arc<Engine>>().data_dir().to_path_buf();
+    let program = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    tauri::async_runtime::spawn_blocking(move || cleanup::setup_file(&[&program, &data])).await.ok().flatten()
+}
+
+#[tauri::command]
+async fn setup_file(app: AppHandle) -> Option<SetupFile> {
+    let found = find_setup_file(&app).await?;
+    Some(SetupFile {
+        name: found.path.file_name()?.to_string_lossy().into_owned(),
+        folder: found.path.parent()?.to_string_lossy().into_owned(),
+        bytes: found.bytes,
+    })
+}
+
+/// Looks for it again, so that the window can never name another file.
+#[tauri::command]
+async fn delete_setup_file(app: AppHandle) -> Result<(), String> {
+    let found = find_setup_file(&app).await.ok_or("The file is not there any more. Nothing was deleted.")?;
+    let deleted = tauri::async_runtime::spawn_blocking(move || cleanup::delete(&found)).await;
+    deleted.map_err(|error| error.to_string())?
+}
+
+/// What an update and finished downloads left behind. Until the setup is finished, everything stays
+/// that could still be needed. An interrupted cleanup is repeated at the next start.
+fn clean_up(engine: &Arc<Engine>) {
+    let engine = engine.clone();
+    tauri::async_runtime::spawn(async move {
+        // The installer that started Eclipse may still be closing.
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        if engine.snapshot().setup.finished {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                cleanup::after_update();
+                engine.tidy_downloads();
+            })
+            .await;
+        }
+    });
+}
+
+/// The setup is over: its window closes, which ends everything in it, and the chatbar opens.
+#[tauri::command]
+fn begin_using(app: AppHandle, engine: Core) -> Result<(), String> {
+    engine.apply(UiAction::FinishSetup {})?;
+    clean_up(&engine);
+    windows::open(&app);
+    windows::close_settings(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -348,12 +413,17 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("macOS does not ask Eclipse before quitting it.");
         }
     }
-    let hidden = std::env::args().any(|argument| argument == HIDDEN) && engine.snapshot().onboarded;
+    let hidden = std::env::args().any(|argument| argument == HIDDEN);
     #[cfg(target_os = "macos")]
     windows::show_in_dock(&handle, false);
-    if !hidden {
+    let setup = engine.snapshot().setup;
+    if !setup.finished && !setup.postponed {
+        // Continues where it was, also after the computer was restarted.
+        windows::show_settings(&handle, "");
+    } else if !hidden {
         windows::open(&handle);
     }
+    clean_up(&engine);
     windows::follow(&handle, &engine);
     updates::look_daily(&handle, &engine);
     Ok(())
@@ -401,6 +471,9 @@ fn main() {
             ask_for_title_access,
             installed_apps,
             licenses,
+            setup_file,
+            delete_setup_file,
+            begin_using,
             quit,
             windows::resize_bar,
             windows::resize_session,

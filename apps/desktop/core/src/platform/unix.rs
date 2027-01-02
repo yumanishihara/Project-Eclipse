@@ -339,6 +339,13 @@ impl GpuMemory {
     }
 }
 
+/// Only the installer of Windows writes something down.
+pub fn installer_record() -> Option<crate::cleanup::Record> {
+    None
+}
+
+pub fn forget_installer() {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

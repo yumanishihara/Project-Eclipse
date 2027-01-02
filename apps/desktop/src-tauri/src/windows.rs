@@ -133,9 +133,10 @@ pub async fn resize_bar(
     place().map_err(|error| error.to_string())
 }
 
-/// Opens the chatbar, or the first start if that is not done yet.
+/// Opens the chatbar, or the setup if that is not done yet.
 pub fn open(app: &AppHandle) {
-    if !app.state::<Arc<Engine>>().snapshot().onboarded {
+    let state = app.state::<Arc<Engine>>().snapshot();
+    if !state.onboarded || !(state.setup.finished || state.setup.postponed) {
         show_settings(app, "");
     } else if app.get_webview_window("bar").is_some() {
         let _ = app.emit("open-bar", ());
@@ -316,6 +317,12 @@ pub fn show_settings(app: &AppHandle, page: &str) {
     tauri::async_runtime::spawn(async move {
         let _ = open_settings_window(&app, page);
     });
+}
+
+pub fn close_settings(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("settings") {
+        let _ = window.close();
+    }
 }
 
 /// Small or strongly scaled screens have less room than the usual size, even more so with a Dock.

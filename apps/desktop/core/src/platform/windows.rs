@@ -416,3 +416,26 @@ impl GpuMemory {
         }
     }
 }
+
+/// What the installer wrote down about itself, see `windows/hooks.nsh`. Windows deletes the entry
+/// with Eclipse.
+const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Eclipse";
+
+pub fn installer_record() -> Option<crate::cleanup::Record> {
+    let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey(INSTALLED).ok()?;
+    let number = |name| key.get_value::<u32, _>(name).ok().map(u64::from);
+    Some(crate::cleanup::Record {
+        path: PathBuf::from(key.get_value::<std::ffi::OsString, _>("SetupFile").ok()?),
+        bytes: number("SetupFileSize")?,
+        modified: number("SetupFileTimeHigh")? << 32 | number("SetupFileTimeLow")?,
+    })
+}
+
+pub fn forget_installer() {
+    use winreg::enums::KEY_SET_VALUE;
+    if let Ok(key) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(INSTALLED, KEY_SET_VALUE) {
+        for name in ["SetupFile", "SetupFileSize", "SetupFileTimeHigh", "SetupFileTimeLow"] {
+            let _ = key.delete_value(name);
+        }
+    }
+}

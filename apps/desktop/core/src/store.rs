@@ -126,6 +126,10 @@ fn migrate(mut value: Value) -> Result<Value, String> {
         version += 1;
         object.insert("schemaVersion".into(), version.into());
     }
+    // Whoever used Eclipse before the guided setup existed does not need it.
+    if !object.contains_key("setup") && object.get("onboarded") == Some(&true.into()) {
+        object.insert("setup".into(), serde_json::json!({ "finished": true }));
+    }
     Ok(value)
 }
 

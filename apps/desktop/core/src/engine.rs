@@ -34,6 +34,7 @@ mod desktop;
 mod incognito;
 mod limits;
 mod models;
+mod setup;
 mod start;
 
 pub use desktop::Indicator;
@@ -228,6 +229,7 @@ struct Inner {
     hardware: Option<DeviceReport>,
     /// To notice that the user chose another file while a model was downloaded.
     model_before_download: Option<String>,
+    trial: Option<setup::Trial>,
 }
 
 /// What a change of the state needs besides being saved.
@@ -250,6 +252,7 @@ pub struct Engine {
     indicator: watch::Sender<Option<Indicator>>,
     library: Library,
     look_for_hardware: Notify,
+    try_model: Notify,
 }
 
 const REJECTED: &str = "Eclipse still sees no connection to your tasks. You can explain it differently, change your \
@@ -314,6 +317,7 @@ impl Engine {
             unsaved: None,
             hardware: None,
             model_before_download: None,
+            trial: None,
         };
         set_aside_excess_tasks(&mut inner);
         // Earlier versions had sessions without an end.
@@ -326,6 +330,7 @@ impl Engine {
         let engine = Arc::new(Self {
             library: models::library(directory.join("models"), changes.clone()),
             look_for_hardware: Notify::new(),
+            try_model: Notify::new(),
             store,
             manager,
             inner: Mutex::new(inner),
@@ -349,6 +354,7 @@ impl Engine {
         tokio::spawn(self.clone().check_tasks_forever());
         tokio::spawn(self.clone().check_hardware_when_asked());
         tokio::spawn(self.clone().download_models());
+        tokio::spawn(self.clone().try_models_when_asked());
         let mut status = self.manager.subscribe();
         let mut was_ready = false;
         loop {
@@ -407,6 +413,7 @@ impl Engine {
             demand.enabled = settings.ai_enabled && !inner.closing;
             let judges = settings.page_reading_consent || (settings.application_monitoring && inner.desktop.supported);
             demand.wanted = inner.task_to_check().is_some()
+                || inner.trial_runs()
                 || (state.session.is_some() && judges && !state.valid_tasks().is_empty());
             demand.resident = settings.keep_model_loaded || inner.open_mode();
             demand.model = settings.model.clone();
@@ -906,6 +913,8 @@ impl Engine {
             platform: std::env::consts::OS,
             now,
             onboarded: state.onboarded,
+            setup: state.setup.clone(),
+            model_test: inner.model_test(),
             notice: inner.notice.clone(),
             tasks: shown_tasks(&state.tasks),
             session: state.session.clone(),
@@ -1362,11 +1371,22 @@ impl Engine {
             }
             UiAction::FinishOnboarding { consent } => {
                 inner.state.onboarded = consent;
+                if consent && inner.state.setup.step == SetupStep::Welcome {
+                    inner.state.setup.step = SetupStep::Browser;
+                }
                 inner.state.settings.set_consent(consent);
                 if consent {
                     inner.state.settings.ai_enabled = true;
                 }
                 true
+            }
+            UiAction::SetupAt { .. }
+            | UiAction::Learn { .. }
+            | UiAction::PostponeSetup {}
+            | UiAction::FinishSetup {}
+            | UiAction::TestModel {} => {
+                self.change_setup(inner, action)?;
+                false
             }
         };
         // Also after a change of the context window. Fewer tasks are always possible.

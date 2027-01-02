@@ -3,7 +3,7 @@
 use crate::engine::Source;
 use crate::inference::manager::AiStatus;
 use crate::inference::resources::{MemorySample, ProcessMemory};
-use crate::model::{Label, Override, Schedule, Session, Settings, Task, UsageLimit};
+use crate::model::{Label, Lesson, Override, Schedule, Session, Settings, Setup, SetupStep, Task, UsageLimit};
 use crate::util::Millis;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -145,6 +145,28 @@ pub enum UiAction {
     FinishOnboarding {
         consent: bool,
     },
+    /// The step of the setup that the user looks at, to continue there after a restart.
+    SetupAt {
+        step: SetupStep,
+    },
+    /// The user practiced something in the tutorial. Nothing else happens.
+    Learn {
+        lesson: Lesson,
+    },
+    /// The setup does not open by itself any more, but it is not finished.
+    PostponeSetup {},
+    FinishSetup {},
+    /// Loads the chosen model and asks it one question.
+    TestModel {},
+}
+
+/// Whether the chosen model really works on this computer.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum ModelTest {
+    Running,
+    Passed,
+    Failed { message: String },
 }
 
 /// A session that has not begun yet.
@@ -325,6 +347,8 @@ pub struct Snapshot {
     pub platform: &'static str,
     pub now: Millis,
     pub onboarded: bool,
+    pub setup: Setup,
+    pub model_test: Option<ModelTest>,
     pub notice: Option<String>,
     pub tasks: Vec<Task>,
     pub session: Option<Session>,

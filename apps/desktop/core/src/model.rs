@@ -466,6 +466,7 @@ pub struct Persisted {
     /// Random key for the digests in the cache and in overrides.
     pub install_key: String,
     pub onboarded: bool,
+    pub setup: Setup,
     pub settings: Settings,
     pub tasks: Vec<Task>,
     pub session: Option<Session>,
@@ -475,6 +476,45 @@ pub struct Persisted {
     #[serde(serialize_with = "without_private")]
     pub overrides: Vec<Override>,
     pub browsers: Vec<BrowserRecord>,
+}
+
+/// The steps of the first start, in their order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SetupStep {
+    #[default]
+    Welcome,
+    Browser,
+    Permissions,
+    Model,
+    Tutorial,
+    Finish,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Lesson {
+    Chatbar,
+    Task,
+    Status,
+    Dispute,
+    End,
+    Schedule,
+}
+
+/// How far the first start is. What is already done, such as a connected browser, is not written
+/// down: it is looked up each time.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Setup {
+    /// Nothing opens by itself any more.
+    pub finished: bool,
+    /// The user wants to continue later, so it does not open by itself either.
+    pub postponed: bool,
+    pub step: SetupStep,
+    pub learned: Vec<Lesson>,
+    /// The file of the model that was loaded and gave an answer.
+    pub tested_model: Option<String>,
 }
 
 /// What has to be remembered about the extension in one browser. Contains no activity.
@@ -503,6 +543,7 @@ impl Default for Persisted {
             schema_version: SCHEMA_VERSION,
             install_key: crate::util::random_hex(32),
             onboarded: false,
+            setup: Setup::default(),
             settings: Settings::default(),
             tasks: Vec::new(),
             session: None,

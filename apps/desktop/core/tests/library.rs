@@ -213,12 +213,31 @@ async fn stopping_keeps_the_part_even_for_the_next_start() {
     until("stopped", || library.progress().is_none()).await;
     assert_eq!((stored(&library).partial, stored(&library).finished.clone()), (100_000, None));
 
+    // Cleaning up keeps what can continue.
+    let half = folder.path().join("qwen3.5-4b.tmp");
+    std::fs::write(&half, "{").unwrap();
+    library.tidy();
+    assert_eq!(stored(&library).partial, 100_000);
+    assert!(!half.exists());
+
     // This server does not know ranges, so everything is sent again.
     server.set(|rules| *rules = Behavior { ignore_range: true, ..Default::default() });
     let (library, finished) = server.library(folder.path());
     library.start(KEY).unwrap();
     until("finished", || !finished.lock().unwrap().is_empty()).await;
-    assert_eq!(std::fs::read(&finished.lock().unwrap()[0]).unwrap(), model());
+    let path = finished.lock().unwrap()[0].clone();
+    assert_eq!(std::fs::read(&path).unwrap(), model());
+
+    // A second copy is useless as soon as the model is complete.
+    until("idle", || library.progress().is_none()).await;
+    let (second, own) = (folder.path().join("qwen3.5-4b.part"), folder.path().join("own.part"));
+    std::fs::write(&second, "again").unwrap();
+    std::fs::write(&own, "of the user").unwrap();
+    for _ in 0..2 {
+        library.tidy();
+        assert!(!second.exists() && own.exists() && path.exists());
+    }
+    assert_eq!(stored(&library).finished, Some(path));
 }
 
 #[tokio::test(flavor = "multi_thread")]

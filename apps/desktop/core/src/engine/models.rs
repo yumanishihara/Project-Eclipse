@@ -106,9 +106,17 @@ impl Engine {
                 let unchanged = inner.state.settings.model.model_path == inner.model_before_download;
                 drop(inner);
                 if unchanged {
-                    let running = self.lock().locked();
+                    let (running, guided) = {
+                        let inner = self.lock();
+                        (inner.locked(), !inner.state.setup.finished)
+                    };
                     match self.set_model_path(path) {
-                        Ok(()) => self.tell_news("The model was downloaded."),
+                        Ok(()) => {
+                            self.tell_news("The model was downloaded.");
+                            if guided {
+                                let _ = self.apply(UiAction::TestModel {});
+                            }
+                        }
                         Err(_) if running => self.set_notice(
                             "The model was downloaded. You can choose it in the settings after this session.".into(),
                         ),

@@ -7,9 +7,9 @@ use eclipse_core::engine::{Action, Decision, DisputeOutcome, EngineError, Prefli
 use eclipse_core::inference::manager::{AiPhase, InferenceManager};
 use eclipse_core::inference::mock::{MockFactory, MockMonitor, Script};
 use eclipse_core::inference::{PageContent, Subject};
-use eclipse_core::model::{Label, LimitKind, Schedule, TaskCheck, UsageLimit};
+use eclipse_core::model::{BackendMode, Label, Lesson, LimitKind, Schedule, SetupStep, TaskCheck, UsageLimit};
 use eclipse_core::protocol::PageRef;
-use eclipse_core::ui::{BrowserState, GateState, SiteList, UiAction};
+use eclipse_core::ui::{BrowserState, GateState, ModelTest, SiteList, UiAction};
 use eclipse_core::util::{now_ms, sha256_hex};
 use eclipse_core::Engine;
 use serde_json::json;
@@ -43,6 +43,14 @@ impl Fixture {
     fn empty() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let (factory, monitor) = (Arc::new(MockFactory::default()), Arc::new(MockMonitor::default()));
+        let manager = Arc::new(InferenceManager::new(factory.clone(), monitor.clone()));
+        let engine = Engine::open(directory.path(), manager.clone()).unwrap();
+        Self { engine, manager, factory, monitor, directory }
+    }
+
+    /// The same data folder in a new process.
+    fn restart(self) -> Self {
+        let Self { factory, monitor, directory, .. } = self;
         let manager = Arc::new(InferenceManager::new(factory.clone(), monitor.clone()));
         let engine = Engine::open(directory.path(), manager.clone()).unwrap();
         Self { engine, manager, factory, monitor, directory }
@@ -3208,4 +3216,98 @@ async fn a_running_session_is_finished_before_an_assigned_task_begins() {
     fixture.engine.tick_at(session.ends_at.unwrap() + 1000);
     assert!(fixture.engine.snapshot().session.unwrap().assigned_task.is_some());
     assert_eq!(fixture.current(), ["Study biology"]);
+}
+
+/// Runs the background work of the engine until `done`.
+async fn until(fixture: &Fixture, what: &str, done: impl Fn(&eclipse_core::ui::Snapshot) -> bool) {
+    for _ in 0..1500 {
+        fixture.manager.step().await;
+        if done(&fixture.engine.snapshot()) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("{what}: {:?} {:?}", fixture.engine.snapshot().model_test, fixture.manager.status());
+}
+
+#[tokio::test]
+async fn the_setup_continues_where_it_was() {
+    let fixture = Fixture::empty();
+    let setup = || fixture.engine.snapshot().setup;
+    assert!(!setup().finished && setup().step == SetupStep::Welcome);
+    for action in [UiAction::SetupAt { step: SetupStep::Model }, UiAction::FinishSetup {}] {
+        assert!(fixture.engine.apply(action).is_err(), "nothing goes on without the agreement");
+    }
+    fixture.act(UiAction::FinishOnboarding { consent: true });
+    assert_eq!(setup().step, SetupStep::Browser);
+    fixture.act(UiAction::SetupAt { step: SetupStep::Tutorial });
+    fixture.act(UiAction::Learn { lesson: Lesson::Task });
+    fixture.act(UiAction::Learn { lesson: Lesson::Task });
+    fixture.act(UiAction::PostponeSetup {});
+    let saved = setup();
+    assert!(saved.postponed && saved.learned == [Lesson::Task]);
+
+    let fixture = fixture.restart();
+    let setup = || fixture.engine.snapshot().setup;
+    assert_eq!(setup(), saved);
+    fixture.act(UiAction::ResetSettings {});
+    assert_eq!(setup(), saved, "settings are something else");
+    fixture.act(UiAction::SetupAt { step: SetupStep::Finish });
+    assert!(!setup().postponed, "the user opened it again");
+    fixture.act(UiAction::FinishSetup {});
+    // Looking at it again later does not make it unfinished.
+    fixture.act(UiAction::SetupAt { step: SetupStep::Browser });
+    assert!(setup().finished);
+    let after = fixture.engine.snapshot();
+    assert!(after.session.is_none() && after.schedules.is_empty() && after.tasks.is_empty());
+}
+
+#[tokio::test]
+async fn whoever_used_eclipse_before_needs_no_setup() {
+    for (onboarded, finished) in [(true, true), (false, false)] {
+        let fixture = Fixture::empty();
+        let file = fixture.directory.path().join("state.json");
+        let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        state.as_object_mut().unwrap().remove("setup").unwrap();
+        state["onboarded"] = onboarded.into();
+        std::fs::write(&file, state.to_string()).unwrap();
+        assert_eq!(fixture.restart().engine.snapshot().setup.finished, finished);
+    }
+}
+
+#[tokio::test]
+async fn the_chosen_model_is_tested_and_leaves_the_memory() {
+    let fixture = Fixture::empty();
+    fixture.act(UiAction::FinishOnboarding { consent: true });
+    assert!(fixture.engine.apply(UiAction::TestModel {}).is_err(), "there is no model");
+    let model = gguf(&fixture.directory);
+    fixture.engine.set_model_path(&model).unwrap();
+    assert_eq!(fixture.engine.snapshot().model_test, None, "a file alone proves nothing");
+    fixture.settings(json!({ "resources": { "releaseDelaySeconds": 10 } }));
+    tokio::spawn(fixture.engine.clone().run());
+
+    fixture.factory.set_failure("The runtime is damaged.");
+    fixture.factory.fail_backend(BackendMode::Cpu);
+    fixture.act(UiAction::TestModel {});
+    assert_eq!(fixture.engine.snapshot().model_test, Some(ModelTest::Running));
+    until(&fixture, "it fails", |state| matches!(state.model_test, Some(ModelTest::Failed { .. }))).await;
+    let Some(ModelTest::Failed { message }) = fixture.engine.snapshot().model_test else { unreachable!() };
+    assert!(message.contains("damaged"), "{message}");
+
+    fixture.factory.clear_failures();
+    fixture.act(UiAction::TestModel {});
+    until(&fixture, "it works", |state| state.model_test == Some(ModelTest::Passed)).await;
+    let input = fixture.factory.last_input().unwrap();
+    assert_eq!((input.subject, input.tasks.len()), (Subject::Task, 1));
+    assert!(fixture.engine.snapshot().session.is_none(), "no session begins");
+    until(&fixture, "it leaves the memory", |state| state.ai.phase == AiPhase::Idle).await;
+    assert_eq!(fixture.factory.running(), 0);
+
+    // Another file needs a test of its own.
+    let other = fixture.directory.path().join("other.gguf");
+    std::fs::copy(&model, &other).unwrap();
+    fixture.engine.set_model_path(&other).unwrap();
+    assert_eq!(fixture.engine.snapshot().model_test, None);
+    fixture.engine.set_model_path(&model).unwrap();
+    assert_eq!(fixture.engine.snapshot().model_test, Some(ModelTest::Passed));
 }

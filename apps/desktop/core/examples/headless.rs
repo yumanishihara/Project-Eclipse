@@ -5,7 +5,7 @@
 //! - `{"action": <UiAction>}`
 //! - `{"snapshot": true}`
 //! - `{"dispute": {"id": "...", "explanation": "..."}}`
-//! - `{"ai": "crash" | "hang" | "invalid" | "stuck" | "well"}` (simulated classifier only)
+//! - `{"ai": "crash" | "hang" | "invalid" | "stuck" | "broken" | "well"}` (simulated classifier only)
 //! - `{"delay": <milliseconds>}` (simulated classifier only)
 //! - `{"indicator": true}`: what is shown next to the application in use
 //! - `{"close": true}`
@@ -51,6 +51,8 @@ async fn main() {
     match option("--model") {
         // After a restart during a session, the model is already chosen and cannot be changed.
         _ if engine.snapshot().settings.model.model_path.is_some() => {}
+        // As on a computer where Eclipse was just installed.
+        _ if std::env::args().any(|argument| argument == "--no-model") => {}
         Some(model) => engine.set_model_path(&model).expect("a valid model"),
         None => {
             // The simulated runtime accepts any path, but the engine checks files.
@@ -90,7 +92,11 @@ async fn main() {
                 "crash" => mock.crash(),
                 "hang" => mock.script(Script::Hang),
                 "stuck" => mock.set_stuck(true),
-                "well" => mock.set_stuck(false),
+                "well" => {
+                    mock.set_stuck(false);
+                    mock.clear_failures();
+                }
+                "broken" => mock.fail_backend(eclipse_core::model::BackendMode::Cpu),
                 _ => mock.script(Script::Raw("invalid".into())),
             }
             Ok(Value::Null)

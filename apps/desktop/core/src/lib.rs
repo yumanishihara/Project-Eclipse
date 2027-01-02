@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod browsers;
 pub mod cache;
+pub mod cleanup;
 pub mod engine;
 pub mod framing;
 pub mod inference;
