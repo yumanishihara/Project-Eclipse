@@ -288,7 +288,9 @@ mod tests {
         }
     }
 
+    /// Windows does not count the paths of a Mac as complete.
     #[test]
+    #[cfg(unix)]
     fn the_disk_image_is_the_one_that_is_open() {
         let output = "framework       : 671.100.2\ndriver          : 671.100.2\n\
             ================================================\n\
